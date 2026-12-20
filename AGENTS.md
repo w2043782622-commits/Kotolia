@@ -88,7 +88,7 @@ Shared implementations live in [native/src/](native/src/).
   rotation checks, and `python3 native/tests/localization.py` for resource parity.
 - Build Android with `make android` or `make android-all` for all supported ABIs and lint.
   Build iOS with `make ios-simulator`. Edit `ios/project.yml` and regenerate the Xcode project.
-  Build HarmonyOS with DevEco Studio or `devecocli build --project harmonyos --mode release`.
+  Build HarmonyOS with DevEco Studio or `devecocli build --build-mode release`.
   Rebuild all clients after shared native changes.
 - Verify changed screens, themes and flows on the relevant targets. For export changes, check
   the saved file, ordering and privacy. Report builds, automated checks and device observations

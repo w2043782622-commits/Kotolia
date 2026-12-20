@@ -128,7 +128,9 @@
 | Android 多架构 APK 与 Lint | 同上 | `make android-all` |
 | iOS 模拟器 | Apple Silicon、Xcode、XcodeGen | `make ios-simulator` |
 | iOS 真机架构验证（未签名） | Xcode、XcodeGen | `make ios-device` |
-| HarmonyOS HAP | DevEco Studio 5.0+、HarmonyOS SDK 12 | `devecocli build --project harmonyos --mode release` |
+| HarmonyOS HAP | DevEco Studio 5.0+、HarmonyOS SDK 12 | `devecocli build --build-mode release` |
+
+HarmonyOS 的 `entry/libs` 原生库不随仓库分发。首次构建前执行 `native/scripts/build-ohos.sh`，生成 `libkotolia_core.so`、`libonnxruntime.so` 和 `libsherpa-onnx-c-api.so`。上架流程见 [`harmonyos/RELEASE.md`](harmonyos/RELEASE.md)。
 
 从 v0.1.1 起，[发布页](https://github.com/QRICHQ/Kotolia/releases) 提供 Android APK 和未签名的 iOS IPA。IPA 需自行签名后才能安装。在「设置 → 关于 Kotolia → 检查更新」手动查询 GitHub，发现新版后可打开发布页。只提示正式版，不自动下载更新。
 

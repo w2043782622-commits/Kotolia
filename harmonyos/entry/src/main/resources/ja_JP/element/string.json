@@ -1,0 +1,7 @@
+{
+  "string": [
+    { "name": "module_desc", "value": "Kotolia HarmonyOS モジュール" },
+    { "name": "EntryAbility_desc", "value": "Kotolia メインエントリー" },
+    { "name": "EntryAbility_label", "value": "Kotolia" }
+  ]
+}
