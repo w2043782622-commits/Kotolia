@@ -12,6 +12,48 @@ file(READ resources/v1.sql schema)
 file(READ resources/translation.json prompts)
 file(READ resources/MODELS_MANIFEST.json manifest)
 configure_file(resources/data.hpp.in data.hpp @ONLY)
+if(CMAKE_SYSTEM_NAME STREQUAL "OHOS")
+    add_library(kotolia_core SHARED
+    src/bridge/dispatch.cpp
+    src/bridge/work.cpp
+    src/diagnostics/log.cpp
+    src/database/database.cpp
+    src/database/migrations.cpp
+    src/database/timeline.cpp
+    src/database/voiceprints.cpp
+    src/inference/recognition.cpp
+    src/inference/separation.cpp
+    src/inference/speaker_matches.cpp
+    src/inference/speaker_windows.cpp
+    src/inference/translation.cpp
+    src/inference/translation_tokens.cpp
+    src/media/input.cpp
+    src/media/library.cpp
+    src/media/links.cpp
+    src/media/organization.cpp
+    src/media/series.cpp
+    src/models/catalog.cpp
+    src/models/install.cpp
+    src/models/management.cpp
+    src/models/retirement.cpp
+    src/network/hls.cpp
+    src/network/playlist_plan.cpp
+    src/network/preview.cpp
+    src/network/stream.cpp
+    src/subtitles/cloud.cpp
+    src/subtitles/cloud_message.cpp
+    src/subtitles/commands.cpp
+    src/subtitles/embedded.cpp
+    src/subtitles/text_tracks.cpp
+    src/subtitles/edits.cpp
+    src/subtitles/offline.cpp
+    src/subtitles/translate.cpp
+    src/subtitles/versions.cpp
+    src/subtitles/playback.cpp
+    src/subtitles/regenerate.cpp
+    ${sql}/sqlite3.c ${vec}/sqlite-vec.c ${deps}/sha256.c ${bz}/blocksort.c ${bz}/huffman.c ${bz}/crctable.c
+    ${bz}/randtable.c ${bz}/compress.c ${bz}/decompress.c ${bz}/bzlib.c)
+else()
 add_library(kotolia_core STATIC
     src/bridge/dispatch.cpp
     src/bridge/work.cpp
@@ -52,10 +94,21 @@ add_library(kotolia_core STATIC
     src/subtitles/regenerate.cpp
     ${sql}/sqlite3.c ${vec}/sqlite-vec.c ${deps}/sha256.c ${bz}/blocksort.c ${bz}/huffman.c ${bz}/crctable.c
     ${bz}/randtable.c ${bz}/compress.c ${bz}/decompress.c ${bz}/bzlib.c)
-set_target_properties(kotolia_core PROPERTIES POSITION_INDEPENDENT_CODE ON
-    C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden)
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "OHOS")
+    set_target_properties(kotolia_core PROPERTIES POSITION_INDEPENDENT_CODE ON
+        C_VISIBILITY_PRESET default CXX_VISIBILITY_PRESET default)
+else()
+    set_target_properties(kotolia_core PROPERTIES POSITION_INDEPENDENT_CODE ON
+        C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden)
+endif()
 target_include_directories(kotolia_core PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}" "${deps}" "${bz}" "${sql}"
     "${llama}/include" "${llama}/ggml/include" "${vec}")
+# The OHOS sherpa build ships its own C API header. Compile against that exact
+# version so struct layouts match the shared library at runtime.
+if(CMAKE_SYSTEM_NAME STREQUAL "OHOS")
+    target_include_directories(kotolia_core BEFORE PRIVATE "${KOTOLIA_SHERPA_ROOT}/include/sherpa-onnx/c-api")
+endif()
 set(ort "${deps}/onnxruntime-1.22.0")
 target_include_directories(kotolia_core SYSTEM PRIVATE "${ort}/build/native/include")
 target_compile_definitions(kotolia_core PRIVATE SQLITE_OMIT_LOAD_EXTENSION SQLITE_THREADSAFE=1 _FILE_OFFSET_BITS=64)
@@ -67,11 +120,18 @@ if(ANDROID_ABI STREQUAL "arm64-v8a")
     set(jni "${deps}/../jniLibs/${ANDROID_ABI}")
     target_link_libraries(kotolia_core PUBLIC "${jni}/libllama.so" "${jni}/libggml.so"
         "${jni}/libggml-base.so" dl)
-elseif(NOT ANDROID_ABI STREQUAL "armeabi-v7a")
+elseif(ANDROID AND NOT ANDROID_ABI STREQUAL "armeabi-v7a")
     target_compile_definitions(kotolia_core PRIVATE KT_LLAMA)
     target_link_libraries(kotolia_core PUBLIC "${root}/llama-b13171/src/libllama.a"
         "${root}/llama-b13171/ggml/src/libggml.a" "${root}/llama-b13171/ggml/src/libggml-cpu.a"
         "${root}/llama-b13171/ggml/src/libggml-base.a")
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "OHOS")
+    target_link_options(kotolia_core PRIVATE "-Wl,--undefined=kt_audio_waveform")
+    target_compile_definitions(kotolia_core PRIVATE KT_LLAMA)
+    target_link_libraries(kotolia_core PUBLIC "${KOTOLIA_LLAMA_ROOT}/src/libllama.a"
+        "${KOTOLIA_LLAMA_ROOT}/ggml/src/libggml.a" "${KOTOLIA_LLAMA_ROOT}/ggml/src/libggml-cpu.a"
+        "${KOTOLIA_LLAMA_ROOT}/ggml/src/libggml-base.a")
 endif()
 if(ANDROID)
     target_link_libraries(kotolia_core PUBLIC "${deps}/../jniLibs/${ANDROID_ABI}/libsherpa-onnx-c-api.so"
@@ -99,6 +159,9 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(runtime "${deps}/linux/${sherpa_arch}")
     target_link_libraries(kotolia_core PUBLIC "${runtime}/libsherpa-onnx-c-api.so"
         "${runtime}/libonnxruntime.so" ${CMAKE_DL_LIBS})
+elseif(CMAKE_SYSTEM_NAME STREQUAL "OHOS")
+    target_link_libraries(kotolia_core PUBLIC "${KOTOLIA_SHERPA_ROOT}/lib/libsherpa-onnx-c-api.so"
+        "${KOTOLIA_SHERPA_ROOT}/lib/libonnxruntime.so" ${CMAKE_DL_LIBS})
 else()
     set(ort_arch arm64)
     if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")

@@ -1,0 +1,30 @@
+# Kotolia HarmonyOS obfuscation rules
+# Keep all public APIs and NAPI interfaces
+-keep
+.ets  {
+    public *;
+}
+
+# Keep entry ability
+-keep
+com.siulyn.kotolia.EntryAbility {
+    public *;
+}
+
+# Keep NAPI module exports
+-keep
+napi  {
+    public *;
+}
+
+# Keep model and store classes
+-keep
+class com.siulyn.kotolia.model.** {
+    public *;
+}
+
+# Keep enum values
+-keep
+enum * {
+    public *;
+}

@@ -1,0 +1,10 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "kotolia",
+  "version": "0.1.0",
+  "description": "Kotolia HarmonyOS - AI bilingual subtitles and media management",
+  "dependencies": {},
+  "devDependencies": {
+    "@ohos/hypium": "1.0.21"
+  }
+}

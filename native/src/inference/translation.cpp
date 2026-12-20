@@ -88,11 +88,12 @@ static void prepare_translation(TranslationState &state, const string &root, con
     if (!state.model) {
         auto params = llama_model_default_params();
         ggml_backend_dev_t devices[] = {translation_device(root, backend), nullptr};
-        params.devices = devices;
+        params.devices = devices[0] ? devices : nullptr;
         params.n_gpu_layers = devices[0] ? -1 : 0;
         params.progress_callback = [](float, void *p) { return !static_cast<Job *>(p)->cancel.load(); };
         params.progress_callback_user_data = &job;
         state.model = own(llama_model_load_from_file(file.c_str(), params), llama_model_free);
+        require(state.model != nullptr, "Unable to load translation model");
     }
     if (!state.context || llama_n_seq_max(state.context.get()) != unsigned(width)) {
         state.prefix = {};
@@ -111,6 +112,7 @@ static void prepare_translation(TranslationState &state, const string &root, con
         cp.n_threads = cp.n_threads_batch = backend == "cpu" ? 3 : 1;
         cp.offload_kqv = cp.op_offload = backend != "cpu";
         state.context = own(llama_init_from_model(state.model.get(), cp), llama_free);
+        require(state.context != nullptr, "Unable to create translation context");
 #ifdef KT_ANDROID_ACCEL
         // The DSP library installs its own shutdown hooks when a context opens.
         // Release idle buffers before those hooks tear down the RPC session.

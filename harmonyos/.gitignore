@@ -1,0 +1,24 @@
+# DevEco Studio / hvigor build outputs
+.hvigor/
+.cache/
+.idea/
+local.properties
+oh_modules/
+.clangd
+.clang-tidy
+
+# Build artefacts
+**/build/
+entry/.cxx/
+entry/src/main/cpp/types/
+entry/libs/
+*.hap
+*.har
+
+# Local signing material
+*.p12
+*.cer
+*.p7b
+*.jks
+*.keystore
+signing/

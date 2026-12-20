@@ -6,6 +6,7 @@
   <p>
     <img alt="Android 7.0+" src="https://img.shields.io/badge/Android-7.0%2B-167D55?logo=android&amp;logoColor=white">
     <img alt="iOS 16.4+" src="https://img.shields.io/badge/iOS-16.4%2B-24292F?logo=apple&amp;logoColor=white">
+    <img alt="HarmonyOS 5.0+" src="https://img.shields.io/badge/HarmonyOS-5.0%2B-0A59A7?logo=huawei&amp;logoColor=white">
     <img alt="C++17" src="https://img.shields.io/badge/C%2B%2B-17-235A96?logo=cplusplus&amp;logoColor=white">
     <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/License-Apache_2.0-6B50B6"></a>
     <a href="https://github.com/QRICHQ/Kotolia/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/QRICHQ/Kotolia?style=flat&amp;logo=github&amp;label=Stars&amp;color=E6A419"></a>
@@ -108,6 +109,7 @@
 | --- | --- |
 | [`android/…/kotolia/`](android/app/src/main/kotlin/com/siulyn/kotolia/) | Android 客户端使用 Kotlin。Compose 绘制界面，Media3 播放视频，WebView 承载网页。 |
 | [`ios/Kotolia/`](ios/Kotolia/) | iOS 客户端使用 Swift。SwiftUI、AVPlayer 和 WKWebView 分别负责界面、播放和浏览。 |
+| [`harmonyos/entry/src/main/ets/`](harmonyos/entry/src/main/ets/) | HarmonyOS 客户端使用 ArkTS。ArkUI 绘制界面，Web 组件承载网页，NAPI 桥接 C++ 核心。 |
 | [`native/resources/web/`](native/resources/web/) | 双端共用的网页脚本。[`media.js`](native/resources/web/media.js) 发现资源，[`inline.js`](native/resources/web/inline.js) 在网页原位显示播放控件。 |
 | [`native/src/`](native/src/) | C++17 共享核心。处理音频解码、模型推理、字幕版本、HLS 和数据库迁移。 |
 | [`native/tests/`](native/tests/) | 核心回归、浏览器合成页面测试和三语资源检查。 |
@@ -126,6 +128,7 @@
 | Android 多架构 APK 与 Lint | 同上 | `make android-all` |
 | iOS 模拟器 | Apple Silicon、Xcode、XcodeGen | `make ios-simulator` |
 | iOS 真机架构验证（未签名） | Xcode、XcodeGen | `make ios-device` |
+| HarmonyOS HAP | DevEco Studio 5.0+、HarmonyOS SDK 12 | `devecocli build --project harmonyos --mode release` |
 
 从 v0.1.1 起，[发布页](https://github.com/QRICHQ/Kotolia/releases) 提供 Android APK 和未签名的 iOS IPA。IPA 需自行签名后才能安装。在「设置 → 关于 Kotolia → 检查更新」手动查询 GitHub，发现新版后可打开发布页。只提示正式版，不自动下载更新。
 

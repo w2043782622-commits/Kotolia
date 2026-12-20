@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Background -->
+  <rect width="1024" height="1024" rx="224" fill="#1A1A2E"/>
+  <!-- Play triangle -->
+  <polygon points="340,280 340,744 760,512" fill="#E94560"/>
+  <!-- Subtitle lines -->
+  <rect x="300" y="800" width="424" height="24" rx="12" fill="#E94560" opacity="0.6"/>
+  <rect x="350" y="840" width="324" height="20" rx="10" fill="#E94560" opacity="0.4"/>
+</svg>

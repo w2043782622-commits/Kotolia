@@ -63,7 +63,7 @@ J bookmark_folder(Database &db, const J &q, const string &op, string id) {
                         SELECT ? UNION SELECT f.parent_id FROM bookmark_folders f
                         JOIN ancestors a ON f.id=a.id WHERE f.parent_id IS NOT NULL
                     ) SELECT 1 FROM ancestors WHERE id=?)", {parent, id}).empty(),
-                    "A folder can’t be moved into itself or one of its subfolders.", "bookmark_folder_cycle");
+                    "A folder can鈥檛 be moved into itself or one of its subfolders.", "bookmark_folder_cycle");
         }
     }
     require(!sibling_exists(db, parent, title, id), "Folder name already in use", "folder_name_conflict");
@@ -146,9 +146,13 @@ J Command::organize() {
         sql("INSERT INTO native_progress(media_id,position) VALUES(?,?) ON CONFLICT(media_id) DO UPDATE SET "
             "position=excluded.position",
             {id, q.at("position")});
-        sql("UPDATE media_assets SET updated_at=strftime('%s','now'),duration_ms=max(duration_ms,?) WHERE "
+        auto duration = q.at("duration");
+        // Guard against corrupted values: keep the larger duration for progressive reads,
+        // but replace a stored value that is absurdly larger than the fresh reading.
+        sql("UPDATE media_assets SET updated_at=strftime('%s','now')," 
+            "duration_ms=CASE WHEN duration_ms>?*10 THEN ? ELSE max(duration_ms,?) END WHERE "
             "id=?",
-            {q.at("duration"), id});
+            {duration, duration, duration, id});
         db.exec("COMMIT");
     } else if (op == "favorite") {
         toggle_favorite(db, id);
