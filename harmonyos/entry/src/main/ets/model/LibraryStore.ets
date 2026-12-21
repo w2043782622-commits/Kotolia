@@ -145,7 +145,8 @@ export class LibraryStore {
     playHistoryEnabled: true,
     playHistoryDurationDays: 30,
     videoFitMode: VideoFitMode.Fit,
-    perVideoSubtitleSetting: 'inherit'
+    perVideoSubtitleSetting: 'inherit',
+    librarySort: 'added'
   };
 
   // UI state
@@ -289,6 +290,7 @@ export class LibraryStore {
     this.preferences.playHistoryDurationDays = this.prefNumber(p, 'playHistoryDurationDays', this.preferences.playHistoryDurationDays);
     this.preferences.videoFitMode = this.prefString(p, 'videoFitMode', this.preferences.videoFitMode);
     this.preferences.perVideoSubtitleSetting = this.prefString(p, 'perVideoSubtitleSetting', this.preferences.perVideoSubtitleSetting);
+    this.preferences.librarySort = this.prefString(p, 'librarySort', this.preferences.librarySort);
   }
 
   private persistPreferences(): void {
@@ -599,6 +601,11 @@ export class LibraryStore {
     } catch (e) {
       this.showToast('Failed to remove video', 'error');
     }
+  }
+
+  setLibrarySort(value: string): void {
+    this.preferences.librarySort = value;
+    this.persistPreferences();
   }
 
   toggleFavorite(videoId: string): void {

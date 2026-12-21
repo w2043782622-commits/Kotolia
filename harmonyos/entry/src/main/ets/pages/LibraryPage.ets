@@ -17,6 +17,7 @@ export struct LibraryPage {
   @Local showFilterSheet: boolean = false;
   @Local searching: boolean = false;
   @Local showAddMenu: boolean = false;
+  @Local showSortMenu: boolean = false;
   @Local promptMode: number = 0;
   @Local promptText: string = '';
 
@@ -43,6 +44,15 @@ export struct LibraryPage {
           .fontWeight(FontWeight.Bold)
           .fontColor(KotoliaTheme.textPrimary)
           .layoutWeight(1)
+        Row() {
+          Text('⇅')
+            .fontSize(22)
+            .fontColor(KotoliaTheme.textSecondary)
+        }
+        .width(44)
+        .height(44)
+        .justifyContent(FlexAlign.Center)
+        .onClick(() => { this.showSortMenu = !this.showSortMenu; })
         Row() {
           Image($r('sys.media.ohos_ic_public_search_filled'))
             .width(24)
@@ -71,6 +81,20 @@ export struct LibraryPage {
       .padding({ left: KotoliaTheme.spacingLg, right: KotoliaTheme.spacingLg,
         top: KotoliaTheme.spacingMd, bottom: KotoliaTheme.spacingXs })
       .alignItems(VerticalAlign.Center)
+
+      if (this.showSortMenu) {
+        Column() {
+          this.SortMenuItem(I18n.text(this.store.currentLanguage, 'sortAdded'), 'added')
+          this.SortMenuItem(I18n.text(this.store.currentLanguage, 'sortPlayed'), 'played')
+          this.SortMenuItem(I18n.text(this.store.currentLanguage, 'sortTitle'), 'title')
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+        .backgroundColor(KotoliaTheme.cardBg)
+        .borderRadius(KotoliaTheme.cardRadius)
+        .padding(KotoliaTheme.spacingSm)
+        .margin({ left: KotoliaTheme.spacingLg, right: KotoliaTheme.spacingLg })
+      }
 
       if (this.showAddMenu) {
         Column() {
@@ -176,6 +200,11 @@ export struct LibraryPage {
             .onClick(() => { this.openPicker(); })
         }
       } else {
+        // Featured carousel (swipeable covers)
+        if (this.store.collectionFilter === 'all' && !this.store.searchQuery) {
+          this.FeaturedCarousel()
+        }
+
         // Continue watching row
         if (this.getContinueWatching().length > 0) {
           this.ContinueWatchingSection()
@@ -201,6 +230,29 @@ export struct LibraryPage {
       return Format.clock(video.durationMs);
     }
     return '';
+  }
+
+  @Builder
+  SortMenuItem(label: string, value: string) {
+    Row() {
+      Text(label)
+        .fontSize(KotoliaTheme.bodyMedium)
+        .fontColor(this.store.preferences.librarySort === value ?
+          KotoliaTheme.primary : KotoliaTheme.textPrimary)
+        .layoutWeight(1)
+      if (this.store.preferences.librarySort === value) {
+        Text('✓')
+          .fontSize(KotoliaTheme.bodyMedium)
+          .fontColor(KotoliaTheme.primary)
+      }
+    }
+    .width('100%')
+    .padding({ left: KotoliaTheme.spacingMd, right: KotoliaTheme.spacingMd,
+      top: KotoliaTheme.spacingSm, bottom: KotoliaTheme.spacingSm })
+    .onClick(() => {
+      this.store.setLibrarySort(value);
+      this.showSortMenu = false;
+    })
   }
 
   @Builder
@@ -253,6 +305,17 @@ export struct LibraryPage {
       const query = this.store.searchQuery.toLowerCase();
       videos = videos.filter(v => v.title.toLowerCase().includes(query));
     }
+    const sort = this.store.preferences.librarySort;
+    if (sort === 'played') {
+      videos = videos.slice().sort((a: VideoItem, b: VideoItem) =>
+        b.lastPlayedTimestamp - a.lastPlayedTimestamp);
+    } else if (sort === 'title') {
+      videos = videos.slice().sort((a: VideoItem, b: VideoItem) =>
+        a.title.localeCompare(b.title));
+    } else {
+      videos = videos.slice().sort((a: VideoItem, b: VideoItem) =>
+        b.importTimestamp - a.importTimestamp);
+    }
     return videos;
   }
 
@@ -264,6 +327,73 @@ export struct LibraryPage {
       .slice(0, 10);
   }
 
+  @Builder
+  FeaturedCarousel() {
+    if (this.getFeatured().length > 0) {
+      Swiper() {
+        ForEach(this.getFeatured(), (video: VideoItem) => {
+          Stack({ alignContent: Alignment.BottomStart }) {
+            if (video.thumbnailUri) {
+              Image(video.thumbnailUri)
+                .width('100%')
+                .height('100%')
+                .objectFit(ImageFit.Cover)
+            } else {
+              VideoThumbnail({ uri: this.store.resolveMediaUri(video.uri) })
+            }
+            Column() {
+              Text(video.title)
+                .fontSize(KotoliaTheme.titleMedium)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(Color.White)
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text(this.cardDetail(video, true))
+                .fontSize(KotoliaTheme.bodySmall)
+                .fontColor('#D9FFFFFF')
+                .margin({ top: 4 })
+              if (video.durationMs > 0 && video.lastPlayedPositionMs > 0) {
+                Progress({
+                  value: video.lastPlayedPositionMs,
+                  total: video.durationMs,
+                  type: ProgressType.Linear
+                })
+                .color(KotoliaTheme.primary)
+                .backgroundColor('#66FFFFFF')
+                .width('100%')
+                .height(3)
+                .margin({ top: 8 })
+              }
+            }
+            .width('100%')
+            .padding(16)
+            .linearGradient({
+              angle: 180,
+              colors: [['#00000000', 0.0], ['#B3000000', 1.0]]
+            })
+          }
+          .width('100%')
+          .height('100%')
+          .onClick(() => { this.store.startPlayback(video.id); })
+        }, (video: VideoItem) => video.id)
+      }
+      .autoPlay(false)
+      .indicator(true)
+      .loop(false)
+      .height(220)
+      .borderRadius(14)
+      .clip(true)
+      .margin({ left: KotoliaTheme.spacingLg, right: KotoliaTheme.spacingLg,
+        bottom: KotoliaTheme.spacingSm })
+    }
+  }
+
+  private getFeatured(): VideoItem[] {
+    const pinned = this.getContinueWatching();
+    const ids = pinned.map((v: VideoItem) => v.id);
+    const rest = this.store.videos.filter((v: VideoItem) => ids.indexOf(v.id) < 0);
+    return pinned.concat(rest).slice(0, 5);
+  }
   @Builder
   ContinueWatchingSection() {
     Column() {

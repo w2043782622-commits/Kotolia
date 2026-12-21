@@ -269,6 +269,7 @@ export interface AppPreferences {
   playHistoryDurationDays: number;
   videoFitMode: string;
   perVideoSubtitleSetting: string;
+  librarySort: string;
 }
 
 // Task info (for active tasks display)
