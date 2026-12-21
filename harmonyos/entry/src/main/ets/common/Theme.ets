@@ -2,29 +2,29 @@
 
 export class KotoliaTheme {
   // Primary brand colors
-  static readonly primary: string = '#007AFF';
-  static readonly primaryDark: string = '#0051D5';
-  static readonly primaryLight: string = '#4DA2FF';
+  static readonly primary: string = '#205FD5';
+  static readonly primaryDark: string = '#1748A6';
+  static readonly primaryLight: string = '#5B8EE6';
   static readonly accent: string = '#FF9500';
 
   // Background colors
-  static readonly background: string = '#FFFFFF';
+  static readonly background: string = '#F4F6FB';
   static readonly backgroundDark: string = '#000000';
-  static readonly surface: string = '#F2F2F7';
+  static readonly surface: string = '#FFFFFF';
   static readonly surfaceDark: string = '#2A2A2A';
   static readonly cardBg: string = '#FFFFFF';
   static readonly cardBgDark: string = '#333333';
 
   // Text colors
-  static readonly textPrimary: string = '#000000';
+  static readonly textPrimary: string = '#1B1B1F';
   static readonly textPrimaryDark: string = '#C6C6C8';
-  static readonly textSecondary: string = '#6C6C70';
+  static readonly textSecondary: string = '#44464F';
   static readonly textSecondaryDark: string = '#AAAAAA';
-  static readonly textHint: string = '#8E8E93';
+  static readonly textHint: string = '#74777F';
   static readonly textHintDark: string = '#777777';
 
   // Divider
-  static readonly divider: string = '#C6C6C8';
+  static readonly divider: string = '#E0E2E9';
   static readonly dividerDark: string = '#444444';
 
   // Status colors
@@ -46,18 +46,20 @@ export class KotoliaTheme {
   ];
 
   // Tab colors
-  static readonly tabActive: string = '#007AFF';
-  static readonly tabInactive: string = '#8E8E93';
+  static readonly tabActive: string = '#205FD5';
+  static readonly tabInactive: string = '#44464F';
 
   // Overlay
   static readonly overlayBg: string = '#B3000000';
 
   // Bottom bar
   static readonly bottomBarBg: string = '#FFFFFF';
+  static readonly secondaryContainer: string = '#DCE9FF';
+  static readonly onSecondaryContainer: string = '#154EAE';
   static readonly bottomBarBgDark: string = '#2A2A2A';
 
   // Progress
-  static readonly progressTrack: string = '#C6C6C8';
+  static readonly progressTrack: string = '#E0E2E9';
   static readonly progressTrackDark: string = '#444444';
 
   // Font sizes
@@ -92,7 +94,7 @@ export class KotoliaTheme {
   static readonly spacingXxl: number = 32;
 
   // Component sizes
-  static readonly tabHeight: number = 56;
+  static readonly tabHeight: number = 80;
   static readonly bottomBarHeight: number = 48;
   static readonly toolbarHeight: number = 56;
   static readonly playerControlSize: number = 48;

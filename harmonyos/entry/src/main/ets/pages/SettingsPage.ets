@@ -86,6 +86,7 @@ export struct SettingsPage {
         .padding({ bottom: KotoliaTheme.spacingXxl })
       }
       .scrollable(ScrollDirection.Vertical)
+        .edgeEffect(EdgeEffect.Spring)
       .scrollBar(BarState.Auto)
       .layoutWeight(1)
     }

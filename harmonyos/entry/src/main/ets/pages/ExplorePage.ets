@@ -173,6 +173,7 @@ export struct ExplorePage {
               }
             }
             .scrollable(ScrollDirection.Horizontal)
+              .edgeEffect(EdgeEffect.Spring)
             .scrollBar(BarState.Off)
             .padding({ left: KotoliaTheme.spacingLg, right: KotoliaTheme.spacingLg })
           }

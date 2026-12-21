@@ -1687,9 +1687,19 @@ export class LibraryStore {
 
   // ===== Series =====
 
+  createFolder(name: string): void {
+    try {
+      this.coreClient.call(this.coreClient.buildRequest('folder', { 'id': '', 'title': name }));
+      this.loadLibrary();
+      this.showToast('Folder created', 'success');
+    } catch (e) {
+      this.showToast('Failed to create folder', 'error');
+    }
+  }
+
   createSeries(name: string): void {
     try {
-      const request = this.coreClient.buildRequest('series.create', { 'name': name });
+      const request = this.coreClient.buildRequest('series', { 'id': '', 'title': name });
       const response = this.coreClient.call(request);
       const parsed = this.coreClient.parseResponse(response);
       if (!this.coreClient.hasError(parsed)) {

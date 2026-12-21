@@ -29,7 +29,7 @@ export struct PageHeader {
       }
       Column() {
         Text(this.title)
-          .fontSize(KotoliaTheme.titleLarge)
+          .fontSize(31)
           .fontWeight(FontWeight.Bold)
           .fontColor(KotoliaTheme.textPrimary)
           .maxLines(1)
@@ -79,7 +79,7 @@ export struct GroupCard {
       }
       .width('100%')
       .backgroundColor(KotoliaTheme.cardBg)
-      .borderRadius(KotoliaTheme.cardRadius)
+      .borderRadius(21)
       .padding(KotoliaTheme.spacingLg)
     }
     .width('100%')

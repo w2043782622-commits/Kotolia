@@ -20,6 +20,7 @@ import { BrowsingSettingsPage } from './BrowsingSettingsPage';
 import { DownloadsPage } from './DownloadsPage';
 import { DiagnosticsPage } from './DiagnosticsPage';
 import { AboutPage } from './AboutPage';
+import { pageFade, overlayFade } from '../common/Motion';
 
 @Entry
 @ComponentV2
@@ -58,11 +59,11 @@ struct Index {
         // Tab content
         Column() {
           if (this.store.currentTab === MainTab.Explore) {
-            ExplorePage({ store: this.store })
+            ExplorePage({ store: this.store }).transition(pageFade())
           } else if (this.store.currentTab === MainTab.Library) {
-            LibraryPage({ store: this.store })
+            LibraryPage({ store: this.store }).transition(pageFade())
           } else if (this.store.currentTab === MainTab.Settings) {
-            SettingsPage({ store: this.store })
+            SettingsPage({ store: this.store }).transition(pageFade())
           }
         }
         .width('100%')
@@ -80,12 +81,12 @@ struct Index {
       }
 
       if (this.store.isBrowserVisible) {
-        BrowserPage({ store: this.store })
+        BrowserPage({ store: this.store }).transition(overlayFade())
       }
 
       // Playback stays on top of every other surface.
       if (this.store.isPlaybackVisible) {
-        PlaybackPage({ store: this.store })
+        PlaybackPage({ store: this.store }).transition(overlayFade())
       }
 
       // Transient messages must stay visible above every surface.
@@ -100,25 +101,25 @@ struct Index {
   @Builder
   SettingsSubPage() {
     if (this.store.currentSettingsPage === SettingsPageType.Appearance) {
-      AppearanceSettingsPage({ store: this.store })
+      AppearanceSettingsPage({ store: this.store }).transition(pageFade())
     } else if (this.store.currentSettingsPage === SettingsPageType.Playback) {
-      PlaybackSettingsPage({ store: this.store })
+      PlaybackSettingsPage({ store: this.store }).transition(pageFade())
     } else if (this.store.currentSettingsPage === SettingsPageType.Subtitles) {
-      SubtitleSettingsPage({ store: this.store })
+      SubtitleSettingsPage({ store: this.store }).transition(pageFade())
     } else if (this.store.currentSettingsPage === SettingsPageType.Translation) {
-      TranslationSettingsPage({ store: this.store })
+      TranslationSettingsPage({ store: this.store }).transition(pageFade())
     } else if (this.store.currentSettingsPage === SettingsPageType.Models) {
-      ModelSettingsPage({ store: this.store })
+      ModelSettingsPage({ store: this.store }).transition(pageFade())
     } else if (this.store.currentSettingsPage === SettingsPageType.Cloud) {
-      CloudSettingsPage({ store: this.store })
+      CloudSettingsPage({ store: this.store }).transition(pageFade())
     } else if (this.store.currentSettingsPage === SettingsPageType.Browsing) {
-      BrowsingSettingsPage({ store: this.store })
+      BrowsingSettingsPage({ store: this.store }).transition(pageFade())
     } else if (this.store.currentSettingsPage === SettingsPageType.Downloads) {
-      DownloadsPage({ store: this.store })
+      DownloadsPage({ store: this.store }).transition(pageFade())
     } else if (this.store.currentSettingsPage === SettingsPageType.Diagnostics) {
-      DiagnosticsPage({ store: this.store })
+      DiagnosticsPage({ store: this.store }).transition(pageFade())
     } else if (this.store.currentSettingsPage === SettingsPageType.About) {
-      AboutPage({ store: this.store })
+      AboutPage({ store: this.store }).transition(pageFade())
     }
   }
 
@@ -149,62 +150,46 @@ struct Index {
   }
 
   @Builder
+  NavItem(icon: Resource, labelKey: string, tab: MainTab) {
+    Column() {
+      Stack() {
+        if (this.store.currentTab === tab) {
+          Column()
+            .width(64)
+            .height(32)
+            .borderRadius(16)
+            .backgroundColor(KotoliaTheme.secondaryContainer)
+        }
+        SymbolGlyph(icon)
+          .fontSize(KotoliaTheme.iconMedium)
+          .fontColor([this.store.currentTab === tab ?
+            KotoliaTheme.onSecondaryContainer : KotoliaTheme.tabInactive])
+      }
+      .width(64)
+      .height(32)
+
+      Text(I18n.text(this.store.currentLanguage, labelKey))
+        .fontSize(12)
+        .fontWeight(this.store.currentTab === tab ? FontWeight.Medium : FontWeight.Normal)
+        .fontColor(this.store.currentTab === tab ?
+          KotoliaTheme.onSecondaryContainer : KotoliaTheme.tabInactive)
+        .margin({ top: KotoliaTheme.spacingXs })
+    }
+    .layoutWeight(1)
+    .height(KotoliaTheme.tabHeight)
+    .justifyContent(FlexAlign.Center)
+    .onClick(() => this.store.setTab(tab))
+  }
+
+  @Builder
   BottomBar() {
     Row() {
-      // Explore tab
-      Column() {
-        Image($r('sys.media.ohos_ic_public_search_filled'))
-          .width(KotoliaTheme.iconMedium)
-          .height(KotoliaTheme.iconMedium)
-          .fillColor(this.store.currentTab === MainTab.Explore ?
-            KotoliaTheme.tabActive : KotoliaTheme.tabInactive)
-        Text(I18n.text(this.store.currentLanguage, 'explore'))
-          .fontSize(KotoliaTheme.caption)
-          .fontColor(this.store.currentTab === MainTab.Explore ?
-            KotoliaTheme.tabActive : KotoliaTheme.tabInactive)
-          .margin({ top: KotoliaTheme.spacingXs })
-      }
-      .layoutWeight(1)
-      .justifyContent(FlexAlign.Center)
-      .onClick(() => this.store.setTab(MainTab.Explore))
-
-      // Library tab
-      Column() {
-        Image($r('sys.media.ohos_ic_public_video'))
-          .width(KotoliaTheme.iconMedium)
-          .height(KotoliaTheme.iconMedium)
-          .fillColor(this.store.currentTab === MainTab.Library ?
-            KotoliaTheme.tabActive : KotoliaTheme.tabInactive)
-        Text(I18n.text(this.store.currentLanguage, 'library'))
-          .fontSize(KotoliaTheme.caption)
-          .fontColor(this.store.currentTab === MainTab.Library ?
-            KotoliaTheme.tabActive : KotoliaTheme.tabInactive)
-          .margin({ top: KotoliaTheme.spacingXs })
-      }
-      .layoutWeight(1)
-      .justifyContent(FlexAlign.Center)
-      .onClick(() => this.store.setTab(MainTab.Library))
-
-      // Settings tab
-      Column() {
-        Image($r('sys.media.ohos_ic_public_more'))
-          .width(KotoliaTheme.iconMedium)
-          .height(KotoliaTheme.iconMedium)
-          .fillColor(this.store.currentTab === MainTab.Settings ?
-            KotoliaTheme.tabActive : KotoliaTheme.tabInactive)
-        Text(I18n.text(this.store.currentLanguage, 'settings'))
-          .fontSize(KotoliaTheme.caption)
-          .fontColor(this.store.currentTab === MainTab.Settings ?
-            KotoliaTheme.tabActive : KotoliaTheme.tabInactive)
-          .margin({ top: KotoliaTheme.spacingXs })
-      }
-      .layoutWeight(1)
-      .justifyContent(FlexAlign.Center)
-      .onClick(() => this.store.setTab(MainTab.Settings))
+      this.NavItem($r('sys.symbol.compass'), 'explore', MainTab.Explore)
+      this.NavItem($r('sys.symbol.video'), 'library', MainTab.Library)
+      this.NavItem($r('sys.symbol.gearshape'), 'settings', MainTab.Settings)
     }
     .width('100%')
     .height(KotoliaTheme.tabHeight)
     .backgroundColor(KotoliaTheme.bottomBarBg)
-    .border({ width: { top: 1 }, color: KotoliaTheme.divider })
   }
 }

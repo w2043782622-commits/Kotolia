@@ -15,6 +15,10 @@ export struct LibraryPage {
   @Require @Param store: LibraryStore;
   @Local showImportDialog: boolean = false;
   @Local showFilterSheet: boolean = false;
+  @Local searching: boolean = false;
+  @Local showAddMenu: boolean = false;
+  @Local promptMode: number = 0;
+  @Local promptText: string = '';
 
   private openPicker(): void {
     const options = new photoAccessHelper.PhotoSelectOptions();
@@ -32,8 +36,79 @@ export struct LibraryPage {
 
   build() {
     Column() {
-      // Page header
-      PageHeader({ title: I18n.text(this.store.currentLanguage, 'library'), subtitle: this.getSubtitle() })
+      // Page header with actions
+      Row() {
+        Text(I18n.text(this.store.currentLanguage, 'library'))
+          .fontSize(31)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(KotoliaTheme.textPrimary)
+          .layoutWeight(1)
+        Row() {
+          Image($r('sys.media.ohos_ic_public_search_filled'))
+            .width(24)
+            .height(24)
+            .fillColor(KotoliaTheme.textSecondary)
+        }
+        .width(44)
+        .height(44)
+        .justifyContent(FlexAlign.Center)
+        .onClick(() => {
+          this.searching = !this.searching;
+          if (!this.searching) this.store.searchQuery = '';
+        })
+        Row() {
+          Image($r('sys.media.ohos_ic_public_add'))
+            .width(24)
+            .height(24)
+            .fillColor(KotoliaTheme.textSecondary)
+        }
+        .width(44)
+        .height(44)
+        .justifyContent(FlexAlign.Center)
+        .onClick(() => { this.showAddMenu = !this.showAddMenu; })
+      }
+      .width('100%')
+      .padding({ left: KotoliaTheme.spacingLg, right: KotoliaTheme.spacingLg,
+        top: KotoliaTheme.spacingMd, bottom: KotoliaTheme.spacingXs })
+      .alignItems(VerticalAlign.Center)
+
+      if (this.showAddMenu) {
+        Column() {
+          this.AddMenuItem(I18n.text(this.store.currentLanguage, 'importVideo'), 'import')
+          this.AddMenuItem(I18n.text(this.store.currentLanguage, 'newSeries'), 'series')
+          this.AddMenuItem(I18n.text(this.store.currentLanguage, 'newFolder'), 'folder')
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+        .backgroundColor(KotoliaTheme.cardBg)
+        .borderRadius(KotoliaTheme.cardRadius)
+        .padding(KotoliaTheme.spacingSm)
+        .margin({ left: KotoliaTheme.spacingLg, right: KotoliaTheme.spacingLg })
+      }
+
+      if (this.promptMode !== 0) {
+        Row() {
+          TextInput({ placeholder: this.promptMode === 1 ?
+            I18n.text(this.store.currentLanguage, 'seriesName') :
+            I18n.text(this.store.currentLanguage, 'folderName'), text: this.promptText })
+            .layoutWeight(1)
+            .onChange((value: string) => { this.promptText = value; })
+          Text(I18n.text(this.store.currentLanguage, 'cancel'))
+            .fontSize(KotoliaTheme.bodyMedium)
+            .fontColor(KotoliaTheme.textSecondary)
+            .margin({ left: KotoliaTheme.spacingMd })
+            .onClick(() => { this.promptMode = 0; this.promptText = ''; })
+          Text(I18n.text(this.store.currentLanguage, 'save'))
+            .fontSize(KotoliaTheme.bodyMedium)
+            .fontColor(KotoliaTheme.primary)
+            .margin({ left: KotoliaTheme.spacingMd })
+            .onClick(() => { this.submitPrompt(); })
+        }
+        .width('100%')
+        .padding({ left: KotoliaTheme.spacingLg, right: KotoliaTheme.spacingLg,
+          top: KotoliaTheme.spacingXs, bottom: KotoliaTheme.spacingXs })
+        .alignItems(VerticalAlign.Center)
+      }
 
       // Collection filters
       Row() {
@@ -48,27 +123,29 @@ export struct LibraryPage {
       .padding({ left: KotoliaTheme.spacingLg, right: KotoliaTheme.spacingLg })
       .margin({ top: KotoliaTheme.spacingSm })
 
-      // Search bar
-      Row() {
-        Image($r('sys.media.ohos_ic_public_search_filled'))
-          .width(KotoliaTheme.iconSmall)
-          .height(KotoliaTheme.iconSmall)
-          .fillColor(KotoliaTheme.textHint)
-          .margin({ right: KotoliaTheme.spacingSm })
-        TextInput({ placeholder: I18n.text(this.store.currentLanguage, 'searchVideos'), text: this.store.searchQuery })
-          .layoutWeight(1)
-          .fontSize(KotoliaTheme.bodyMedium)
-          .fontColor(KotoliaTheme.textPrimary)
-          .placeholderColor(KotoliaTheme.textHint)
-          .backgroundColor(Color.Transparent)
-          .onChange((value: string) => { this.store.searchQuery = value; })
+      // Search bar (opened from the header action)
+      if (this.searching) {
+        Row() {
+          Image($r('sys.media.ohos_ic_public_search_filled'))
+            .width(KotoliaTheme.iconSmall)
+            .height(KotoliaTheme.iconSmall)
+            .fillColor(KotoliaTheme.textHint)
+            .margin({ right: KotoliaTheme.spacingSm })
+          TextInput({ placeholder: I18n.text(this.store.currentLanguage, 'searchVideos'), text: this.store.searchQuery })
+            .layoutWeight(1)
+            .fontSize(KotoliaTheme.bodyMedium)
+            .fontColor(KotoliaTheme.textPrimary)
+            .placeholderColor(KotoliaTheme.textHint)
+            .backgroundColor(Color.Transparent)
+            .onChange((value: string) => { this.store.searchQuery = value; })
+        }
+        .width('100%')
+        .padding({
+          left: KotoliaTheme.spacingLg, right: KotoliaTheme.spacingLg,
+          top: KotoliaTheme.spacingXs, bottom: KotoliaTheme.spacingXs
+        })
+        .alignItems(VerticalAlign.Center)
       }
-      .width('100%')
-      .padding({
-        left: KotoliaTheme.spacingLg, right: KotoliaTheme.spacingLg,
-        top: KotoliaTheme.spacingSm, bottom: KotoliaTheme.spacingSm
-      })
-      .alignItems(VerticalAlign.Center)
 
       // Import progress
       if (this.store.isImporting && this.store.importStatus) {
@@ -111,6 +188,53 @@ export struct LibraryPage {
     .width('100%')
     .height('100%')
     .backgroundColor(KotoliaTheme.background)
+  }
+
+  private cardDetail(video: VideoItem, resume: boolean): string {
+    if (resume && video.lastPlayedPositionMs > 0) {
+      return Format.clock(video.lastPlayedPositionMs);
+    }
+    if (video.episodeNumber && video.episodeNumber > 0) {
+      return I18n.episode(this.store.currentLanguage, video.episodeNumber);
+    }
+    if (video.durationMs > 0) {
+      return Format.clock(video.durationMs);
+    }
+    return '';
+  }
+
+  @Builder
+  AddMenuItem(label: string, action: string) {
+    Text(label)
+      .fontSize(KotoliaTheme.bodyMedium)
+      .fontColor(KotoliaTheme.textPrimary)
+      .width('100%')
+      .padding({ left: KotoliaTheme.spacingMd, right: KotoliaTheme.spacingMd,
+        top: KotoliaTheme.spacingSm, bottom: KotoliaTheme.spacingSm })
+      .onClick(() => {
+        this.showAddMenu = false;
+        if (action === 'import') {
+          this.openPicker();
+        } else {
+          this.promptMode = action === 'series' ? 1 : 2;
+          this.promptText = '';
+        }
+      })
+  }
+
+  private submitPrompt(): void {
+    const name = this.promptText.trim();
+    if (name.length === 0) {
+      this.promptMode = 0;
+      return;
+    }
+    if (this.promptMode === 1) {
+      this.store.createSeries(name);
+    } else {
+      this.store.createFolder(name);
+    }
+    this.promptMode = 0;
+    this.promptText = '';
   }
 
   private getSubtitle(): string {
@@ -157,7 +281,9 @@ export struct LibraryPage {
         }
         .padding({ left: KotoliaTheme.spacingLg, right: KotoliaTheme.spacingLg })
       }
+      .height(150)
       .scrollable(ScrollDirection.Horizontal)
+        .edgeEffect(EdgeEffect.Spring)
       .scrollBar(BarState.Off)
     }
     .margin({ top: KotoliaTheme.spacingSm })
@@ -166,16 +292,91 @@ export struct LibraryPage {
   @Builder
   VideoGrid() {
     Scroll() {
-      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
-        ForEach(this.getFilteredVideos(), (video: VideoItem) => {
-          this.VideoCard(video, false)
-        }, (video: VideoItem) => video.id)
+      Column() {
+        Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween, alignItems: ItemAlign.Start }) {
+          ForEach(this.getFilteredVideos(), (video: VideoItem) => {
+            Column() {
+              this.VideoCard(video, false)
+            }
+            .width('48.5%')
+          }, (video: VideoItem) => video.id)
+        }
+        .padding({ left: KotoliaTheme.spacingLg, right: KotoliaTheme.spacingLg, top: KotoliaTheme.spacingMd })
+        .width('100%')
       }
-      .padding({ left: KotoliaTheme.spacingLg, right: KotoliaTheme.spacingLg })
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.Start)
     }
     .scrollable(ScrollDirection.Vertical)
+      .edgeEffect(EdgeEffect.Spring)
     .scrollBar(BarState.Auto)
     .layoutWeight(1)
+  }
+
+  @Builder
+  CardBadges(video: VideoItem, resume: boolean) {
+    Column() {
+      // Favorite
+      Row() {
+        Text(video.isFavorite ? '★' : '☆')
+          .fontSize(18)
+          .fontColor(video.isFavorite ? '#FFBE35' : Color.White)
+          .width(32)
+          .height(32)
+          .textAlign(TextAlign.Center)
+          .backgroundColor('#8A000000')
+          .borderRadius(16)
+          .onClick(() => { this.store.toggleFavorite(video.id); })
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.End)
+      .padding({ right: 8, top: 8 })
+
+      Blank()
+
+      // Detail badge
+      Row() {
+        if (video.hasSubtitles) {
+          Text('CC')
+            .fontSize(11)
+            .fontColor(Color.White)
+            .fontWeight(FontWeight.Medium)
+            .margin({ right: 4 })
+        }
+        if (video.lastPlayedPositionMs > 0) {
+          Text('▶')
+            .fontSize(10)
+            .fontColor(Color.White)
+            .margin({ right: 3 })
+        }
+        Text(this.cardDetail(video, resume))
+          .fontSize(11)
+          .fontColor(Color.White)
+          .maxLines(1)
+      }
+      .backgroundColor('#A3000000')
+      .borderRadius(6)
+      .padding({ left: 6, right: 6, top: 3, bottom: 3 })
+      .margin({ left: 8, bottom: 8 })
+      .alignItems(VerticalAlign.Center)
+      .alignSelf(ItemAlign.Start)
+
+      // Progress
+      if (video.durationMs > 0 && video.lastPlayedPositionMs > 0) {
+        Progress({
+          value: video.lastPlayedPositionMs,
+          total: video.durationMs,
+          type: ProgressType.Linear
+        })
+        .color(KotoliaTheme.primary)
+        .backgroundColor('#66000000')
+        .width('100%')
+        .height(3)
+      }
+    }
+    .width('100%')
+    .height('100%')
   }
 
   @Builder
@@ -188,36 +389,15 @@ export struct LibraryPage {
             .width('100%')
             .height('100%')
             .objectFit(ImageFit.Cover)
-            .borderRadius(KotoliaTheme.thumbnailRadius)
         } else {
           VideoThumbnail({ uri: this.store.resolveMediaUri(video.uri) })
-        }
-
-        // Duration badge
-        Text(Format.clock(video.durationMs))
-          .fontSize(KotoliaTheme.caption)
-          .fontColor(Color.White)
-          .backgroundColor(KotoliaTheme.overlayBg)
-          .borderRadius(4)
-          .padding({ left: 4, right: 4, top: 2, bottom: 2 })
-          .position({ x: '70%', y: '70%' })
-
-        // Progress bar for continue watching
-        if (isContinueWatching && video.lastPlayedPositionMs > 0) {
-          Progress({
-            value: video.lastPlayedPositionMs,
-            total: video.durationMs,
-            type: ProgressType.Linear
-          })
-          .color(KotoliaTheme.primary)
-          .backgroundColor(KotoliaTheme.overlayBg)
-          .width('100%')
-          .height(2)
-          .position({ x: 0, y: '95%' })
         }
       }
       .width(isContinueWatching ? 160 : '100%')
       .aspectRatio(16 / 9)
+      .borderRadius(14)
+      .clip(true)
+      .overlay(this.CardBadges(video, isContinueWatching))
 
       // Title
       Text(video.title)
@@ -227,25 +407,6 @@ export struct LibraryPage {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .margin({ top: KotoliaTheme.spacingXs })
         .width(isContinueWatching ? 160 : '100%')
-
-      // Episode info
-      if (video.episodeNumber) {
-        Text(I18n.episode(this.store.currentLanguage, video.episodeNumber))
-          .fontSize(KotoliaTheme.caption)
-          .fontColor(KotoliaTheme.textSecondary)
-          .margin({ top: 2 })
-      }
-
-      // Subtitle indicator
-      if (video.hasSubtitles) {
-        Row() {
-          Text('CC')
-            .fontSize(KotoliaTheme.caption)
-            .fontColor(KotoliaTheme.primary)
-            .fontWeight(FontWeight.Medium)
-        }
-        .margin({ top: 2 })
-      }
     }
     .width(isContinueWatching ? 160 : '100%')
     .margin({

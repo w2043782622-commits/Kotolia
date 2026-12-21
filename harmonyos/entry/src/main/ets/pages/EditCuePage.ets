@@ -139,6 +139,7 @@ export struct EditCuePage {
         .padding({ bottom: KotoliaTheme.spacingXxl })
       }
       .scrollable(ScrollDirection.Vertical)
+        .edgeEffect(EdgeEffect.Spring)
       .layoutWeight(1)
     }
     .width('100%')
