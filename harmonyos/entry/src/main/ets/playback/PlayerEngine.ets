@@ -189,6 +189,14 @@ export class PlayerEngine {
     player.setVolume(muted ? 0 : 1);
   }
 
+  setVolume(volume: number): void {
+    const player = this.player;
+    if (player === null) {
+      return;
+    }
+    player.setVolume(Math.max(0, Math.min(1, volume)));
+  }
+
   setScale(scale: media.VideoScaleType): void {
     this.scale = scale;
     const player = this.player;

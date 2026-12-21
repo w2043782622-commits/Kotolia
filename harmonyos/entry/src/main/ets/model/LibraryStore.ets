@@ -626,6 +626,68 @@ export class LibraryStore {
     this.loadSubtitles(videoId);
   }
 
+  getEpisodes(): VideoItem[] {
+    const video = this.currentVideo;
+    if (!video || !video.seriesId) return [];
+    return this.videos
+      .filter((item: VideoItem) => item.seriesId === video.seriesId)
+      .slice()
+      .sort((a: VideoItem, b: VideoItem) =>
+        (a.episodeNumber ?? 0) - (b.episodeNumber ?? 0));
+  }
+
+  autoPlayNext(): boolean {
+    const video = this.currentVideo;
+    if (!video) return false;
+    const current = video.episodeNumber ?? 0;
+    const next = this.getEpisodes().find((item: VideoItem) =>
+      (item.episodeNumber ?? 0) > current);
+    if (!next) return false;
+    this.startPlayback(next.id);
+    return true;
+  }
+
+  renameMedia(videoId: string, title: string): void {
+    try {
+      this.coreClient.call(this.coreClient.buildRequest('renameMedia', {
+        'id': videoId, 'title': title
+      }));
+      this.loadLibrary();
+    } catch (e) {
+      this.showToast('Failed to rename video', 'error');
+    }
+  }
+
+  deleteMedia(videoId: string): void {
+    try {
+      this.coreClient.call(this.coreClient.buildRequest('delete', { 'id': videoId }));
+      this.videos = this.videos.filter((item: VideoItem) => item.id !== videoId);
+      if (this.currentVideoId === videoId) this.hidePlayback();
+    } catch (e) {
+      this.showToast('Failed to remove video', 'error');
+    }
+  }
+
+  moveMedia(videoId: string, folderId: string): void {
+    try {
+      this.coreClient.call(this.coreClient.buildRequest('moveMedia', {
+        'id': videoId, 'folder': folderId
+      }));
+      this.loadLibrary();
+    } catch (e) {
+      this.showToast('Failed to move video', 'error');
+    }
+  }
+
+  detachFromSeries(videoId: string): void {
+    try {
+      this.coreClient.call(this.coreClient.buildRequest('seriesDetach', { 'id': videoId }));
+      this.loadLibrary();
+    } catch (e) {
+      this.showToast('Failed to detach episode', 'error');
+    }
+  }
+
   updatePlaybackPosition(positionMs: number): void {
     this.playbackPositionMs = positionMs;
     this.updateCurrentCueIndex();

@@ -2,7 +2,7 @@
 // Matches Android PlaybackScreen.kt + PlayerSurface.kt + SubtitleOverlay.kt
 
 import { LibraryStore } from '../model/LibraryStore';
-import { SubtitleCue } from '../model/DataTypes';
+import { SubtitleCue, VideoItem } from '../model/DataTypes';
 import { KotoliaTheme, SubtitleMode, VideoFitMode } from '../common/Theme';
 import { Format } from '../common/Format';
 import { I18n } from '../common/I18n';
@@ -16,6 +16,9 @@ export struct PlaybackPage {
   @Local seekBarValue: number = 0;
   @Local isSeeking: boolean = false;
   @Local showSpeedMenu: boolean = false;
+  @Local showEpisodes: boolean = false;
+  @Local volume: number = 1;
+  @Local volumeHint: string = '';
   @Local editingCueId: string = '';
   @Local editingText: string = '';
   @Local editingTranslation: string = '';
@@ -75,6 +78,24 @@ export struct PlaybackPage {
     }, 3000);
   }
 
+  private seekBy(deltaMs: number): void {
+    const duration = this.store.playbackDurationMs;
+    const target = Math.max(0, Math.min(duration > 0 ? duration : Number.MAX_SAFE_INTEGER,
+      this.store.playbackPositionMs + deltaMs));
+    this.store.updatePlaybackPosition(target);
+    if (this.engine !== null) this.engine.seek(target);
+  }
+
+  private togglePlayback(): void {
+    if (this.store.isPlaying) {
+      if (this.engine !== null) this.engine.pause();
+      this.store.setPlaying(false);
+    } else {
+      if (this.engine !== null) this.engine.play();
+      this.store.setPlaying(true);
+    }
+    this.scheduleHide();
+  }
   private cycleFit(): void {
     if (this.store.videoFitMode === VideoFitMode.Fit) {
       this.store.setVideoFitMode(VideoFitMode.Fill);
@@ -106,7 +127,9 @@ export struct PlaybackPage {
         this.store.setPlaying(playing);
       },
       onCompleted: () => {
-        this.store.setPlaying(false);
+        if (!this.store.autoPlayNext()) {
+          this.store.setPlaying(false);
+        }
       },
       onError: (message: string) => {
         this.store.showToast(message, 'error');
@@ -182,12 +205,37 @@ export struct PlaybackPage {
               this.cancelBoost();
             }
           })
-          .gesture(TapGesture({ count: 2 }).onAction(() => {
-            const position = Math.min(this.store.playbackDurationMs,
-              this.store.playbackPositionMs + 10000);
-            this.store.updatePlaybackPosition(position);
-            if (this.engine !== null) this.engine.seek(position);
-          }))
+          .gesture(
+            GestureGroup(GestureMode.Exclusive,
+              TapGesture({ count: 2 }).onAction((event: GestureEvent) => {
+                const width = this.getUIContext().px2vp(1280);
+                let x = width / 2;
+                if (event.fingerList.length > 0) {
+                  x = event.fingerList[0].localX;
+                }
+                if (x < width / 3) {
+                  this.seekBy(-10000);
+                } else if (x > width * 2 / 3) {
+                  this.seekBy(10000);
+                } else {
+                  this.togglePlayback();
+                }
+              }),
+              PanGesture({ direction: PanDirection.Vertical, distance: 12 })
+                .onActionStart(() => {
+                  this.volumeHint = `${Math.round(this.volume * 100)}%`;
+                })
+                .onActionUpdate((event: GestureEvent) => {
+                  const next = this.volume - event.offsetY / 600;
+                  this.volume = Math.max(0, Math.min(1, next));
+                  this.volumeHint = `${Math.round(this.volume * 100)}%`;
+                  if (this.engine !== null) this.engine.setVolume(this.volume);
+                })
+                .onActionEnd(() => {
+                  this.volumeHint = '';
+                })
+            )
+          )
 
         if (this.holdBoosting) {
           Row() {
@@ -214,6 +262,10 @@ export struct PlaybackPage {
         // Playback controls overlay
         if (this.showControls) {
           this.PlaybackControls()
+        }
+
+        if (this.showEpisodes) {
+          this.EpisodeDrawer()
         }
 
         // Caption status indicator
@@ -463,6 +515,15 @@ export struct PlaybackPage {
             .margin({ left: KotoliaTheme.spacingMd })
             .onClick(() => { this.store.toggleSubtitlePanel(); })
 
+          // Episode drawer
+          if (this.store.getEpisodes().length > 1) {
+            Text('☰')
+              .fontSize(KotoliaTheme.titleMedium)
+              .fontColor(Color.White)
+              .margin({ left: KotoliaTheme.spacingMd })
+              .onClick(() => { this.showEpisodes = !this.showEpisodes; })
+          }
+
           // Video fit mode
           Text(this.store.videoFitMode === VideoFitMode.Fit ? I18n.text(this.store.currentLanguage, 'fit')
             : this.store.videoFitMode === VideoFitMode.Fill ? I18n.text(this.store.currentLanguage, 'fill')
@@ -529,6 +590,66 @@ export struct PlaybackPage {
     .padding({ left: KotoliaTheme.spacingSm, right: KotoliaTheme.spacingSm,
               top: 4, bottom: 4 })
     .position({ x: '5%', y: '5%' })
+  }
+
+  @Builder
+  EpisodeDrawer() {
+    Column() {
+      Blank()
+      Column() {
+        Row() {
+          Text(I18n.text(this.store.currentLanguage, 'episodes'))
+            .fontSize(KotoliaTheme.titleMedium)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(Color.White)
+            .layoutWeight(1)
+          Text(I18n.text(this.store.currentLanguage, 'done'))
+            .fontSize(KotoliaTheme.bodyMedium)
+            .fontColor(KotoliaTheme.primary)
+            .onClick(() => { this.showEpisodes = false; })
+        }
+        .width('100%')
+        .padding(KotoliaTheme.spacingLg)
+
+        List() {
+          ForEach(this.store.getEpisodes(), (episode: VideoItem) => {
+            ListItem() {
+              Row() {
+                Text(episode.episodeNumber ?
+                  I18n.episode(this.store.currentLanguage, episode.episodeNumber) : '')
+                  .fontSize(KotoliaTheme.bodyMedium)
+                  .fontColor(episode.id === this.store.currentVideoId ?
+                    KotoliaTheme.primary : Color.White)
+                  .width(64)
+                Text(episode.title)
+                  .fontSize(KotoliaTheme.bodyMedium)
+                  .fontColor(episode.id === this.store.currentVideoId ?
+                    KotoliaTheme.primary : Color.White)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1)
+              }
+              .width('100%')
+              .padding({ left: KotoliaTheme.spacingLg, right: KotoliaTheme.spacingLg,
+                top: KotoliaTheme.spacingSm, bottom: KotoliaTheme.spacingSm })
+              .onClick(() => {
+                this.showEpisodes = false;
+                if (episode.id !== this.store.currentVideoId) {
+                  this.store.startPlayback(episode.id);
+                }
+              })
+            }
+          }, (episode: VideoItem) => episode.id)
+        }
+        .layoutWeight(1)
+      }
+      .width('100%')
+      .height('45%')
+      .backgroundColor('#F2000000')
+      .borderRadius({ topLeft: 16, topRight: 16 })
+    }
+    .width('100%')
+    .height('100%')
   }
 
   @Builder
