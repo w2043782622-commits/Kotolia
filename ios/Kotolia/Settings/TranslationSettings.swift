@@ -14,7 +14,6 @@ enum SubtitleLanguage {
 
 struct TranslationSettings: View {
   @EnvironmentObject private var store: LibraryStore
-  @AppStorage("autoPlayback") private var autoPlayback = true
   @AppStorage("autoTranslate") private var autoTranslate = true
   @AppStorage("language") private var language = "auto"
   @AppStorage("target") private var target = "zh-CN"
@@ -23,7 +22,6 @@ struct TranslationSettings: View {
   var body: some View {
     Form {
       Section {
-        Toggle("Create subtitles during playback", isOn: $autoPlayback)
         Toggle("Translate foreign subtitles", isOn: Binding(
           get: { autoTranslate && display != "original" }, set: { autoTranslate = $0 }
         )).disabled(display == "original")
@@ -59,7 +57,7 @@ struct TranslationSettings: View {
           }
         }.accessibilityIdentifier("subtitles.resources")
       } footer: {
-        Text("Starts at the playhead. Manually created or imported subtitles can also be translated automatically. Streaming uses extra data.")
+        Text("Videos without subtitles open in full screen. Tap CC to create or import subtitles. Existing and new subtitles can be translated automatically.")
       }
       VoiceprintStorage()
     }

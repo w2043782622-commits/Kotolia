@@ -73,8 +73,9 @@ internal fun WebCaptions(store: LibraryStore, media: WebMedia, web: WebView) {
     if (store.autoOffer.isNotEmpty()) SubtitleOffer(store)
     var frame by remember(source) { mutableStateOf(JSONObject()) }
     LaunchedEffect(source, web) {
+        val player = if (store.selected?.optBoolean("browserMedia") == true) "webPlayer" else "inline"
         while (isActive) {
-            web.evaluateJavascript("document[Symbol.for('kotolia.inline')]?.frame()") { raw ->
+            web.evaluateJavascript("document[Symbol.for('kotolia.$player')]?.frame()") { raw ->
                 if (!isActive || store.webCaptionSource != source) return@evaluateJavascript
                 val row = runCatching { JSONObject(raw) }.getOrNull()
                 if (row == null || row.s("source") != source) {
@@ -84,7 +85,7 @@ internal fun WebCaptions(store: LibraryStore, media: WebMedia, web: WebView) {
                 store.playbackTraffic.update(row.optBoolean("needsBuffer"))
                 frame = row
                 store.playbackPosition(store.id, row.optLong("time"), row.optLong("duration"))
-                if (row.optInt("playing") == 1) store.recordPlayback(store.id)
+                if (player == "inline" && row.optInt("playing") == 1) store.recordPlayback(store.id)
                 store.followPlayback(store.id, row.optInt("playing") == 1)
             }
             delay(180)

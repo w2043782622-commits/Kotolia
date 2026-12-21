@@ -61,9 +61,11 @@ internal class LibraryStore(val app: Application) : AndroidViewModel(app) {
         get() = prefs.getString(TranslationBackend.key, null)?.takeIf { it in translationDevices }
             ?: translationDevices.keys.first()
     var state by mutableStateOf(JSONObject())
+    var webAudio: com.siulyn.kotolia.browser.WebCapture? = null
     val webLive get() = selected?.optBoolean("webLive") == true
     var previousWebRun by mutableStateOf<String?>(null)
     val webCaptionSource get() = selected?.s("webCaptionSource").orEmpty()
+    var openingCover by mutableStateOf<com.siulyn.kotolia.library.CoverOrigin?>(null)
     var selected by mutableStateOf<RowData?>(null)
     var copyOffer by mutableStateOf<Uri?>(null)
     private var subtitleView by mutableStateOf(SubtitleSnapshot())
@@ -93,7 +95,6 @@ internal class LibraryStore(val app: Application) : AndroidViewModel(app) {
     val playableMedia get() = media + state.list("streams")
     val playbackHistory get() = playableMedia.filter { it.optLong("playedOrder") > 0 }
         .sortedByDescending { it.optLong("playedOrder") }
-    val captionPolicy get() = playableMedia.firstOrNull { it.s("id") == id }?.s("captionPolicy") ?: "inherit"
     private var recorded = false
     fun recordPlayback(key: String) {
         if (recorded || key != id) return
@@ -103,7 +104,6 @@ internal class LibraryStore(val app: Application) : AndroidViewModel(app) {
     var generating by mutableStateOf(false)
         private set
 
-    val autoPlayback get() = prefs.getBoolean("autoPlayback", true)
     val autoTranslate get() = prefs.getBoolean("autoTranslate", true)
     private var following = false
 
@@ -266,6 +266,8 @@ internal class LibraryStore(val app: Application) : AndroidViewModel(app) {
     }
 
     fun close() {
+        webAudio?.end()
+        webAudio = null
         streamCache?.worker?.cancel()
         streamCache = null
         cloud.cancel()
@@ -274,6 +276,7 @@ internal class LibraryStore(val app: Application) : AndroidViewModel(app) {
         studioUpdating = false
         playbackCaptions.clearOffer()
         if (listening || following) cancel()
+        openingCover = null
         selected = null
         sourceTracks = emptyList()
         pictureCues = emptyList()

@@ -45,6 +45,7 @@ final class PlaybackDownload: ObservableObject {
   // In-memory index only. Never persist signed segment URLs.
   var cachedParts = [String: URL]()
   var captionManifest: String?
+  private(set) var windows: HLSWindows?
   var rangeValidator = ""
   var completed = false
   var worker: Task<Void, Never>?
@@ -64,6 +65,7 @@ final class PlaybackDownload: ObservableObject {
     args["token"] = token
     args["id"] = key
     endpoint = try await Core.call("previewOpen", args).s("url")
+    if let plan = options["plan"] as? Record { windows = HLSWindows(endpoint: endpoint, plan: plan) }
     try Task.checkCancellation()
     if store.selected?.s("waitingForCache") == token {
       if live { store.relinquishLivePage(source) }
@@ -91,7 +93,7 @@ final class PlaybackDownload: ObservableObject {
     if store.selected == nil || store.id == mediaID { store.select(item) }
   }
 
-  func next(_ done: Int = -1) async throws -> Record {
+  func next(_ done: Int = -1, parallel: Bool = false) async throws -> Record {
     var finished = done
     while true {
       try Task.checkCancellation()
@@ -99,7 +101,7 @@ final class PlaybackDownload: ObservableObject {
         try await registerSave()
         self.registerSave = nil
       }
-      let plan = try await Core.call("previewNext", ["token": token, "done": finished, "save": promoted, "wait": onDemand])
+      let plan = try await Core.call("previewNext", ["token": token, "done": finished, "save": promoted, "wait": onDemand, "parallel": parallel])
       if plan["downloaded"] != nil { downloaded = plan.list("downloaded") }
       if plan.n("idle") == 0 { return plan }
       finished = -1

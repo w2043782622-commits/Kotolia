@@ -18,15 +18,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
@@ -44,14 +43,16 @@ internal fun Explore(store: LibraryStore) {
     val input = remember { mutableStateOf("") }
     val folder = rememberSaveable { mutableStateOf<String?>(null) }
     val open: (ExplorePage) -> Unit = { page = it }
-    ExplorePanes(
-        address = { inline -> ExploreHome(store, input, inline, open) },
-        showAddress = page == ExplorePage.Home,
-    ) {
-        if (page == ExplorePage.Home) Column(Modifier.verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally) { HomeLinks(store, open) }
-        else if (page == ExplorePage.Playback) PlaybackHistory(store) { page = ExplorePage.Home }
-        else ExploreCollection(store, page, folder) { page = ExplorePage.Home }
+    PageSlide(page, forward = { _, to -> to != ExplorePage.Home }) { shown ->
+        ExplorePanes(
+            address = { inline -> ExploreHome(store, input, inline, open) },
+            showAddress = shown == ExplorePage.Home,
+        ) {
+            if (shown == ExplorePage.Home) Column(Modifier.verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally) { HomeLinks(store, open) }
+            else if (shown == ExplorePage.Playback) PlaybackHistory(store) { page = ExplorePage.Home }
+            else ExploreCollection(store, shown, folder) { page = ExplorePage.Home }
+        }
     }
 }
 
@@ -224,8 +225,7 @@ private fun ExploreHome(store: LibraryStore, draft: MutableState<String>, inline
                 KotoliaLogo(Modifier.height(logoHeight))
                 Text("Kotolia", Modifier.padding(top = 8.dp, bottom = 24.dp).semantics { heading() },
                     style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Black,
-                    color = if (MaterialTheme.colorScheme.background.luminance() < 0.5f)
-                        Color(0xFFD9E8FF) else Color(0xFF0F3D70))
+                    color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
             OutlinedTextField(
                 input, { input = it; invalid = false },
@@ -303,7 +303,7 @@ private fun HomeLinks(store: LibraryStore, open: (ExplorePage) -> Unit) {
 
 @Composable
 private fun Shortcuts(open: (ExplorePage) -> Unit) {
-    Row(Modifier.widthIn(max = 390.dp).padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    Row(Modifier.widthIn(max = 390.dp).padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Shortcut(Icons.Rounded.Bookmark, R.string.bookmarks) { open(ExplorePage.Bookmarks) }
         Shortcut(Icons.Rounded.PlayArrow, R.string.play_history) { open(ExplorePage.Playback) }
         Shortcut(Icons.Rounded.History, R.string.recent_pages) { open(ExplorePage.History) }
@@ -312,13 +312,14 @@ private fun Shortcuts(open: (ExplorePage) -> Unit) {
 
 @Composable
 private fun RowScope.Shortcut(icon: ImageVector, title: Int, action: () -> Unit) {
-    Column(Modifier.weight(1f).clickable(onClick = action)
-        .padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-            contentColor = MaterialTheme.colorScheme.primary) {
-            Icon(icon, null, Modifier.padding(14.dp).size(24.dp))
+    Surface(onClick = action, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.padding(horizontal = 4.dp, vertical = 15.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(icon, null, Modifier.size(25.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(stringResource(title), style = MaterialTheme.typography.labelLarge,
+                textAlign = TextAlign.Center)
         }
-        Text(stringResource(title), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge)
     }
 }
 

@@ -26,6 +26,7 @@ import com.siulyn.kotolia.shared.clock
 
 @Composable
 internal fun LibraryVideoRow(store: LibraryStore, video: RowData, remove: () -> Unit) {
+    val origin = remember(video) { CoverOrigin() }
     val favorite = video.optInt("favorite") == 1
     val duration = video.optLong("duration")
     val position = video.optLong("position")
@@ -41,11 +42,11 @@ internal fun LibraryVideoRow(store: LibraryStore, video: RowData, remove: () -> 
     }
     Group {
         Row(
-            Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.play)) { store.openMedia(video) }
+            Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.play)) { store.openMedia(video, origin) }
                 .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            VideoCover(store, video)
+            VideoCover(store, video, origin = origin)
             Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
@@ -67,10 +68,13 @@ internal fun LibraryVideoRow(store: LibraryStore, video: RowData, remove: () -> 
 }
 
 @Composable
-internal fun VideoMenu(store: LibraryStore, video: RowData, move: (() -> Unit)? = null, remove: (() -> Unit)? = null) {
+internal fun VideoMenu(
+    store: LibraryStore, video: RowData, move: (() -> Unit)? = null, remove: (() -> Unit)? = null,
+    expanded: MutableState<Boolean> = remember(video.s("id")) { mutableStateOf(false) },
+) {
     val favorite = video.optInt("favorite") == 1
     val title = video.s("title")
-    var menu by remember { mutableStateOf(false) }
+    var menu by expanded
     var renumber by remember { mutableStateOf<Boolean?>(null) }
     val id = video.s("id")
     val chooseCover = rememberCoverPicker(store, id)
@@ -172,7 +176,8 @@ internal fun LibraryCard(
     val duration = video.optLong("duration")
     val at = video.optLong("position")
     val grouped = video.isEpisode
-    val play = { store.openMedia(video) }
+    val origin = remember(video) { CoverOrigin() }
+    val play = { store.openMedia(video, origin) }
     val open = if (grouped) episodes else play
     val progress = if (duration > 0) (at.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val detail = when {
@@ -188,7 +193,7 @@ internal fun LibraryCard(
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp))
             .clickable(onClickLabel = stringResource(if (grouped && !resume) R.string.library_episodes else R.string.play),
                 onClick = if (resume) play else open)) {
-            VideoCover(store, cover, Modifier.matchParentSize())
+            VideoCover(store, cover, Modifier.matchParentSize(), origin = origin)
             if (grouped) SeriesArtwork(store, video.collectionId, Modifier.matchParentSize())
             Box(Modifier.align(Alignment.TopEnd)) { FavoriteButton(store, video, overlay = true) }
             Row(Modifier.align(Alignment.BottomStart).padding(8.dp)

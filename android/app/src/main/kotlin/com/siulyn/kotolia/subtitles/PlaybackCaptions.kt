@@ -53,14 +53,8 @@ internal class PlaybackCaptions {
     fun follow(store: LibraryStore, mediaId: String, playing: Boolean): Unit = with(store) {
         if (selected?.s("waitingForCache")?.isNotEmpty() == true || mediaId != id || (playbackDuration <= 0 && !webLive)) return
         if (!consume(playing, canEditStudio && models.isNotEmpty())) return
-        val action = if (webLive) "watch" else studio.s("playbackAction")
-        val generateOnPlay = when (captionPolicy) {
-            "on" -> true
-            "off" -> false
-            else -> autoPlayback
-        }
-        if (action == "none" || (afterSource && action != "translate")) return
-        if ((action == "watch" && !generateOnPlay && !webLive && webCaptionSource.isEmpty()) || (action == "translate" && !autoTranslateCurrent)) return
+        val action = playbackTask() ?: return
+        if (afterSource && action != "translate") return
         val missing = selectedModels(automaticResources(action == "watch")).missing
         if (missing.isEmpty()) startPlaybackTask(missing)
         else if (!offeredThisSession) {
@@ -73,18 +67,30 @@ internal class PlaybackCaptions {
         val missing = offer
         offer = emptyList()
         if (accept && missing.isNotEmpty()) startPlaybackTask(missing)
-        else if (!accept && webCaptionSource.isNotEmpty()) close()
+        else if (!accept && webCaptionSource.isNotEmpty() && (webLive || timeline.rows.isEmpty())) close()
     }
+
+    private fun LibraryStore.playbackTask() = openingTask(
+        webLive, webCaptionSource.isNotEmpty(), studio.s("playbackAction"),
+        studio.optBoolean("needsTranslation") && autoTranslateCurrent,
+    )
 
     private fun LibraryStore.startPlaybackTask(missing: List<RowData>) {
         if (busy.isNotEmpty() || selected == null) return
         val version = studio.list("versions").find { it.s("id") == studio.s("translation") }
         val style = version?.s("prompt_style")?.ifEmpty { null } ?: preferredStyle
         if (webLive) previousWebRun = studio.s("run")
-        when (if (webLive) "watch" else studio.s("playbackAction")) {
+        when (playbackTask()) {
             "watch" -> listen(playbackMs, autoTranslateCurrent, missing,
                 selected?.s("kind") != "online_stream", automatic = !webLive, foreignOnly = true, style = style)
             "translate" -> infer(true, language, style, automatic = true)
         }
     }
+}
+
+// Partial timelines can have text to translate without permission to resume recognition.
+internal fun openingTask(webLive: Boolean, webRequest: Boolean, action: String, translate: Boolean): String? = when {
+    webLive || (webRequest && action == "watch") -> "watch"
+    translate -> "translate"
+    else -> null
 }

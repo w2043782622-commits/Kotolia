@@ -119,7 +119,7 @@ struct Preview {
     std::vector<int> demand, captionDemand;
     std::vector<string> keys;
     size_t cursor = 0, readyCount = 0;
-    int outstanding = -1;
+    std::vector<int> outstanding;
     int64_t length = 0;
     int64_t cached = 0;
 
@@ -254,12 +254,13 @@ struct Preview {
         return "http://127.0.0.1:" + std::to_string(ntohs(endpoint.sin_port)) + route + resource;
     }
 
-    // One producer. A request for an uncached piece takes precedence over
-    // prefetch, including a seek to the tail of an MP4 for its index.
-    J advance(int done, bool save) {
+    // Reserve each piece once. Only saved VOD segments have independent staging
+    // files. Direct ranges, live and playback-only sessions keep their old contract.
+    J advance(int done, bool save, bool parallel) {
         std::lock_guard guard(lock);
+        const auto completed = std::find(outstanding.begin(), outstanding.end(), done);
+        require(done == -1 ? outstanding.empty() : completed != outstanding.end(), "Unexpected segment order");
         if (temporary && save) promote();
-        require(done == outstanding, "Unexpected segment order");
         if (done >= 0) {
             require(size_t(done) < ready.size(), "Invalid download segment");
             if (length) {
@@ -285,6 +286,7 @@ struct Preview {
                 require(stat(segment(done).c_str(), &info) == 0 && info.st_size > 0, "Cache write failed");
                 retain(done, info.st_size);
             }
+            outstanding.erase(completed);
             ready[done] = true;
             ++readyCount;
             markVideo(done);
@@ -292,30 +294,45 @@ struct Preview {
         }
         while (cursor < ready.size() && ready[cursor])
             ++cursor;
-        int index = !temporary && cursor < ready.size() ? int(cursor) : -1;
-        // Subtitle lookahead must not displace a pending player read or seek.
-        while (!demand.empty() || !captionDemand.empty()) {
-            auto &queue = demand.empty() ? captionDemand : demand;
-            int i = queue.back();
-            queue.pop_back();
-            if (!ready[i]) {
-                index = i;
-                break;
+        const size_t slots = parallel && !length && !temporary ? 3 : 1;
+        std::vector<int> jobs;
+        auto available = [&](int index) {
+            return !ready[index] && std::find(outstanding.begin(), outstanding.end(), index) == outstanding.end();
+        };
+        size_t prefetch = cursor;
+        while (outstanding.size() < slots) {
+            int next = -1;
+            while (!demand.empty() || !captionDemand.empty()) {
+                auto &queue = demand.empty() ? captionDemand : demand;
+                int candidate = queue.back();
+                queue.pop_back();
+                if (available(candidate)) {
+                    next = candidate;
+                    break;
+                }
             }
+            if (next < 0 && !temporary) {
+                while (prefetch < ready.size() && !available(int(prefetch))) ++prefetch;
+                if (prefetch < ready.size()) next = int(prefetch++);
+            }
+            if (next < 0) break;
+            outstanding.push_back(next);
+            jobs.push_back(next);
         }
-        outstanding = index;
+        int index = jobs.empty() ? -1 : jobs.front();
         if (temporary && index < 0 && done < 0) return {{"idle", true}, {"index", -1}};
         J spans = J::array();
         for (auto [start, end] : downloaded)
             spans.push_back({{"start", start}, {"end", end}});
-        return {{"index", index}, {"idle", temporary && index < 0}, {"count", ready.size()},
+        return {{"index", index}, {"jobs", jobs}, {"idle", temporary && index < 0}, {"count", ready.size()},
                 {"cached", cached}, {"readyCount", readyCount}, {"downloaded", spans}};
     }
     bool waitFor(int index, bool captions, std::unique_lock<std::mutex> &guard) {
         if (ready[index])
             return true;
         auto &queue = captions ? captionDemand : demand;
-        if (std::find(queue.begin(), queue.end(), index) == queue.end())
+        if (std::find(outstanding.begin(), outstanding.end(), index) == outstanding.end() &&
+            std::find(queue.begin(), queue.end(), index) == queue.end())
             queue.push_back(index);
         changed.notify_all();
         changed.wait_for(guard, std::chrono::seconds(45), [&] { return stopped || ready[index]; });
@@ -504,6 +521,6 @@ J preview(const string &root, const J &q) {
         std::unique_lock lock(session->lock);
         return session->live->next(q.value("done", -1), session->base, session->changed);
     }
-    return active->advance(q.value("done", -1), q.value("save", false));
+    return active->advance(q.value("done", -1), q.value("save", false), q.value("parallel", false));
 }
 } // namespace kt

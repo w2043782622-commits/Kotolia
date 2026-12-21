@@ -1,23 +1,33 @@
 import AVKit
 import SwiftUI
 
-private final class PictureView: UIView {
+final class PictureView: UIView {
   override class var layerClass: AnyClass { AVPlayerLayer.self }
   var video: AVPlayerLayer { layer as! AVPlayerLayer }
+  var readiness: NSKeyValueObservation?
 }
 
-private struct Picture: UIViewRepresentable {
+struct Picture: UIViewRepresentable {
   let player: AVPlayer
   let gravity: AVLayerVideoGravity
 
-  func makeUIView(context: Context) -> PictureView { PictureView() }
+  var onReady: (() -> Void)?
+  func makeUIView(context: Context) -> PictureView {
+    let view = PictureView()
+    if let onReady {
+      view.readiness = view.video.observe(\.isReadyForDisplay, options: [.new]) { _, change in
+        if change.newValue == true { DispatchQueue.main.async { onReady() } }
+      }
+    }
+    return view
+  }
   func updateUIView(_ view: PictureView, context: Context) {
     if view.video.player !== player { view.video.player = player }
     view.video.videoGravity = gravity
   }
 }
 
-private extension View {
+extension View {
   @ViewBuilder func playbackGlass(interactive: Bool = false) -> some View {
     if #available(iOS 26, *) {
       glassEffect(interactive ? .clear.interactive() : .clear, in: Capsule())
@@ -36,7 +46,8 @@ private extension View {
 }
 
 struct PlayerSurface: View {
-  let player: AVPlayer
+  @ObservedObject var fast: HLSFastPlayback
+  private var player: AVPlayer { fast.player }
   let time: Int
   let duration: Int
   let caption: String
@@ -48,17 +59,23 @@ struct PlayerSurface: View {
   @EnvironmentObject private var store: LibraryStore
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   let seek: (Int) -> Void
+  let hasSubtitles: Bool
+  let back: () -> Void
+  let requestCaptions: () -> Void
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @State private var controls = true
-  @State private var choosingDirection = false
+  @State private var firstFrame = false
   @State private var playing = false
   @AppStorage("swipeToSeek") private var swipe = true
   @State private var preview: SeekPreview?
   @AppStorage("holdSpeed") private var storedHoldSpeed = 3.0
-  private var holdSpeed: Double { PlaybackSpeed.hold(storedHoldSpeed) }
+  private var holdSpeed: Double {
+    PlaybackSpeed.hold(storedHoldSpeed)
+  }
   @State private var held = false
+  @State private var pinching = false
   private var accelerating: Bool { held && playing }
   @State private var drag: Double?
   @State private var revision = 0
@@ -67,8 +84,8 @@ struct PlayerSurface: View {
   private var muted: Bool { options.muted }
   private var mode: String { options.mode }
   private var length: Int { seekable ? duration : 0 }
-  private var visible: Bool { controls && !accelerating && preview == nil && !options.adjustingBox && !options.drawer }
-  private var autoHide: Bool { !voiceOver && visible && playing && drag == nil && !choosingDirection }
+  private var visible: Bool { controls && !pinching && !accelerating && preview == nil && !options.adjustingBox && !options.drawer }
+  private var autoHide: Bool { !voiceOver && visible && playing && drag == nil }
   private var gravity: AVLayerVideoGravity {
     fit == 0 ? .resizeAspect : fit == 1 ? .resizeAspectFill : .resize
   }
@@ -79,10 +96,10 @@ struct PlayerSurface: View {
     revision += 1
   }
   func togglePlay() {
-    if playing { player.pause() }
+    if playing { fast.pause() }
     else {
       if duration > 0 && time >= duration - 100 { seek(0) }
-      player.playImmediately(atRate: Float(speed))
+      fast.play(speed, store: store)
     }
     revision += 1
   }
@@ -98,13 +115,17 @@ struct PlayerSurface: View {
         icon(muted ? AppLanguage.text("Unmute") : AppLanguage.text("Mute"), muted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
           options.muted.toggle()
           player.isMuted = muted
+          fast.queue?.isMuted = muted
           revision += 1
         }
-        icon(mode == "hidden" ? AppLanguage.text("Show subtitles") : AppLanguage.text("Hide subtitles"),
-             mode == "hidden" ? "captions.bubble" : "captions.bubble.fill") {
-          options.mode = mode == "hidden" ? options.lastMode : "hidden"
+        let enabled = hasSubtitles && mode != "hidden"
+        let label = enabled ? AppLanguage.text("Hide subtitles") : AppLanguage.text("Show subtitles")
+        icon(hasSubtitles ? label : AppLanguage.text("Create subtitles"),
+             enabled ? "captions.bubble.fill" : "captions.bubble") {
+          if hasSubtitles { options.mode = enabled ? "hidden" : options.lastMode }
+          else { requestCaptions() }
           revision += 1
-        }
+        }.accessibilityIdentifier("player.captions")
       }.padding(.horizontal, 4).playbackGlass()
       Spacer(minLength: 0)
       if inline {
@@ -122,31 +143,26 @@ struct PlayerSurface: View {
       }
       HStack(spacing: 0) {
         if fullscreen && !divided {
-          icon(AppLanguage.text("Screen orientation"), "rotate.right") {
-            choosingDirection = true
+          icon(AppLanguage.text("Rotate screen"), "rotate.right") {
+            orientation.rotate {
+              store.note = AppLanguage.text("Rotation is managed by the system in this window.")
+            }
             revision += 1
           }
           .accessibilityIdentifier("player.orientation")
           .accessibilityValue(orientation.direction.title)
           .disabled(orientation.locked)
-          .confirmationDialog("Screen orientation", isPresented: $choosingDirection, titleVisibility: .visible) {
-            ForEach(ScreenDirection.allCases, id: \.self) { choice in
-              Button(choice.title) {
-                let size = player.currentItem?.presentationSize ?? .zero
-                let rejected = { store.note = AppLanguage.text("Rotation is managed by the system in this window.") }
-                if !orientation.choose(choice, video: size, rejected: rejected) { rejected() }
-                revision += 1
-              }
-            }
-          }
           icon(orientation.locked ? AppLanguage.text("Unlock rotation") : AppLanguage.text("Lock rotation"),
                orientation.locked ? "lock.rotation" : "lock.open") {
             if !orientation.toggleLock() { store.note = AppLanguage.text("Rotation is managed by the system in this window.") }
             revision += 1
           }.accessibilityIdentifier("player.lockRotation")
         }
-        icon(fullscreen ? AppLanguage.text("Exit full screen") : AppLanguage.text("Full screen"), fullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
-          fullscreen.toggle()
+        let exit = fullscreen && !hasSubtitles
+        let label = fullscreen ? AppLanguage.text("Exit full screen") : AppLanguage.text("Full screen")
+        let symbol = fullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+        icon(exit ? AppLanguage.text("Back") : label, exit ? "chevron.backward" : symbol) {
+          if fullscreen { back() } else { fullscreen = true }
           revision += 1
         }.accessibilityIdentifier("player.fullscreen")
         icon(AppLanguage.text("Playback settings"), "ellipsis") {
@@ -217,18 +233,19 @@ struct PlayerSurface: View {
   private var timeline: some View {
     HStack(spacing: 10) {
       Text(timeLabel(Int(drag ?? Double(time))))
-      Slider(value: Binding(get: { drag ?? Double(min(duration, time)) }, set: { drag = $0 }),
-             in: 0...Double(duration)) { active in
-        if !active {
-          if let drag { seek(Int(drag)) }
-          drag = nil
-          revision += 1
-        }
-      }.accessibilityLabel("Playback progress").accessibilityIdentifier("player.timeline").tint(.white).environment(\.colorScheme, .dark)
+      PlaybackSlider(position: time, duration: duration, drag: $drag) { target in
+        seek(target)
+        revision += 1
+      }.frame(height: 44)
         .background {
-          TimelineView(.periodic(from: .now, by: 0.5)) { _ in coverage }
+          TimelineView(.periodic(from: .now, by: 0.5)) { _ in coverage.padding(.horizontal, 8) }
         }
       Text(timeLabel(duration))
+      QuickPlaybackSpeed(rate: speed) {
+        let rates = [0.75, 1, 1.25, 1.5, 2, 3]
+        options.speed = rates[((rates.firstIndex(of: speed) ?? -1) + 1) % rates.count]
+        revision += 1
+      }
     }.monospacedDigit().font(.caption.weight(.medium)).lineLimit(1)
       .padding(.horizontal, 16).frame(height: 44)
   }
@@ -239,16 +256,27 @@ struct PlayerSurface: View {
       let frame = fit < 3 ? bounds : AVMakeRect(
         aspectRatio: fit == 3 ? CGSize(width: 16, height: 9) : CGSize(width: 4, height: 3),
         insideRect: bounds)
-      Picture(player: player, gravity: gravity)
+      Picture(player: fast.active, gravity: gravity, onReady: { firstFrame = true })
         .frame(width: frame.width, height: frame.height)
         .scaleEffect(options.zoom)
+        .offset(fullscreen ? options.pan : .zero)
+        .onChange(of: box.size) { _ in options.pan = .zero }
+        .onChange(of: fit) { _ in options.pan = .zero }
         .position(x: frame.midX, y: frame.midY)
     }.allowsHitTesting(false)
   }
 
+  private var pictureAspect: CGFloat {
+    if fit == 3 { return 16 / 9 }
+    if fit == 4 { return 4 / 3 }
+    guard fit == 0, let size = player.currentItem?.presentationSize, size.height > 0 else { return 0 }
+    return size.width / size.height
+  }
+
   private var gestures: some View {
     PlayerGestures(time: time, duration: length, swipe: swipe, voiceOver: voiceOver,
-                   preview: $preview, held: $held) {
+                   fullscreen: fullscreen, aspect: pictureAspect, pinching: pinching, zoom: options.zoom,
+                   offset: $options.pan, preview: $preview, held: $held) {
       controls.toggle()
     } doubleTap: { fraction in
       if fraction < 0.35 { jump(-10000) }
@@ -302,17 +330,20 @@ struct PlayerSurface: View {
       picture
       if visible { Color.black.opacity(reduceTransparency ? 0.55 : 0.35).allowsHitTesting(false) }
       if !options.adjustingBox { gestures }
-      if !store.pictureCues.isEmpty && mode != "hidden" {
-        PictureOverlay(rows: store.pictureCues, time: time)
-      } else if options.adjustingBox || (!caption.isEmpty && mode != "hidden") {
-        SubtitleBox(caption: caption, fontSize: options.fontSize, showControls: visible,
-                    adjusting: $options.adjustingBox)
+      if preview == nil {
+        if !store.pictureCues.isEmpty && mode != "hidden" {
+          PictureOverlay(rows: store.pictureCues, time: time)
+        } else if options.adjustingBox || (!caption.isEmpty && mode != "hidden") {
+          SubtitleBox(caption: caption, fontSize: options.fontSize, showControls: visible,
+                      adjusting: $options.adjustingBox)
+        }
       }
       if let preview {
-        Text(preview.label).font(.headline.monospacedDigit())
-          .padding(.horizontal, 16).padding(.vertical, 10)
-          .background(.black.opacity(0.8), in: Capsule()).allowsHitTesting(false)
-          .accessibilityIdentifier("player.seekPreview")
+        SeekCard(preview: preview, item: player.currentItem)
+          .id(player.currentItem)
+          .allowsHitTesting(false).accessibilityIdentifier("player.seekPreview")
+      } else if accelerating && fast.preparing {
+        ProgressView().tint(.white).allowsHitTesting(false)
       } else if accelerating {
         Text(holdSpeed.formatted() + "×  " + (holdSpeed > 1 ? AppLanguage.text("Fast-forwarding") : AppLanguage.text("Playing")))
           .font(.subheadline.bold())
@@ -323,19 +354,52 @@ struct PlayerSurface: View {
         overlay
       }
     }
+    .background {
+      if fullscreen && !options.drawer && !options.adjustingBox && !voiceOver {
+        PicturePinch { delta in
+          pinching = delta != nil
+          guard let delta else { return }
+          held = false
+          preview = nil
+          let old = options.zoom
+          if options.zoomBeforePinch == nil { options.zoomBeforePinch = old }
+          let value = min(2.5, max(min(1, old), old * delta.scale))
+          options.zoom = value
+          options.pan = PictureTransform.offset(options.pan, focus: delta.focus, motion: delta.motion,
+            factor: value / old, zoom: value, viewport: delta.size, aspect: pictureAspect)
+        }
+      }
+    }
+    .overlay(alignment: .top) {
+      if fullscreen && !options.drawer {
+        ZoomFeedback(percent: Int((options.zoom * 100).rounded()), pinching: pinching)
+      }
+    }
     .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: visible)
     .clipped().foregroundStyle(.white).buttonStyle(.plain)
+    .background {
+      if store.openingCover != nil {
+        GeometryReader { geometry in
+          Color.clear.preference(key: PictureDestination.self, value: PictureDestination(
+            frame: geometry.frame(in: .global), ready: firstFrame, fullscreen: fullscreen))
+        }
+      }
+    }
     .onReceive(player.publisher(for: \.timeControlStatus)) { status in
-      playing = status != .paused
+      playing = status != .paused || fast.queue != nil
+      if !playing { controls = true }
+    }
+    .onChange(of: fast.queue != nil) { active in
+      playing = active || player.timeControlStatus != .paused
       if !playing { controls = true }
     }
     .onChange(of: accelerating) { active in
-      guard player.timeControlStatus != .paused else { return }
-      player.rate = Float(active ? holdSpeed : speed)
+      guard playing else { return }
+      fast.play(active ? holdSpeed : speed, store: store)
     }
     .onChange(of: speed) { speed in
       player.defaultRate = Float(speed)
-      if playing && !accelerating { player.rate = Float(speed) }
+      if playing && !accelerating { fast.play(speed, store: store) }
       revision += 1
     }
     .task(id: store.studio.s("run") + String(store.pictureCues.isEmpty)) {
@@ -354,12 +418,47 @@ struct PlayerSurface: View {
     }
     .onChange(of: voiceOver) { if $0 { controls = true } }
     .onDisappear {
-      if accelerating && player.timeControlStatus != .paused { player.rate = Float(speed) }
+      if accelerating && fast.active.timeControlStatus != .paused { fast.play(speed, store: store) }
     }
     .task(id: autoHide ? revision : -1) {
       guard autoHide else { return }
       try? await Task.sleep(for: .seconds(3.2))
       if !Task.isCancelled { controls = false }
     }
+  }
+}
+
+struct QuickPlaybackSpeed: View {
+  let rate: Double
+  let cycle: () -> Void
+  var body: some View {
+    Button(action: cycle) {
+      Text(rate.formatted() + "×").font(.caption.monospacedDigit().weight(.semibold))
+        .fixedSize().frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+    }.accessibilityLabel("Playback speed").accessibilityValue(rate.formatted() + "×")
+  }
+}
+
+struct ZoomFeedback: View {
+  let percent: Int
+  let pinching: Bool
+  @State private var showing = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    Text(verbatim: String(percent) + "%").font(.subheadline.monospacedDigit().weight(.semibold))
+      .foregroundStyle(.white).padding(.horizontal, 15).padding(.vertical, 7)
+      .background(.black.opacity(0.72), in: Capsule())
+      .overlay { Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 0.75) }
+      .padding(.top, 60)
+      .opacity(showing ? 1 : 0).allowsHitTesting(false).accessibilityHidden(!showing)
+      .accessibilityIdentifier("player.zoomFeedback")
+      .task(id: pinching) {
+        if pinching { showing = true }
+        else if showing {
+          try? await Task.sleep(for: .milliseconds(580))
+          if !Task.isCancelled { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { showing = false } }
+        }
+      }
   }
 }

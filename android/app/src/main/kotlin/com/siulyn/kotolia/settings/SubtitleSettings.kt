@@ -39,7 +39,7 @@ private fun displayModes() = linkedMapOf(
 @Composable
 internal fun subtitleSummary(store: LibraryStore): String {
     ObserveSettings(store)
-    val creation = stringResource(if (store.autoPlayback) R.string.auto_captions else R.string.manual_generation)
+    val creation = stringResource(R.string.manual_generation)
     return if (store.translateOnOpen)
         stringResource(R.string.subtitle_target_summary, creation, targets()[store.target].orEmpty())
     else creation
@@ -49,7 +49,6 @@ internal fun subtitleSummary(store: LibraryStore): String {
 internal fun SubtitleSettings(store: LibraryStore, open: (SettingsPage) -> Unit) {
     SettingsColumn {
         Group {
-            BooleanPreference(store, "autoPlayback", R.string.create_subtitles_during_playback)
             if (store.supportsTranslation) {
                 BooleanPreference(store, "autoTranslate", R.string.translate_foreign_subtitles)
                 Preference(store, stringResource(R.string.translate_to), "target", targets())

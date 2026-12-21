@@ -27,8 +27,12 @@ internal fun LibraryStore.removeMedia(item: RowData) = launch {
     releaseUnused(item.s("reference"))
 }
 
-internal fun LibraryStore.openMedia(item: RowData) {
-    if (item.s("reference").isEmpty()) return select(item)
+internal fun LibraryStore.openMedia(item: RowData, origin: CoverOrigin? = null) {
+    fun open() {
+        openingCover = origin?.takeIf { selected == null && it.bitmap != null && !it.bounds.isEmpty }
+        select(item)
+    }
+    if (item.s("reference").isEmpty()) return open()
     val previous = id
     launch {
         try {
@@ -39,7 +43,7 @@ internal fun LibraryStore.openMedia(item: RowData) {
             note = message(R.string.reselect_original_video)
             return@launch
         }
-        if (id == previous) select(item)
+        if (id == previous) open()
     }
 }
 

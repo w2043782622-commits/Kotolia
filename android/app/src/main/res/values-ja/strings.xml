@@ -98,7 +98,6 @@
     <string name="script_failure">スクリプトに失敗したため、標準の検出方法を使用します。</string>
     <string name="protected_video">保護された動画はウェブページでのみ再生できます。</string>
     <string name="no_video_link">動画リンクが見つかりません。再生してからもう一度お試しください。</string>
-    <string name="play_for_subtitles">Kotoliaで再生すると字幕を自動生成できます。</string>
     <string name="current_prefix">"再生中 · "</string>
     <string name="play">再生</string>
     <string name="download">ダウンロード</string>
@@ -127,6 +126,13 @@
     <string name="add_favorite_hint">動画のメニューから「お気に入りに追加」を選んでください。</string>
     <string name="no_favorites_yet">お気に入りはまだありません</string>
     <string name="folder_is_empty">このフォルダは空です</string>
+    <string name="video_library">ビデオライブラリ</string>
+    <string name="manage_library">ライブラリを管理</string>
+    <string name="library_recently_added">追加日順</string>
+    <string name="library_recently_played">最近再生した順</string>
+    <string name="library_by_title">タイトル順</string>
+    <string name="filter_library">ライブラリを絞り込む</string>
+    <string name="library_sort">並べ替え</string>
     <string name="view_all_videos">すべての動画を表示</string>
     <string name="no_unfiled_videos">未分類の動画はありません</string>
     <string name="move_to_folder_hint">動画のメニューから「フォルダに移動」を選んでください。</string>
@@ -152,6 +158,7 @@
     <string name="transcribing_online_audio">オンライン音声を認識中…</string>
     <string name="bilingual">二言語</string>
     <string name="download_offline_subtitle_models">この動画の字幕を準備しますか？</string>
+    <string name="translation_download_size">字幕を端末上で翻訳するには、翻訳モデル（%1$s）をダウンロードしてください。ダウンロード中も視聴できます。</string>
     <string name="auto_download_size">デバイスで字幕を生成するにはあと %1$s 必要です。ダウンロード中も視聴できます。</string>
     <string name="not_now">あとで</string>
     <string name="back">戻る</string>
@@ -225,9 +232,9 @@
     <string name="subtitles_and_translation">字幕と翻訳</string>
     <string name="web_video_scripts">ウェブ動画スクリプト</string>
     <string name="browser">ブラウザ</string>
-    <string name="create_subtitles_during_playback">再生中に字幕を自動生成</string>
     <string name="translate_foreign_subtitles">外国語字幕を自動翻訳</string>
-    <string name="auto_subtitle_hint">再生位置から開始します。手動で生成・読み込みした字幕も自動翻訳できます。オンライン認識では追加の通信が発生します。</string>
+    <string name="auto_subtitle_hint">字幕のない動画は全画面で開きます。上部の CC をタップすると字幕を作成または読み込めます。既存の字幕も新しい字幕も自動翻訳できます。</string>
+    <string name="generate_missing_subtitles">この動画には字幕がありません。音声から字幕を作成しますか？</string>
     <string name="previous_lines">参照する前の字幕</string>
     <string name="context_one">1行</string>
     <string name="context_three">3行</string>
@@ -333,7 +340,6 @@
     <string name="translation_options">翻訳設定</string>
     <string name="translation_style">翻訳スタイル</string>
     <string name="local_translation">デバイス上で翻訳</string>
-    <string name="auto_captions">自動生成</string>
     <string name="subtitle_target_summary">%1$s · %2$sに翻訳</string>
     <string name="speaker_modes_summary">手動 · %1$s\n再生中 · %2$s</string>
     <string name="speaker_download_hint">話者機能にはあと %1$s 必要です。「モデルとサービス」から、または利用時にダウンロードできます。</string>
@@ -342,7 +348,7 @@
     <string name="caption_preview_source">See you tomorrow.</string>
     <string name="original_mode_hint">動画を開くと原文のみが表示されます。プレーヤーから手動で翻訳できます。</string>
     <string name="swipe_to_seek">左右にスワイプして移動</string>
-    <string name="auto_rotate_fullscreen">全画面で自動回転</string>
+    <string name="fullscreen_orientation">全画面時の向き</string>
     <string name="local_subtitles">オフライン字幕</string>
     <string name="resources_ready">オフラインで使用できます</string>
     <string name="resources_missing">あと %1$s のダウンロードが必要です</string>
@@ -420,6 +426,8 @@
     <string name="video_coverage">処理済み %1$s / %2$s</string>
     <string name="generated_until">現在の区間は %1$s まで生成済み</string>
     <string name="seek_to_line">この行から再生</string>
+    <string name="line_by_line">字幕</string>
+    <string name="cue_position">%1$d / %2$d</string>
     <string name="cue_actions">%1$s の字幕操作</string>
     <string name="copy_source">原文をコピー</string>
     <string name="copy_translation">訳文をコピー</string>
@@ -435,7 +443,7 @@
     <string name="stopping_task">停止中…</string>
     <string name="stop">停止</string>
     <string name="translate">翻訳</string>
-    <string name="screen_orientation">画面の向き</string>
+    <string name="rotate_screen">画面を回転</string>
     <string name="orientation_system">システムに従う</string>
     <string name="orientation_video">動画に合わせる</string>
     <string name="orientation_landscape">横向き</string>
@@ -589,15 +597,7 @@
     <string name="keep_captions">動画、再生位置、字幕は保持されます。</string>
     <string name="forget_play">再生履歴から削除</string>
     <string name="save_media">ライブラリに追加</string>
-    <string name="film_settings">この動画の字幕設定</string>
-    <string name="film_auto">この動画の再生時に字幕を自動生成</string>
-    <string name="inherit_on">全体設定に従う（現在オン）</string>
-    <string name="inherit_off">全体設定に従う（現在オフ）</string>
-    <string name="film_on">常にオン</string>
-    <string name="film_off">常にオフ</string>
     <string name="stop_generation">字幕の生成を停止しますか？</string>
-    <string name="stop_once">今回だけ停止</string>
-    <string name="stop_video">この動画では今後自動生成しない</string>
     <string name="track_unavailable">この字幕トラックは利用できません。</string>
     <string name="video_track">動画の字幕</string>
     <string name="bitmap_track">画像字幕</string>
@@ -653,4 +653,21 @@
     <string name="app_release_open_failed">GitHub を開けませんでした</string>
     <string name="app_about">Kotolia について</string>
     <string name="app_project">GitHub リポジトリ</string>
+    <string name="web_record">再生しながら保存</string>
+    <string name="web_record_note">再生した部分だけを保存します。ページを開いたままにし、ここで保存を停止してください。</string>
+    <string name="web_record_stop">停止して保存</string>
+    <string name="web_capture_failed">動画を読み込めません。再生を開始してからもう一度お試しください。</string>
+    <string name="web_direct_failed">一括ダウンロードはできません。再生しながら保存してください。</string>
+    <string name="web_import">字幕ファイルを読み込む</string>
+    <string name="web_reuse">サイトの字幕を使う</string>
+    <string name="web_audio">再生中の音声から字幕を生成</string>
+    <string name="web_audio_note">通常速度で再生してください。翻訳には字幕の設定を使用します。</string>
+    <string name="web_full_download">動画全体をダウンロード</string>
+    <string name="web_save_busy">動画を保存中…</string>
+    <string name="current_video">現在の動画</string>
+    <string name="video_quality">画質</string>
+    <string name="all_resources">すべてのリソース</string>
+    <string name="video_original">元のソース</string>
+    <string name="download_video">動画を保存</string>
+    <string name="open_player">プレーヤーを開く</string>
 </resources>

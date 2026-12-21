@@ -56,6 +56,19 @@ def run():
             assert captions.result()==(200,b'piece1')
             assert read(url.replace('index.m3u8','p0.ts'))==(200,b'piece0')
             call('previewClose')
+            # A late seek overtakes background work. A busy tail is not a completed merge.
+            parallel_plan=call('playlist',content='#EXTM3U\n'+''.join(f'#EXTINF:2,\n{i}.ts\n' for i in range(6))+'#EXT-X-ENDLIST\n')
+            url=call('previewOpen',plan=parallel_plan)['url']
+            assert call('previewNext',parallel=True)['jobs']==[0,1,2]
+            waiting=pool.submit(read,url.replace('index.m3u8','p5.ts'))
+            time.sleep(.15)
+            for done,expected in [(2,[5]),(5,[3]),(1,[4]),(0,[]),(4,[]),(3,[])]:
+                (folder/f'{task}.{done}').write_bytes(f'piece{done}'.encode())
+                batch=call('previewNext',parallel=True,done=done)
+                assert batch['jobs']==expected, batch
+            assert waiting.result()==(200,b'piece5')
+            assert batch['readyCount']==6 and batch['downloaded']==[dict(start=0,end=12000)]
+            call('previewClose')
             # The player and the recognizer race for one live sequence. Refresh
             # the playlist without discarding a still-resident segment.
             def live_list(first):

@@ -102,7 +102,6 @@ internal fun FullscreenWindow(player: Player, options: PlayerOptions, folded: Bo
     }
     LaunchedEffect(activity, shape, options.direction, options.rotationLocked, folded, multiWindow) {
         options.rotationAvailable = !folded && !multiWindow
-        if (!options.rotationAvailable) options.directionMenu = false
         val direction = when {
             folded || multiWindow -> original
             options.rotationLocked -> ActivityInfo.SCREEN_ORIENTATION_LOCKED

@@ -67,6 +67,8 @@ Generation is off by default on the web. **CC** switches the site's original cap
 When the trailer and the full episode share a page, start the episode first. Tap **Web video** in the bottom toolbar. Kotolia checks the page’s players, subtitle tracks and recently loaded resources, then removes duplicate links.
 
 - **Video** · Look for **Current** and compare quality labels, file names and hosts when available. Kotolia recognizes links such as MP4, WebM, MKV and HLS (`.m3u8`). You can play or download supported on-demand sources.
+- **Add subtitles** · Play a video, then choose **Import subtitle file** for UTF-8 SRT, VTT or ASS files, or **Use website captions** for a readable track. On YouTube, try opening the transcript first. If no track is available, choose **Generate from playing audio** and play at normal speed. Automatic translation follows your subtitle settings.
+- **Save a video** · Try **Download** on the video or **Download full video** first. For videos you have permission to save, **Save while playing** can capture the part you watch when a direct download is unavailable. Keep the page open, then choose **Stop and save** to add the recording to your library. The browser must provide both audio and video tracks.
 - **Subtitles** · Open **Web subtitles** to check language, format and file name, or copy a VTT, SRT or ASS link. A track may belong to another player. Copying a link does not import or translate it. Keep links private since they may contain temporary access tokens.
 - **Empty list?** · Play for a few seconds and reopen the list. Sign-in requirements, expired URLs and browser-only `blob:` sources may prevent independent playback or downloads. Protected videos play only on the original page.
 

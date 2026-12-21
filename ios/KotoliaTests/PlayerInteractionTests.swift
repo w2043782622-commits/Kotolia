@@ -3,6 +3,22 @@ import XCTest
 @testable import Kotolia
 
 final class PlayerInteractionTests: XCTestCase {
+  func testFastPlaybackKeepsTheRequestedSpeedAndWindowTimeline() throws {
+    XCTAssertEqual(PlaybackSpeed.hold(3), 3)
+    XCTAssertEqual(PlaybackSpeed.parse("3"), 3)
+    let parts = (0..<12).map { ["sequence": $0, "duration": 2000] }
+    let plan: Record = ["parts": [[:]] + parts + parts, "fragmented": true, "split": 13]
+    let source = try XCTUnwrap(HLSWindows(endpoint: "http://127.0.0.1:1234/test/index.m3u8", plan: plan))
+    let first = try XCTUnwrap(source.window(at: 4500))
+    XCTAssertEqual(first.start, 4000)
+    XCTAssertEqual(first.end, 14000)
+    XCTAssertEqual(first.video.first?.initialization, 0)
+    XCTAssertEqual(first.audio.first?.index, 15)
+    XCTAssertEqual(source.window(at: first.end)?.start, first.end)
+    XCTAssertNil(source.window(at: 24000))
+    XCTAssertNil(HLSWindows(endpoint: "https://example.org/index.m3u8", plan: plan))
+  }
+
   func testSwipeKeepsTouchOriginAndClampsBothEndsAndLongMovies() throws {
     XCTAssertNil(SeekPreview(origin: 100, duration: 0, delta: 30, width: 320))
     XCTAssertNil(SeekPreview(origin: 100, duration: 5000, delta: 30, width: 0))
@@ -11,6 +27,18 @@ final class PlayerInteractionTests: XCTestCase {
     XCTAssertEqual(SeekPreview(origin: 20000, duration: 7200000, delta: -400, width: 400)?.target, 0)
     XCTAssertEqual(SeekPreview(origin: 4900, duration: 5000, delta: 40, width: 400)?.target, 5000)
     XCTAssertEqual(SeekPreview(origin: 1000, duration: 60000, delta: 80, width: 400)?.target, 3000)
+  }
+
+  func testPicturePinchAnchorsFocusAndClampsLetterboxPan() {
+    let screen = CGSize(width: 400, height: 800)
+    let initial = PictureTransform.offset(.zero, focus: CGPoint(x: 70, y: 80), motion: CGSize(width: 10, height: 12),
+                                          factor: 2, zoom: 2, viewport: screen, aspect: 16 / 9)
+    XCTAssertEqual(initial, CGSize(width: -60, height: 0))
+    let edge = PictureTransform.offset(initial, focus: .zero, motion: CGSize(width: 800, height: 800),
+                                       factor: 1, zoom: 2, viewport: screen, aspect: 16 / 9)
+    XCTAssertEqual(edge, CGSize(width: 200, height: 0))
+    XCTAssertEqual(PictureTransform.offset(edge, focus: .zero, motion: .zero, factor: 0.5, zoom: 1,
+                                           viewport: screen, aspect: 16 / 9), .zero)
   }
 
   func testEdgeAndVerticalPansStayAvailableToSystem() {
@@ -66,6 +94,41 @@ final class PlayerInteractionTests: XCTestCase {
     let fitted = SubtitleTextLayout(text: text, fontSize: 30, placement: placement, area: size, adjusting: false)
     XCTAssertGreaterThan(fitted.frame.height, adjusting.frame.height)
     XCTAssertLessThanOrEqual(fitted.measuredHeight, fitted.frame.height)
+  }
+
+  func testFullscreenDirectionDefaultsToVideoAndPreservesExplicitPreferences() throws {
+    let suite = UUID().uuidString
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    XCTAssertEqual(ScreenDirection.saved(in: defaults), .video)
+    defaults.set(true, forKey: "autoRotateFullscreen")
+    XCTAssertEqual(ScreenDirection.saved(in: defaults), .video)
+    defaults.set(false, forKey: "autoRotateFullscreen")
+    XCTAssertEqual(ScreenDirection.saved(in: defaults), .system)
+    for choice in ScreenDirection.allCases {
+      defaults.set(choice.rawValue, forKey: ScreenDirection.key)
+      XCTAssertEqual(ScreenDirection.saved(in: defaults), choice)
+    }
+    XCTAssertEqual(ScreenDirection.rotated(from: .portrait), .landscape)
+    XCTAssertEqual(ScreenDirection.rotated(from: .landscapeRight), .portrait)
+    XCTAssertNil(ScreenDirection.rotated(from: .unknown))
+  }
+
+  @MainActor
+  func testDirectFullscreenWaitsForWindowAndCancelsPendingRotationOnExit() {
+    let playback = PlaybackOrientation()
+    let video = CGSize(width: 1920, height: 1080)
+    playback.enterFullscreen(defaultDirection: .video, video: .zero)
+    XCTAssertEqual(playback.pending, .video)
+    playback.applyPending(video: video)
+    XCTAssertEqual(playback.pending, .video)
+    playback.leave(restore: true)
+    XCTAssertNil(playback.pending)
+    playback.enterFullscreen(defaultDirection: .portrait, video: .zero)
+    XCTAssertEqual(playback.pending, .portrait)
+    playback.leave(restore: false)
+    playback.enterFullscreen(defaultDirection: .system, video: video)
+    XCTAssertNil(playback.pending)
   }
 
   func testExplicitOrientationOverridesTheMovieAspect() {

@@ -111,6 +111,7 @@ internal fun LibraryStore.listen(
     beginCaptions(cue != null || bilingual || (!local && !automatic), true, generate = cue == null)
     val mediaId = id
     val item = selected ?: return
+    val capture = webAudio?.takeIf { item.optBoolean("browserMedia") && webLive }
     val file = if (local) File(root,item.s("path")) else null
     val model = modelId("asr")
     val vad = modelId("vad")
@@ -153,7 +154,7 @@ internal fun LibraryStore.listen(
         try {
             if (!local && !webLive) playbackTraffic.yieldToPlayer()
             val ext = base.path.substringAfterLast('.').lowercase()
-            val first = if (file != null) {
+            val first = if (capture != null) null else if (file != null) {
                 checkForUser(playbackDuration > 0) { message(R.string.wait_for_video) }
                 val saved = if (resumeRun.isNotEmpty() && item.s("kind") == "downloaded")
                     request("resumePlan", "id" to mediaId, "run" to resumeRun, "duration" to playbackDuration)
@@ -171,12 +172,12 @@ internal fun LibraryStore.listen(
             }
             val length = first?.optLong("length") ?: 0L
             val format =
-                if (first == null || length > 0) ext else if (first.optBoolean("fragmented")) "mp4" else "ts"
+                if (capture != null) capture.start() else if (first == null || length > 0) ext else if (first.optBoolean("fragmented")) "mp4" else "ts"
             listening = true
             busy = if (local) message(R.string.transcribing) else message(R.string.transcribing_online_audio)
             progress = 0f
             val windows = first?.list("windows").orEmpty()
-            val live = first?.optBoolean("live") ?: (format == "flv")
+            val live = first?.optBoolean("live") ?: (capture != null || format == "flv")
             captions.sequential = live || windows.isEmpty()
             var windowEnds = JSONArray(windows.map { it.getLong("end") })
             val savedKey = if (!local && windowEnds.length() > 0 && resumeRun.isNotEmpty())
@@ -200,7 +201,7 @@ internal fun LibraryStore.listen(
                             "session" to session,
                             "format" to format,
                             "anchor" to
-                                (initial?.optLong("anchor") ?: if (format == "flv") position else 0L),
+                                (initial?.optLong("anchor") ?: if (live) position else 0L),
                             "model" to model,
                             "vad" to vad,
                             "overlapOnly" to (windows.isNotEmpty() && detectOverlap),
@@ -244,7 +245,8 @@ internal fun LibraryStore.listen(
                             feedRanges(base, session, length, first?.s("validator").orEmpty())
                             reader.await()
                             return@coroutineScope
-                        } else if (initial == null) sendBytes(this@listen, base, session)
+                        } else if (capture != null) capture.audio(session)
+                        else if (initial == null) sendBytes(this@listen, base, session)
                         else {
                             var plan: RowData = initial
                             while (isActive) {
@@ -337,6 +339,7 @@ internal fun LibraryStore.listen(
                 if (useCloud) regenerated?.let { translateRegenerated(mediaId, style, it) }
             }
         } finally {
+            capture?.end()
             listening = false
             manifest.delete()
             File(manifest.path + ".resume").delete()

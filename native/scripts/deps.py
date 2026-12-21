@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / 'build/deps'
@@ -113,6 +114,16 @@ if key.startswith('android'):
     for lib in ['libonnxruntime.so','libsherpa-onnx-c-api.so']:
         shutil.copy2(output/lib, libs/lib)
 if key == 'ios':
+    # Only iOS needs the WebKit ManagedMediaSource fallback. Extract the two
+    # published artifacts without executing any package scripts.
+    hls = fetch("hls.js-1.7.5.tgz", "https://registry.npmjs.org/hls.js/-/hls.js-1.7.5.tgz",
+                "abcddc768851c45d70afb3edade9b3e5a2307e2d8380232446b0d51073e1a14e")
+    with tarfile.open(hls) as package:
+        for member, name in [("dist/hls.light.min.js", "hls.light.min.js"), ("LICENSE", "hls-license.txt")]:
+            content = package.extractfile("package/" + member).read()
+            destination = CACHE / name
+            if not destination.exists() or destination.read_bytes() != content:
+                destination.write_bytes(content)
     framework = CACHE/'SherpaOnnxC.xcframework'
     if not framework.exists():
         output.rename(framework)

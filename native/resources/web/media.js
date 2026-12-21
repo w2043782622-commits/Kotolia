@@ -1,5 +1,5 @@
 // Evaluated in the active top-level document. No native object is exposed.
-(({ui, host, blockAds = false, script, action, rate, holdSpeed = 3, fastLabel = "Fast-forwarding", playLabel = "Playing"}, inline) => {
+(({ui, apple = false, host, blockAds = false, script, action, rate, holdSpeed = 3, fastLabel = "Fast-forwarding", playLabel = "Playing"}, inline) => {
   // Only hide explicitly labelled ad containers. Removing the stylesheet
   // restores the page without reloading it or overwriting inline styles.
   const overlays = ".ad-popup,.ads-popup,.popup-ad,.ad-modal,.ad-overlay,.advertisement-overlay," +
@@ -42,16 +42,30 @@
     }
   }
   const media = [...document.querySelectorAll("video,audio")];
+  const expanded = document[Symbol.for("kotolia.inline")];
   const score = el => {
+    if (expanded?.expanded && expanded.video === el && !el.error) return Infinity;
     const rect = el.getBoundingClientRect();
+    if (el.tagName === "VIDEO" && (!rect.width || !rect.height || el.error ||
+        getComputedStyle(el).visibility === "hidden")) return -1;
     const visible = rect.top < innerHeight && rect.bottom > 0;
     return (!el.paused ? 1e10 : 0) + (visible ? 1e9 : 0) + rect.width * rect.height;
   };
-  const player = media.sort((a,b) => score(b) - score(a))[0];
+  const scores = new Map(media.map(el => [el,score(el)]));
+  const player = media.sort((a,b) => scores.get(b) - scores.get(a))[0];
   const validRate = value => Number.isFinite(value) && value >= 0.1 && value <= 30;
+  const fastHLS = (apple || ui?.apple) && document[Symbol.for("kotolia.hls")];
+  const original = el => fastHLS?.current?.(el)?.source || el?.currentSrc || el?.src;
+  function clock(el) {
+    const pending = fastHLS?.current?.(el);
+    return pending?.loading ? {currentTime:pending.start, duration:pending.duration} : el;
+  }
   const currentRate = el => el?.__kotoliaStep?.speed ?? el?.playbackRate ?? 1;
   function setRate(el, speed) {
     if (!validRate(speed)) return false;
+    if (fastHLS && !blocked) {
+      try { if (fastHLS.set(el, speed)) return true; } catch (_) {}
+    }
     const old = el.__kotoliaStep;
     if (old) {
       clearInterval(old.timer);
@@ -62,6 +76,7 @@
     try { el.playbackRate = speed; } catch (_) {}
     if (Math.abs(el.playbackRate - speed) < 0.001) return true;
     try { el.playbackRate = before; } catch (_) {}
+    if (apple || ui?.apple) return false;
     // Engines with a rate ceiling can still scan a seekable video by time.
     if (!Number.isFinite(el.duration) || !el.seekable?.length) return false;
     const step = { speed, muted: el.muted };
@@ -119,7 +134,7 @@
     }, true);
     for (const e of ["pointerup", "pointercancel", "blur", "pagehide"]) window.addEventListener(e, reset, true);
     document.addEventListener("visibilitychange", reset);
-    document.addEventListener("pause", e => { if (target === e.target) reset(); }, true);
+    document.addEventListener("pause", e => { if (target === e.target && !fastHLS?.current?.(target)?.loading) reset(); }, true);
   }
   const blocked = media.some(el => !!el.mediaKeys);
   const tracks = player ? Array.from(player.textTracks || []).filter(t =>
@@ -133,7 +148,7 @@
           player.currentTime = Math.max(0, Math.min(player.duration, player.currentTime + (action === "forward" ? 10 : -10)));
         break;
       case "speed": {
-        const rates = [0.75, 1, 1.25, 1.5, 2];
+        const rates = apple ? [0.75, 1, 1.25, 1.5, 2, 3] : [0.75, 1, 1.25, 1.5, 2];
         const next = rate === undefined ? rates[(rates.indexOf(currentRate(player)) + 1) % rates.length] : rate;
         rateError = !setRate(player, next);
         break;
@@ -171,8 +186,8 @@
   const result = {
     needsBuffer: needsBuffer(player),
     blocked, player: !!player, playing: !!player && !player.paused,
-    time: Math.floor((player?.currentTime || 0) * 1000),
-    duration: Number.isFinite(player?.duration) ? Math.floor(player.duration * 1000) : 0,
+    time: Math.floor((clock(player)?.currentTime || 0) * 1000),
+    duration: Number.isFinite(clock(player)?.duration) ? Math.floor(clock(player).duration * 1000) : 0,
     tracks: tracks.length, captions: tracks.some(t => t.mode === "showing"),
     rate: currentRate(player), rateError, fit: player?.style.objectFit || "contain",
     links: [], source: "", error: false
@@ -182,6 +197,51 @@
   const enabled = !blocked && script && location.protocol === "https:" && host === location.hostname;
   const previous = document[slot];
   if (previous && (!enabled || !previous.matches(script))) previous.dispose();
+  const webKey = Symbol.for("kotolia.webPlayer");
+  const src = original(player);
+  const webPlayer = !blocked && player?.tagName === "VIDEO" && !player.error &&
+    /^https?:$/.test(location.protocol) && /^(blob:|https?:)/.test(src);
+  const old = document[webKey];
+  const pageID = webPlayer ? location.origin + location.pathname + location.search : "";
+  if (old && (!webPlayer || old.video !== player || old.src !== src || old.pageID !== pageID)) {
+    old.dispose?.();
+    delete document[webKey];
+  }
+  if (webPlayer) {
+    const state = document[webKey] ??= {
+      video:player, src, pageID, key:Math.random().toString(36).slice(2),
+      valid() {
+        return document[webKey] === this && player.isConnected && !player.mediaKeys && !player.error &&
+          original(player) === src && location.origin + location.pathname + location.search === pageID;
+      },
+      // Only the resource sheet requests a frame. Never fetch a poster or bypass canvas restrictions.
+      thumbnail() {
+        if (!this.valid() || player.readyState < 2 || !player.videoWidth || !player.videoHeight) return "";
+        try {
+          const canvas = document.createElement("canvas");
+          const scale = Math.min(1, 320 / Math.max(player.videoWidth, player.videoHeight));
+          canvas.width = Math.round(player.videoWidth * scale);
+          canvas.height = Math.round(player.videoHeight * scale);
+          canvas.getContext("2d").drawImage(player, 0, 0, canvas.width, canvas.height);
+          const jpeg = canvas.toDataURL("image/jpeg", 0.76);
+          return jpeg.length < 128000 ? jpeg.split(",")[1] || "" : "";
+        } catch { return ""; }
+      },
+      frame() {
+        if (!this.valid()) return null;
+        const r=player.getBoundingClientRect(), v=window.visualViewport;
+        const w=v?.width || innerWidth, h=v?.height || innerHeight;
+        return {source:this.key, time:Math.round(clock(player).currentTime*1000),
+          duration:Number.isFinite(clock(player).duration)?Math.round(clock(player).duration*1000):0,
+          playing:player.paused?0:1,needsBuffer:needsBuffer(player),
+          documentRect:[r.left+window.scrollX,r.top+window.scrollY,r.width,r.height,w],
+          x:(r.left-(v?.offsetLeft||0))/w,y:(r.top-(v?.offsetTop||0))/h,width:r.width/w,height:r.height/h,viewportAspect:h/w,
+          hide:r.width<1 || r.height<1?1:0,bar:42/h};
+      }
+    };
+    result.webSource=state.key;
+    result.previewReady = player.readyState >= 2 && player.videoWidth > 0;
+  }
   if (blocked) {
     try { inline?.(player, result, null); } catch (_) {}
     return result;
@@ -204,9 +264,16 @@
     if (!config || config.length > 65536) return "";
     try { return url(JSON.parse(config)?.video?.url); } catch (_) { return ""; }
   }
-  const sources = el => [el.currentSrc, el.src, configuredSource(el), el.getAttribute("data-source"), el.getAttribute("data-src"),
-    ...Array.from(el.querySelectorAll("source"), s => s.src || s.getAttribute("data-src"))];
-  const direct = media.flatMap(sources);
+  const qualities = new Map();
+  const sources = el => [original(el), el.src, configuredSource(el), el.getAttribute("data-source"), el.getAttribute("data-src"),
+    ...Array.from(el.querySelectorAll("source"), s => {
+      const link = s.src || s.getAttribute("data-src");
+      const label = s.getAttribute?.("data-quality") || s.getAttribute?.("label") || s.getAttribute?.("size") || s.getAttribute?.("res");
+      if (label) qualities.set(url(link), /^\d{2,4}$/.test(label) ? label + "p" : label.slice(0, 32));
+      return link;
+    })].map(url).filter(Boolean);
+  const declared = media.map(sources);
+  const direct = declared.flat();
   const defaults = [...direct, ...resources.filter(x => /\.m3u8([?#]|$)/i.test(x)), ...resources];
   const builtin = defaults.map(url).filter(Boolean);
   function subtitleURL(raw) {
@@ -254,7 +321,7 @@
       }
       if (state) {
         state.api = api;
-        const source = player?.currentSrc || player?.src || "";
+        const source = original(player) || "";
         if (player && (state.player !== player || state.source !== source))
           state.instance.onPlayerReady?.(api);
         state.player = player;
@@ -290,7 +357,7 @@
   result.links = result.videos.map(v => v.url);
   result.subtitles = candidates(subtitles, subtitleURL, 32);
   const chosen = result.videos.filter(v => v.current);
-  const current = player ? sources(player).map(url).find(Boolean) : "";
+  const current = declared[0]?.[0] || "";
   if (result.links.includes(current)) {
     result.source = current;
     const container = player.closest?.("[data-video-id],[data-video_id]");
@@ -298,7 +365,40 @@
     if (typeof key === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(key)) result.videoKey = key;
   }
   else if (chosen.length === 1) result.source = chosen[0].url;
-  else if (player && result.links.length === 1) result.source = result.links[0];
-  try { inline?.(player, result, ui, currentRate, setRate, needsBuffer); } catch (_) {}
+  else if (player && result.links.length === 1 && !declared.slice(1).some(group => group.includes(result.links[0])))
+    result.source = result.links[0];
+  // Keep the complete, signed links intact. Only group alternatives declared by the
+  // same player. A resource timing entry alone cannot identify a rendition or audio track.
+  const byLink = new Map(result.videos.map(v => [v.url, v]));
+  for (const [index, links] of declared.entries()) {
+    if (media[index].tagName === "AUDIO") continue;
+    for (const link of links) {
+      const item = byLink.get(link);
+      if (!item || item.group) continue;
+      item.group = index + 1;
+      const resolution = new URL(link).pathname.match(/(?:^|[._/-])(\d{3,4}p)(?=[._/-]|$)/i);
+      item.quality ||= qualities.get(link) || resolution?.[1] || "";
+      item.title ||= (media[index].getAttribute("title") || "").slice(0, 120);
+    }
+  }
+  if (result.source) byLink.get(result.source).group ||= declared.length + 1;
+  const groups = new Map();
+  for (const item of result.videos) {
+    if (!item.group) continue;
+    if (!groups.has(item.group)) groups.set(item.group, []);
+    const group = groups.get(item.group);
+    if (item.url === result.source) group.unshift(item);
+    else group.push(item);
+  }
+  for (const group of groups.values()) {
+    group[0].primary = true;
+    const seen = new Set([group[0].quality.toLowerCase()]);
+    for (const item of group.slice(1)) {
+      const label = item.quality.toLowerCase();
+      if (label && !seen.has(label)) item.alternative = true;
+      seen.add(label);
+    }
+  }
+  try { inline?.(player, result, ui, currentRate, setRate, needsBuffer, clock); } catch (_) {}
   return result;
 })

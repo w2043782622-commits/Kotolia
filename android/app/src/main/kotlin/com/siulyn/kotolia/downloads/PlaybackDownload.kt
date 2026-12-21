@@ -38,7 +38,7 @@ internal class PlaybackDownload(
     var speed by mutableLongStateOf(0L)
     var completed by mutableStateOf(false)
     var worker: Job? = null
-    @Volatile var received = 0L
+    val received = java.util.concurrent.atomic.AtomicLong()
 
     suspend fun measure() {
         var time = SystemClock.elapsedRealtime()
@@ -46,7 +46,7 @@ internal class PlaybackDownload(
         while (true) {
             delay(1000)
             val now = SystemClock.elapsedRealtime()
-            val current = received
+            val current = received.get()
             speed = (current - previous) * 1000 / (now - time).coerceAtLeast(1)
             previous = current
             time = now
@@ -87,7 +87,7 @@ internal class PlaybackDownload(
         }
     }
 
-    suspend fun next(store: LibraryStore, done: Int = -1): JSONObject {
+    suspend fun next(store: LibraryStore, done: Int = -1, parallel: Boolean = false): JSONObject {
         var finished = done
         while (true) {
             currentCoroutineContext().ensureActive()
@@ -96,7 +96,7 @@ internal class PlaybackDownload(
                 withContext(Dispatchers.Main) { registerSave?.invoke() }
                 registerSave = null
             }
-            val plan = store.request("previewNext", "token" to token, "done" to finished, "save" to save, "wait" to onDemand)
+            val plan = store.request("previewNext", "token" to token, "done" to finished, "save" to save, "wait" to onDemand, "parallel" to parallel)
             if (plan.has("downloaded")) downloaded = plan.list("downloaded")
             if (!plan.optBoolean("idle")) return plan
             finished = -1
@@ -174,7 +174,7 @@ internal class PlaybackDownload(
                                 val n = input.read(buffer)
                                 if (n < 0) break
                                 output.write(buffer, 0, n)
-                                received += n
+                                received.addAndGet(n.toLong())
                             }
                         }
                     }
@@ -193,7 +193,7 @@ internal class PlaybackDownload(
 
 internal fun LibraryStore.prepareStream(item: JSONObject): JSONObject {
     val source = item.s("url")
-    val inlineLive = item.optBoolean("webLive") && item.s("webCaptionSource").isNotEmpty()
+    val inlineLive = item.optBoolean("browserMedia") || item.optBoolean("webLive") && item.s("webCaptionSource").isNotEmpty()
     if (streamCache?.source != source || item.s("kind") != "online_stream" || inlineLive) {
         streamCache?.worker?.cancel()
         streamCache = null

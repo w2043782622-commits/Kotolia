@@ -12,11 +12,12 @@ final class LoopbackPage {
     listener = try NWListener(using: params)
   }
 
-  func start() async throws -> String {
+  func start(centerMarker: Bool = false) async throws -> String {
     let body = """
       <!doctype html><meta name="viewport" content="width=device-width">
       <title>Field notes</title>
       <style>body{font:20px system-ui;color:#153546;background:#deeef3;margin:4em 1em}
+      \(centerMarker ? "button{display:block;margin-left:120px}video{display:block;background:#18324b}" : "")
       section{height:72vh;padding:30px;border-top:1px solid #70919d}</style>
       <h1>Field notes</h1>
       <div class="ad-overlay">Advertisement</div>

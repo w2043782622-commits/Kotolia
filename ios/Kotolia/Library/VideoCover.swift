@@ -1,9 +1,23 @@
 import AVFoundation
 import SwiftUI
 
+struct CoverOpening {
+  let source: CoverPosition
+  let image: UIImage
+  let frame: CGRect
+  let featured: Bool
+}
+
+// Scrolling updates only the recorded coordinates, never the library's view state.
+final class CoverPosition {
+  var frame = CGRect.zero
+}
+
 struct VideoCover: View {
   let item: Record
   var expanded = false
+  var aspectRatio: CGFloat = 16 / 9
+  var featured = false
   @EnvironmentObject private var store: LibraryStore
   @State private var frame: UIImage?
   private static let cache: NSCache<NSString, UIImage> = {
@@ -11,12 +25,28 @@ struct VideoCover: View {
     cache.countLimit = 48
     return cache
   }()
+  private static func cacheKey(_ item: Record, revision: Int, featured: Bool) -> String {
+    item.identifier + item.s("path") + item.s("reference") + ":" + String(revision) + (featured ? ":featured" : "")
+  }
+
+  static func opening(_ item: Record, revision: Int, position: CoverPosition, featured: Bool = false) -> CoverOpening? {
+    guard !position.frame.isEmpty,
+          let image = cache.object(forKey: cacheKey(item, revision: revision, featured: featured) as NSString)
+    else { return nil }
+    return CoverOpening(source: position, image: image, frame: position.frame, featured: featured)
+  }
+
   var body: some View {
-    let key = item.identifier + item.s("path") + item.s("reference") + ":" + String(store.coverRevision)
+    let key = Self.cacheKey(item, revision: store.coverRevision, featured: featured)
     let hue = Double(item.collectionID.utf8.reduce(0) { ($0 * 31 + Int($1)) % 360 }) / 360
-    Color.clear
-      .aspectRatio(16 / 9, contentMode: .fit)
-      .frame(width: expanded ? nil : 96, height: expanded ? nil : 60)
+    Group {
+      if featured {
+        Color.clear
+      } else {
+        Color.clear.aspectRatio(aspectRatio, contentMode: .fit)
+          .frame(width: expanded ? nil : 96, height: expanded ? nil : 60)
+      }
+    }
       .overlay {
         LinearGradient(colors: [Color(hue: hue, saturation: 0.46, brightness: 0.56),
                                 Color(hue: (hue + 0.09).truncatingRemainder(dividingBy: 1),
@@ -31,7 +61,7 @@ struct VideoCover: View {
             .font(.title2).foregroundStyle(.white.opacity(0.85))
         }
       }
-      .clipShape(RoundedRectangle(cornerRadius: expanded ? 14 : 10, style: .continuous))
+      .clipShape(RoundedRectangle(cornerRadius: featured ? 0 : expanded ? 14 : 10, style: .continuous))
     .task(id: key) {
       frame = Self.cache.object(forKey: key as NSString)
       guard frame == nil else { return }
@@ -62,7 +92,7 @@ struct VideoCover: View {
       let asset = AVURLAsset(url: url)
       let generator = AVAssetImageGenerator(asset: asset)
       generator.appliesPreferredTrackTransform = true
-      generator.maximumSize = CGSize(width: 320, height: 180)
+      generator.maximumSize = featured ? CGSize(width: 960, height: 960) : CGSize(width: 320, height: 180)
       let duration = (try? await asset.load(.duration).seconds) ?? 0
       let preferred = timestamp.map { $0 / 1000 } ?? min(30, duration * 0.1)
       let seconds = duration.isFinite ? max(0, min(duration, preferred)) : 0
@@ -82,6 +112,7 @@ struct VideoCover: View {
 
 struct SeriesArtwork: View {
   let id: String
+  var featured = false
   @EnvironmentObject private var store: LibraryStore
   @State private var image: UIImage?
 
@@ -90,7 +121,7 @@ struct SeriesArtwork: View {
       if let image, store.seriesArtwork.contains(id) {
         Image(uiImage: image).resizable().scaledToFill()
       }
-    }.clipShape(RoundedRectangle(cornerRadius: 14))
+    }.clipShape(RoundedRectangle(cornerRadius: featured ? 0 : 14))
       .allowsHitTesting(false)
       .task(id: id + String(store.coverRevision)) {
         guard store.seriesArtwork.contains(id) else { image = nil; return }

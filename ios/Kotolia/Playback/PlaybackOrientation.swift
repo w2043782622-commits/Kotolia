@@ -23,8 +23,21 @@ private final class PlaybackSceneDelegate: NSObject, UIWindowSceneDelegate {
   }
 }
 
-enum ScreenDirection: CaseIterable {
-  case system, video, landscape, portrait
+enum ScreenDirection: String, CaseIterable {
+  case video, system, landscape, portrait
+
+  static let key = "fullscreenDirection"
+
+  static func saved(in defaults: UserDefaults = .standard) -> Self {
+    if let value = defaults.string(forKey: key), let choice = Self(rawValue: value) { return choice }
+    return (defaults.object(forKey: "autoRotateFullscreen") as? Bool) == false ? .system : .video
+  }
+
+  static func rotated(from current: UIInterfaceOrientation) -> Self? {
+    if current.isLandscape { return .portrait }
+    if current.isPortrait { return .landscape }
+    return nil
+  }
 
   var title: String {
     switch self {
@@ -71,6 +84,7 @@ final class PlaybackOrientation: ObservableObject {
   private var previous: UIInterfaceOrientationMask?
   @Published private var lock: UIInterfaceOrientationMask?
   @Published private(set) var direction: ScreenDirection = .system
+  private(set) var pending: ScreenDirection?
   private var preferred: UIInterfaceOrientationMask?
   private var revision = 0
   var locked: Bool { lock != nil }
@@ -96,10 +110,29 @@ final class PlaybackOrientation: ObservableObject {
     return scene
   }
 
+  // Direct fullscreen can precede both window attachment and the first video frame.
+  func enterFullscreen(defaultDirection: ScreenDirection, video: CGSize) {
+    let choice = direction == .system ? defaultDirection : direction
+    pending = choice == .system ? nil : choice
+    applyPending(video: video)
+  }
+
+  func applyPending(video: CGSize) {
+    guard let pending, !locked else { return }
+    if pending == .video && !(video.width > 0 && video.height > 0) { return }
+    choose(pending, video: video)
+  }
+
+  func rotate(rejected: @escaping () -> Void) {
+    guard let scene = fullWindow, let choice = ScreenDirection.rotated(from: scene.effectiveGeometry.interfaceOrientation),
+          choose(choice, video: .zero, rejected: rejected) else { rejected(); return }
+  }
+
   @discardableResult
   func choose(_ choice: ScreenDirection, video: CGSize, rejected: @escaping () -> Void = {}) -> Bool {
     guard !locked, let scene = fullWindow,
           let current = VideoOrientation.mask(scene.effectiveGeometry.interfaceOrientation) else { return false }
+    pending = nil
     if previous == nil { previous = current }
     revision += 1
     let expected = revision
@@ -131,6 +164,7 @@ final class PlaybackOrientation: ObservableObject {
 
   func leave(restore: Bool) {
     revision += 1
+    pending = nil
     lock = nil
     preferred = nil
     direction = .system

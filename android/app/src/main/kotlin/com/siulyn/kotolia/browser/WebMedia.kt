@@ -5,6 +5,7 @@ import android.webkit.WebView
 import androidx.compose.runtime.*
 import com.siulyn.kotolia.library.webCover
 import com.siulyn.kotolia.R
+import com.siulyn.kotolia.playback.ScreenDirection
 import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.*
 import com.siulyn.kotolia.downloads.downloadVideo
@@ -14,10 +15,20 @@ import org.json.JSONObject
 internal class WebMedia(private val store: LibraryStore) {
     private val scanner = store.app.assets.open("media.js").bufferedReader().use { it.readText() }
     private val inline = store.app.assets.open("inline.js").bufferedReader().use { it.readText() }
+    var settings by mutableStateOf<JSONObject?>(null)
+        private set
+    var rotationAvailable = true
+    val rotation: JSONObject?
+        get() = info.optJSONObject("rotation")?.takeIf {
+            !blocked && info.optInt("expanded") == 1 && info.optBoolean("inlineControls") && it.s("ticket") == ticket
+        }
+    var capture by mutableStateOf<WebCapture?>(null)
+    var transfer: kotlinx.coroutines.Job? = null
     var prompt by mutableStateOf("")
     private var addedSource = ""
     private var addedID = ""
     private var ticket = java.util.UUID.randomUUID().toString()
+    private var controlKey = java.util.UUID.randomUUID().toString()
     var generation by mutableIntStateOf(0)
         private set
     var links by mutableStateOf(emptyList<String>())
@@ -29,13 +40,40 @@ internal class WebMedia(private val store: LibraryStore) {
     val found get() = links.isNotEmpty() || info.optBoolean("player") || info.list("subtitles").isNotEmpty()
 
     fun reset() {
+        transfer?.cancel()
+        capture = null
         generation++
+        settings = null
         prompt = ""
         if (store.webCaptionSource.isNotEmpty()) store.close()
         ticket = java.util.UUID.randomUUID().toString()
+        controlKey = java.util.UUID.randomUUID().toString()
         links = emptyList()
         info = JSONObject()
         blocked = false
+    }
+
+    fun pinch(web: WebView, id: Int, vararg delta: Float) {
+        if (blocked || info.optInt("layerID") != id || delta.any { !it.isFinite() }) return
+        val args = if (delta.isEmpty()) "" else delta.joinToString(",", prefix = ",")
+        web.evaluateJavascript("document[Symbol.for('kotolia.inline')]?.pinch($id,'$controlKey'$args)", null)
+    }
+
+    fun configure(web: WebView, menu: JSONObject, action: String, value: Number) {
+        if (menu !== settings || blocked || menu.s("ticket") != ticket) return
+        val epoch = generation
+        val finish = action in listOf("generate", "stop", "save")
+        if (action == "close" || finish) settings = null
+        val script = "document[Symbol.for('kotolia.inline')]?.configure(${menu.optInt("id")},${JSONObject.quote(action)},$value,'$controlKey')"
+        web.evaluateJavascript(script) { result ->
+            if (epoch != generation) return@evaluateJavascript
+            if (finish) scan(web)
+            if (action == "speed" && result != "true") {
+                settings = null
+                web.evaluateJavascript("document[Symbol.for('kotolia.inline')]?.configure(${menu.optInt("id")},'close',0,'$controlKey')", null)
+                store.note = store.message(R.string.unsupported_web_speed)
+            }
+        }
     }
 
     fun scan(web: WebView, action: String = "", rate: Float? = null) {
@@ -53,26 +91,24 @@ internal class WebMedia(private val store: LibraryStore) {
                 store.studio.optJSONArray("captionRanges") else null
             val cached = store.saving?.takeIf { it.source == source }?.downloaded.orEmpty()
             input.put("ui", obj("captionRanges" to (captions ?: org.json.JSONArray()),
-                "downloaded" to org.json.JSONArray(cached), "ticket" to ticket, "hold" to store.holdSpeed,
-                "add" to store.message(R.string.save_media), "savedLabel" to store.message(R.string.saved_to_library),
+                "downloaded" to org.json.JSONArray(cached), "ticket" to ticket, "controlKey" to controlKey, "hold" to store.holdSpeed,
+                "android" to true, "nativePinch" to true, "rotationAvailable" to rotationAvailable,
+                "defaultDirection" to ScreenDirection.saved(store.prefs).id,
+                "orientation" to store.message(R.string.rotate_screen),
+                "lock" to store.message(R.string.lock_rotation), "unlock" to store.message(R.string.unlock_rotation),
                 "saved" to store.media.any { it.s("url") == info.s("source") && it.s("url").isNotEmpty() ||
                     addedSource == info.s("source") && it.s("id") == addedID },
-                "active" to (store.webCaptionSource.isNotEmpty()), "generate" to store.message(R.string.web_generate),
-                "apply" to store.message(R.string.apply), "stop" to store.message(R.string.stop),
+                "active" to (store.webCaptionSource.isNotEmpty()),
+                "stop" to store.message(R.string.stop),
                 "exit" to store.message(R.string.exit_full_screen),
                 "swipe" to store.prefs.getBoolean("swipeToSeek", true),
                 "play" to store.message(R.string.play_or_pause), "sound" to store.message(R.string.mute),
                 "unmute" to store.message(R.string.unmute), "download" to store.message(R.string.download),
                 "position" to store.message(R.string.playback_position), "rate" to store.message(R.string.playback_speed),
                 "cc" to store.message(R.string.subtitles), "full" to store.message(R.string.full_screen),
-                "settings" to store.message(R.string.player_options), "close" to store.message(R.string.close),
-                "ratio" to store.message(R.string.aspect_ratio), "longRate" to store.message(R.string.long_press_speed),
-                "zoom" to store.message(R.string.web_zoom), "reset" to store.message(R.string.reset),
-                "back" to store.message(R.string.back_10_seconds), "forward" to store.message(R.string.forward_10_seconds),
-                "off" to store.message(R.string.off),
-                "more" to store.message(R.string.more), "empty" to store.message(R.string.no_web_tracks),
-                "fit" to store.message(R.string.fit), "fill" to store.message(R.string.fill),
-                "stretch" to store.message(R.string.stretch)))
+                "create" to store.message(R.string.create_subtitles), "show" to store.message(R.string.show_subtitles),
+                "hide" to store.message(R.string.hide_subtitles), "more" to store.message(R.string.more),
+                "back" to store.message(R.string.back_10_seconds), "forward" to store.message(R.string.forward_10_seconds)))
         }
         web.evaluateJavascript("$scanner($input,$inline)") { raw ->
             if (epoch != generation) return@evaluateJavascript
@@ -90,12 +126,23 @@ internal class WebMedia(private val store: LibraryStore) {
                 if (action.isEmpty()) {
                     store.playbackTraffic.update(result.optBoolean("needsBuffer"))
                     info = result
+                    if (blocked || !result.optBoolean("inlineControls") || !store.prefs.getBoolean("inlinePlayer", true)) {
+                        settings = null
+                    } else {
+                        val id = result.optInt("settingsID")
+                        if (settings?.optInt("id") != id) settings = null
+                        result.optJSONObject("inlineSettings")?.takeIf {
+                            id > 0 && it.optInt("id") == id && it.s("ticket") == ticket
+                        }?.let { settings = it }
+                    }
                     web.isHapticFeedbackEnabled = !result.optBoolean("inlineControls")
                     val intent = result.optJSONObject("inlineIntent")
                     val source = result.s("source")
                     if (source != prompt || blocked || !result.optBoolean("inlineControls")) prompt = ""
-                    if (store.webCaptionSource.isNotEmpty() && (blocked || store.webCaptionSource != source ||
-                            !result.optBoolean("inlineControls"))) store.close()
+                    val matches = if (store.selected?.optBoolean("browserMedia") == true)
+                        result.s("webSource") == store.webCaptionSource
+                    else store.webCaptionSource == source && result.optBoolean("inlineControls")
+                    if (store.webCaptionSource.isNotEmpty() && (blocked || !matches)) store.close()
                     if (!blocked && intent != null && intent.s("ticket") == ticket && intent.s("source") == source &&
                         source in links && store.prefs.getBoolean("inlinePlayer", true)) {
                         val name = intent.s("name")

@@ -16,6 +16,12 @@ extension Dictionary where Key == String, Value == Any {
   var displayTitle: String { s("seriesTitle").isEmpty ? s("title") : s("seriesTitle") }
 }
 
+enum LibrarySort: String, CaseIterable {
+  case added = "Recently added"
+  case played = "Recently played"
+  case title = "By title"
+}
+
 struct LibraryContents {
   private(set) var inProgress: [Record] = []
   private(set) var videos: [Record] = []
@@ -64,6 +70,23 @@ struct LibraryContents {
       episodes[id]?.sort { $0.n("episode") < $1.n("episode") }
       if let first = episodes[id]?.first { videos.append(first) }
     }
+  }
+
+  // Show unfinished titles first. The catalog keeps the complete resume list.
+  var featured: [Record] {
+    let recent = inProgress.sorted { $0.n("playedOrder") > $1.n("playedOrder") }.prefix(5)
+    let ids = Set(recent.map(\.collectionID))
+    return Array(recent) + videos.lazy.filter { !ids.contains($0.collectionID) }.prefix(5 - recent.count)
+  }
+
+  // Rank a series by its newest episode or most recent play, independently of the cover.
+  func orderedVideos(_ order: LibrarySort) -> [Record] {
+    if order == .title {
+      return videos.sorted { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
+    }
+    let field = order == .played ? "playedOrder" : "addedOrder"
+    let ranks = episodes.mapValues { rows in rows.map { $0.n(field) }.max() ?? 0 }
+    return videos.sorted { ranks[$0.collectionID, default: 0] > ranks[$1.collectionID, default: 0] }
   }
 
   func cover(for video: Record) -> Record {

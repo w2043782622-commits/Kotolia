@@ -2,6 +2,50 @@
 
 ## [Unreleased]
 
+## [0.1.3-beta.2] - 2026-12-21
+
+### 媒体库与播放器
+
+- 在媒体库顶部左右滑动切换视频封面。列表支持筛选，也可按最近添加、最近播放或标题排序。
+- 从封面进入播放时增加过渡动画。网页和媒体库播放器统一了字幕入口、进度拖动和全屏方向设置。
+- 没有字幕的视频可直接全屏播放，需要字幕时点 CC 生成或导入。
+
+### 网页视频
+
+- 在「网页视频」中查看当前视频、选择可用画质，或展开全部资源，选择播放或下载。
+- 改进 HLS 视频的起播和拖动定位。可选画质和下载方式取决于网站提供的资源。
+
+### 安装与升级
+
+- **Android 7.0+ · arm64-v8a** 下载签名版 `Kotolia-v0.1.3-beta.2-arm64-v8a.apk`，构建号为 7。
+- **iOS / iPadOS 16.4+** 本页提供的 `Kotolia-v0.1.3-beta.2-unsigned.ipa` 需自行签名。系统版本号为 0.1.3，构建号为 7。
+
+**English** — Swipe through video covers, filter and sort your library, and tap CC to create or import subtitles. Web and library players now share playback controls. Choose video quality where the site offers it. The Android APK is signed. Sign the iOS IPA before installing.
+
+**日本語** — 動画のカバーをスワイプして切り替え、ライブラリの絞り込みや並べ替えができます。字幕の生成と読み込みは CC から行えます。ウェブとライブラリの再生操作を統一し、対応サイトでは画質も選べるようになりました。Android 版 APK は署名済みです。iOS 版 IPA はインストール前に署名してください。
+
+## [0.1.3-beta.1] - 2026-12-19
+
+### 网页字幕与保存
+
+- 播放视频后，打开浏览器底栏的「网页视频」，可导入 SRT、VTT 或 ASS 文件，读取网站字幕，或从播放中的音频生成字幕。翻译沿用字幕设置。
+- 优先使用「下载」或「完整下载视频」。无法直接下载时，可对允许保存的视频选「边播边保存」，保持网页打开，点「停止并保存」将播放过的部分加入媒体库。
+- YouTube 等网站的完整下载和字幕读取取决于页面提供的资源。可先展开文字稿再试。受保护视频不支持录制。
+
+### 播放器改进
+
+- 更早检测网页播放器，减少隐藏视频干扰。改进全屏退出后的画面缩放和网页布局恢复。
+- 网页和本地播放器共用「跟随视频」或「跟随系统」偏好，手动横屏和竖屏只对本次全屏生效。
+
+### 安装与升级
+
+- **Android 7.0+ · arm64-v8a** 下载签名版 `Kotolia-v0.1.3-beta.1-arm64-v8a.apk`。测试版构建号高于 0.1.2，回退前请备份数据。
+- **iOS / iPadOS 16.4+** 构建完成后会追加 `Kotolia-v0.1.3-beta.1-unsigned.ipa` 和校验文件。安装前需自行签名。
+
+**English** — This beta adds subtitle import, website captions and transcription from playing audio. Where supported, save the portion you watch. Full downloads and caption availability vary by site. The Android APK is signed. Sign the iOS IPA before installing.
+
+**日本語** — このベータ版では字幕ファイルの読み込み、サイトの字幕の取得、再生中の音声からの字幕生成に対応しました。対応サイトでは再生した部分を保存できます。動画全体のダウンロードや字幕の取得はサイトによって異なります。Android 版 APK は署名済みです。iOS 版 IPA はインストール前に署名してください。
+
 ## [0.1.2] - 2026-12-17
 
 ### 播放与字幕

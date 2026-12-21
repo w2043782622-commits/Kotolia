@@ -6,7 +6,6 @@ struct SettingsView: View {
   }
 
   @AppStorage("target") private var target = "zh-CN"
-  @AppStorage("autoPlayback") private var autoPlayback = true
   @AppStorage("autoTranslate") private var autoTranslate = true
   @AppStorage("subtitleMode") private var mode = "bilingual"
   @EnvironmentObject private var store: LibraryStore
@@ -51,7 +50,7 @@ struct SettingsView: View {
   }
 
   private var subtitleSummary: String {
-    let creation = autoPlayback ? AppLanguage.text("Automatic captions") : AppLanguage.text("Manual generation")
+    let creation = AppLanguage.text("Manual generation")
     guard autoTranslate && mode != "original" else { return creation }
     let translation = String(format: AppLanguage.text("Translate to %@"), SubtitleLanguage.title(target))
     return creation + " · " + translation

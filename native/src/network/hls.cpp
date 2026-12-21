@@ -173,6 +173,10 @@ struct Mux {
         primary.open(input, plan.at("fragmented"), out, split ? AVMEDIA_TYPE_VIDEO : AVMEDIA_TYPE_UNKNOWN);
         if (split)
             audio.open(input + ".audio", plan.at("audioFragmented"), out, AVMEDIA_TYPE_AUDIO);
+        // Independent playback windows can start hours into the original TS/fMP4
+        // clock. Shift both tracks by the same origin to retain their relative sync.
+        if (plan.value("playbackWindow", false) && primary.in->start_time != AV_NOPTS_VALUE)
+            out->output_ts_offset = -primary.in->start_time;
         require(avformat_write_header(out, nullptr) >= 0, "Unable to package video");
         primary.next(job);
         if (split)

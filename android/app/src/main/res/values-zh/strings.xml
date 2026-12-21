@@ -98,7 +98,6 @@
     <string name="script_failure">网页脚本执行失败，已使用内置规则。</string>
     <string name="protected_video">受保护的视频仅支持网页播放。</string>
     <string name="no_video_link">暂未发现可用的直链，播放后再试。</string>
-    <string name="play_for_subtitles">用 Kotolia 播放可自动生成字幕。</string>
     <string name="current_prefix">"当前 · "</string>
     <string name="play">播放</string>
     <string name="download">下载</string>
@@ -127,6 +126,13 @@
     <string name="add_favorite_hint">从视频的更多菜单选择「收藏」即可加入这里。</string>
     <string name="no_favorites_yet">还没有收藏</string>
     <string name="folder_is_empty">文件夹为空</string>
+    <string name="video_library">片库</string>
+    <string name="manage_library">管理片库</string>
+    <string name="library_recently_added">最近添加</string>
+    <string name="library_recently_played">最近播放</string>
+    <string name="library_by_title">按标题</string>
+    <string name="filter_library">筛选片库</string>
+    <string name="library_sort">排序方式</string>
     <string name="view_all_videos">查看全部视频</string>
     <string name="no_unfiled_videos">没有未分类的视频</string>
     <string name="move_to_folder_hint">从视频的更多菜单选择「移动到文件夹」。</string>
@@ -152,6 +158,7 @@
     <string name="transcribing_online_audio">正在识别在线音频</string>
     <string name="bilingual">双语</string>
     <string name="download_offline_subtitle_models">为这个视频准备字幕？</string>
+    <string name="translation_download_size">还需下载 %1$s 的翻译模型，即可在本机翻译字幕。下载期间可以继续观看。</string>
     <string name="auto_download_size">还需下载 %1$s 即可在本机生成字幕。下载期间可以继续观看。</string>
     <string name="not_now">暂不下载</string>
     <string name="back">返回</string>
@@ -225,9 +232,9 @@
     <string name="subtitles_and_translation">字幕与翻译</string>
     <string name="web_video_scripts">网页视频脚本</string>
     <string name="browser">浏览器</string>
-    <string name="create_subtitles_during_playback">播放时自动生成字幕</string>
     <string name="translate_foreign_subtitles">自动翻译外语字幕</string>
-    <string name="auto_subtitle_hint">从播放位置继续。手动生成或导入字幕也可自动翻译。在线识别会增加流量。</string>
+    <string name="auto_subtitle_hint">无字幕视频默认全屏播放。点播放器上方的 CC 可生成或导入字幕。已有字幕和新字幕都可自动翻译。</string>
+    <string name="generate_missing_subtitles">该视频暂无字幕，要根据视频中的语音生成字幕吗？</string>
     <string name="previous_lines">参考前文</string>
     <string name="context_one">1 句</string>
     <string name="context_three">3 句</string>
@@ -333,7 +340,6 @@
     <string name="translation_options">翻译设置</string>
     <string name="translation_style">翻译风格</string>
     <string name="local_translation">本地翻译</string>
-    <string name="auto_captions">自动生成</string>
     <string name="subtitle_target_summary">%1$s · 译为%2$s</string>
     <string name="speaker_modes_summary">手动生成 · %1$s\n边播边译 · %2$s</string>
     <string name="speaker_download_hint">说话人功能还需下载 %1$s。可在「模型与服务」中准备，也可在使用时下载。</string>
@@ -342,7 +348,7 @@
     <string name="caption_preview_source">また明日。</string>
     <string name="original_mode_hint">打开视频时只显示原文，不会自动翻译。你仍可在播放器中手动翻译。</string>
     <string name="swipe_to_seek">左右滑动调整进度</string>
-    <string name="auto_rotate_fullscreen">全屏时自动旋转</string>
+    <string name="fullscreen_orientation">全屏方向</string>
     <string name="local_subtitles">本地字幕</string>
     <string name="resources_ready">已就绪，可离线使用</string>
     <string name="resources_missing">还需下载 %1$s</string>
@@ -420,6 +426,8 @@
     <string name="video_coverage">已覆盖 %1$s / %2$s</string>
     <string name="generated_until">当前片段已生成到 %1$s</string>
     <string name="seek_to_line">从这一句播放</string>
+    <string name="line_by_line">逐句</string>
+    <string name="cue_position">%1$d / %2$d</string>
     <string name="cue_actions">%1$s 字幕操作</string>
     <string name="copy_source">复制原文</string>
     <string name="copy_translation">复制译文</string>
@@ -435,7 +443,7 @@
     <string name="stopping_task">正在停止…</string>
     <string name="stop">停止</string>
     <string name="translate">翻译</string>
-    <string name="screen_orientation">屏幕方向</string>
+    <string name="rotate_screen">旋转屏幕</string>
     <string name="orientation_system">跟随系统</string>
     <string name="orientation_video">跟随视频</string>
     <string name="orientation_landscape">横屏</string>
@@ -589,15 +597,7 @@
     <string name="keep_captions">保留视频、播放进度和字幕。</string>
     <string name="forget_play">从播放历史移除</string>
     <string name="save_media">加入媒体库</string>
-    <string name="film_settings">本片字幕设置</string>
-    <string name="film_auto">播放本片时自动生成字幕</string>
-    <string name="inherit_on">使用全局设置（当前开启）</string>
-    <string name="inherit_off">使用全局设置（当前关闭）</string>
-    <string name="film_on">始终开启</string>
-    <string name="film_off">始终关闭</string>
     <string name="stop_generation">停止生成字幕？</string>
-    <string name="stop_once">仅本次停止</string>
-    <string name="stop_video">本片不再自动生成</string>
     <string name="track_unavailable">无法使用这条字幕轨道。</string>
     <string name="video_track">视频自带字幕</string>
     <string name="bitmap_track">图片字幕</string>
@@ -653,4 +653,21 @@
     <string name="app_release_open_failed">无法打开 GitHub</string>
     <string name="app_about">关于 Kotolia</string>
     <string name="app_project">GitHub 项目主页</string>
+    <string name="web_record">边播边保存</string>
+    <string name="web_record_note">只保存实际播放的部分。请保持网页打开，回到这里停止保存。</string>
+    <string name="web_record_stop">停止并保存</string>
+    <string name="web_capture_failed">无法读取此视频，请开始播放后再试。</string>
+    <string name="web_direct_failed">无法完整下载，请尝试边播边保存。</string>
+    <string name="web_import">导入字幕文件</string>
+    <string name="web_reuse">使用网站字幕</string>
+    <string name="web_audio">从播放中的音频生成字幕</string>
+    <string name="web_audio_note">请以正常速度播放视频，翻译将沿用字幕设置。</string>
+    <string name="web_full_download">完整下载视频</string>
+    <string name="web_save_busy">正在保存视频…</string>
+    <string name="current_video">当前视频</string>
+    <string name="video_quality">清晰度</string>
+    <string name="all_resources">全部资源</string>
+    <string name="video_original">原始来源</string>
+    <string name="download_video">下载视频</string>
+    <string name="open_player">打开播放器</string>
 </resources>

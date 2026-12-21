@@ -1,11 +1,45 @@
 package com.siulyn.kotolia.playback
 
+import android.content.SharedPreferences
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntSize
 import com.siulyn.kotolia.core.obj
 import com.siulyn.kotolia.downloads.downloadableExtension
+import java.lang.reflect.Proxy
 import org.junit.Assert.*
 import org.junit.Test
 
 class PlayerGeometryTest {
+    @Test fun rotationIsTemporaryAndOnlySettingsChooseTheNextFullscreenDirection() {
+        val values = mutableMapOf<String, Any>()
+        val prefs = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SharedPreferences::class.java)) { _, method, args ->
+            when (method.name) {
+                "getBoolean", "getString", "getFloat" -> values[args[0]] ?: args[1]
+                else -> error("Unexpected preference access: " + method.name)
+            }
+        } as SharedPreferences
+        assertEquals(ScreenDirection.Video, ScreenDirection.saved(prefs))
+        values["autoRotateFullscreen"] = false
+        assertEquals(ScreenDirection.System, ScreenDirection.saved(prefs))
+        for (setting in ScreenDirection.entries) {
+            values[ScreenDirection.KEY] = setting.id
+            val options = PlayerOptions(prefs, 3f, initialFullscreen = true)
+            assertEquals(setting, options.direction)
+            options.direction = ScreenDirection.rotated(isLandscape = false)
+            assertEquals(ScreenDirection.Landscape, options.direction)
+            options.direction = ScreenDirection.rotated(isLandscape = true)
+            assertEquals(ScreenDirection.Portrait, options.direction)
+            options.exitFullscreen()
+            assertEquals(setting, options.direction)
+        }
+    }
+
+    @Test fun playbackBufferLeavesHeapForOtherScreens() {
+        assertEquals(8 shl 20, playbackBufferBytes(64L shl 20))
+        assertEquals(24 shl 20, playbackBufferBytes(256L shl 20))
+        assertEquals(24 shl 20, playbackBufferBytes(512L shl 20))
+    }
+
     @Test fun playerDownloadsUseTheOriginalSupportedWebSource() {
         assertEquals("m3u8", downloadableExtension("https://example.org/movie.M3U8?v=1"))
         assertEquals("mp4", downloadableExtension("https://example.org/movie.mp4"))
@@ -40,6 +74,18 @@ class PlayerGeometryTest {
         assertNull(SeekPreview.from(0, -1L, 1f))
         assertNull(SeekPreview.from(0, 0, 1f))
         assertNull(SeekPreview.from(0, 10_000, Float.NaN))
+    }
+
+    @Test fun pinchPreservesFocusAndPanStopsAtVisibleEdges() {
+        val screen = IntSize(400, 800)
+        val start = pictureOffset(Offset.Zero, Offset(70f, 80f), Offset(10f, 12f), 2f, 2f, screen, 16f / 9)
+        assertEquals(Offset(-60f, 0f), start)
+        val edge = pictureOffset(start, Offset.Zero, Offset(800f, 800f), 1f, 2f, screen, 16f / 9)
+        assertEquals(Offset(200f, 0f), edge)
+        val reset = pictureOffset(edge, Offset.Zero, Offset.Zero, .5f, 1f, screen, 16f / 9)
+        assertEquals(Offset.Zero, reset)
+        val portrait = pictureOffset(Offset.Zero, Offset.Zero, Offset(-900f, -900f), 2f, 2f, IntSize(800, 400), .5f)
+        assertEquals(Offset(0f, -200f), portrait)
     }
 
     @Test fun orientationUsesDisplayRatioAndRetainsUnknownOrSquareOrientation() {

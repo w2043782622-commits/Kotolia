@@ -2,6 +2,7 @@ package com.siulyn.kotolia.library
 
 import com.siulyn.kotolia.core.RowData
 import com.siulyn.kotolia.core.s
+import java.text.Collator
 
 internal val RowData.collectionId: String get() = s("seriesId").ifEmpty { s("id").ifEmpty { s("title") } }
 internal val RowData.isEpisode: Boolean get() = s("seriesId").isNotEmpty() && s("seriesId") != s("id")
@@ -16,6 +17,8 @@ private fun RowData.matchesTitle(query: String): Boolean {
         .any { matches(displayTitle + it) }
 }
 
+internal enum class LibrarySort { Added, Played, Title }
+
 /** A show occupies one shelf slot. Its most recently watched unfinished episode is the resume target. */
 internal class LibraryContents(media: List<RowData>, folder: String, search: String, series: List<RowData> = emptyList()) {
     val inProgress = mutableListOf<RowData>()
@@ -25,6 +28,24 @@ internal class LibraryContents(media: List<RowData>, folder: String, search: Str
     val emptySeries: List<RowData>
     val isEmpty get() = videos.isEmpty() && emptySeries.isEmpty()
     val showGrid get() = inProgress.isEmpty() || videos.size + emptySeries.size > 1
+
+    // Show unfinished titles first. The catalog keeps the complete resume list.
+    val featured by lazy {
+        val recent = inProgress.sortedByDescending { it.optLong("playedOrder") }.take(5)
+        val ids = recent.map { it.collectionId }.toSet()
+        recent + videos.asSequence().filterNot { it.collectionId in ids }.take(5 - recent.size)
+    }
+
+    // Rank a series by its newest episode or most recent play, independently of the cover.
+    fun orderedVideos(order: LibrarySort): List<RowData> {
+        if (order == LibrarySort.Title) {
+            val collator = Collator.getInstance()
+            return videos.sortedWith { a, b -> collator.compare(a.displayTitle, b.displayTitle) }
+        }
+        val field = if (order == LibrarySort.Played) "playedOrder" else "addedOrder"
+        val ranks = episodes.mapValues { (_, rows) -> rows.maxOf { it.optLong(field) } }
+        return videos.sortedByDescending { ranks[it.collectionId] }
+    }
 
     fun coverFor(video: RowData): RowData {
         val group = episodes[video.collectionId].orEmpty()

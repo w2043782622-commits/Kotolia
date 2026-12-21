@@ -23,6 +23,19 @@ struct SeekPreview: Equatable {
   }
 }
 
+enum PictureTransform {
+  static func offset(_ old: CGSize, focus: CGPoint, motion: CGSize, factor: CGFloat, zoom: CGFloat,
+                     viewport: CGSize, aspect: CGFloat) -> CGSize {
+    let w = viewport.width, h = viewport.height
+    let fit = aspect.isFinite && aspect > 0
+    let limitX = max(0, ((fit ? min(w, h * aspect) : w) * zoom - w) / 2)
+    let limitY = max(0, ((fit ? min(h, w / aspect) : h) * zoom - h) / 2)
+    let x = old.width * factor + focus.x * (1 - factor) + motion.width
+    let y = old.height * factor + focus.y * (1 - factor) + motion.height
+    return CGSize(width: min(limitX, max(-limitX, x)), height: min(limitY, max(-limitY, y)))
+  }
+}
+
 /// UIKit arbitrates the discrete and continuous gestures on the unobstructed
 /// picture only. A cancelled pan drops its preview without issuing a seek.
 struct PlayerGestures: UIViewRepresentable {
@@ -30,6 +43,11 @@ struct PlayerGestures: UIViewRepresentable {
   let duration: Int
   let swipe: Bool
   let voiceOver: Bool
+  let fullscreen: Bool
+  let aspect: CGFloat
+  let pinching: Bool
+  let zoom: Double
+  @Binding var offset: CGSize
   @Binding var preview: SeekPreview?
   @Binding var held: Bool
   let tap: () -> Void
@@ -54,6 +72,7 @@ struct PlayerGestures: UIViewRepresentable {
     long.allowableMovement = 12
     let pan = UIPanGestureRecognizer(target: gestures, action: #selector(Coordinator.pan))
     pan.maximumNumberOfTouches = 1
+    view.isMultipleTouchEnabled = true
     for gesture in [single, double, long, pan] {
       gesture.delegate = gestures
       view.addGestureRecognizer(gesture)
@@ -67,12 +86,21 @@ struct PlayerGestures: UIViewRepresentable {
     var owner: PlayerGestures
     private var origin = 0
     private var start: CGFloat = 0
+    private var moving = false
+    private var cancelledSeek = false
 
     init(_ owner: PlayerGestures) { self.owner = owner }
 
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
       if gesture is UIPanGestureRecognizer {
-        guard owner.swipe, owner.duration > 0 else { return false }
+        if gesture.numberOfTouches > 0 {
+          cancelledSeek = true
+          owner.preview = nil
+          return false
+        }
+        cancelledSeek = false
+        moving = owner.fullscreen && owner.zoom > 1
+        guard moving || (owner.swipe && owner.duration > 0) else { return false }
         start = touch.location(in: gesture.view).x
         origin = owner.time
       }
@@ -81,7 +109,8 @@ struct PlayerGestures: UIViewRepresentable {
 
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
       guard let pan = gesture as? UIPanGestureRecognizer, let view = pan.view else { return true }
-      return !owner.held && SeekPreview.allowsPan(start: start, width: view.bounds.width, velocity: pan.velocity(in: view))
+      return !owner.held && !cancelledSeek &&
+        (moving || SeekPreview.allowsPan(start: start, width: view.bounds.width, velocity: pan.velocity(in: view)))
     }
 
     @objc func tap() { owner.tap() }
@@ -92,11 +121,20 @@ struct PlayerGestures: UIViewRepresentable {
     }
 
     @objc func hold(_ sender: UILongPressGestureRecognizer) {
-      owner.held = sender.state == .began || sender.state == .changed
+      owner.held = !owner.pinching && (sender.state == .began || sender.state == .changed)
     }
 
     @objc func pan(_ sender: UIPanGestureRecognizer) {
-      guard let view = sender.view else { return }
+      guard let view = sender.view, !cancelledSeek, !owner.pinching else { owner.preview = nil; return }
+      if moving {
+        guard sender.state == .began || sender.state == .changed else { return }
+        let delta = sender.translation(in: view)
+        sender.setTranslation(.zero, in: view)
+        owner.offset = PictureTransform.offset(owner.offset, focus: .zero,
+          motion: CGSize(width: delta.x, height: delta.y), factor: 1, zoom: owner.zoom,
+          viewport: view.bounds.size, aspect: owner.aspect)
+        return
+      }
       let preview = SeekPreview(origin: origin, duration: owner.duration,
                                 delta: sender.translation(in: view).x, width: view.bounds.width)
       switch sender.state {
@@ -110,4 +148,57 @@ struct PlayerGestures: UIViewRepresentable {
       }
     }
   }
+}
+
+/// Observe both fingers even when the first lands on a sibling playback control.
+/// Only gestures within the active full-screen picture are eligible.
+struct PicturePinch: UIViewRepresentable {
+  struct Delta {
+    let scale: CGFloat
+    let focus: CGPoint
+    let motion: CGSize
+    let size: CGSize
+  }
+  let update: (Delta?) -> Void
+
+  final class Region: UIView, UIGestureRecognizerDelegate {
+    var update: ((Delta?) -> Void)?
+    private var previous: CGPoint?
+    private lazy var pinch = UIPinchGestureRecognizer(target: self, action: #selector(changed))
+
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      pinch.view?.removeGestureRecognizer(pinch)
+      pinch.delegate = self
+      window?.addGestureRecognizer(pinch)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+      !UIAccessibility.isVoiceOverRunning && bounds.contains(touch.location(in: self))
+    }
+
+    @objc private func changed() {
+      guard pinch.numberOfTouches >= 2, pinch.state == .began || pinch.state == .changed else {
+        previous = nil
+        update?(nil)
+        return
+      }
+      let point = pinch.location(in: self)
+      let last = previous ?? point
+      previous = point
+      let delta = Delta(scale: pinch.scale,
+                        focus: CGPoint(x: last.x - bounds.midX, y: last.y - bounds.midY),
+                        motion: CGSize(width: point.x - last.x, height: point.y - last.y), size: bounds.size)
+      pinch.scale = 1
+      update?(delta)
+    }
+  }
+
+  func makeUIView(context: Context) -> Region {
+    let view = Region()
+    view.isUserInteractionEnabled = false
+    return view
+  }
+
+  func updateUIView(_ view: Region, context: Context) { view.update = update }
 }

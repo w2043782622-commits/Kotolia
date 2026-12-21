@@ -14,6 +14,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Cancel
 import com.siulyn.kotolia.downloads.Downloads
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -25,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import com.siulyn.kotolia.R
+import com.siulyn.kotolia.playback.fullscreenPinch
 import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.*
 import com.siulyn.kotolia.diagnostics.Diagnostics
@@ -147,6 +150,10 @@ internal fun Browser(store: LibraryStore, tab: WebTab, openTab: (Int) -> Unit) {
                 super.onReceivedError(view, request, error)
             }
 
+            override fun onPageCommitVisible(view: WebView, url: String) {
+                if (!disposed && view.url == url) media.scan(view)
+            }
+
             override fun onPageFinished(view: WebView, link: String) {
                 if (disposed || view.url != link) return
                 fallback?.let { view.evaluateJavascript(it, null) }
@@ -213,8 +220,9 @@ internal fun Browser(store: LibraryStore, tab: WebTab, openTab: (Int) -> Unit) {
         }
     }
     LaunchedEffect(media.generation) {
+        var attempts = 0
         while (isActive) {
-            delay(1200)
+            delay(if (media.info.optInt("expanded") == 1) 300L else if (attempts++ < 4) 350L else 1200L)
             media.scan(web)
         }
     }
@@ -243,10 +251,27 @@ internal fun Browser(store: LibraryStore, tab: WebTab, openTab: (Int) -> Unit) {
     Box(Modifier.fillMaxSize()) {
         val expanded = media.info.optInt("expanded") == 1
         if (expanded || fullscreen != null) com.siulyn.kotolia.playback.ImmersiveSystemBars()
-        Box(Modifier.fillMaxSize().then(if (expanded) Modifier else Modifier.statusBarsPadding())) {
+        val layer = media.info.optInt("layerID")
+        val pinch = if (expanded && layer > 0 && media.settings == null && fullscreen == null) {
+            Modifier.fullscreenPinch(layer, { active -> if (!active) media.pinch(web, layer) }) { size, focus, delta, scale ->
+                media.pinch(web, layer, scale, focus.x / size.width, focus.y / size.height, delta.x / size.width, delta.y / size.height)
+            }
+        } else Modifier
+        Box(Modifier.fillMaxSize().then(if (expanded) pinch else Modifier.statusBarsPadding())) {
             AndroidView({ web }, Modifier.fillMaxSize())
+            if (layer > 0 && media.info.optBoolean("inlineControls") && !media.blocked) {
+                key(layer) { WebPlayerControls(media, web, layer) }
+            }
             WebCaptions(store, media, web)
-            if (expanded) WebOrientation(store, media)
+            if (media.capture != null) {
+                TextButton({
+                    media.transfer?.cancel()
+                }, Modifier.align(Alignment.TopEnd).statusBarsPadding(), colors = ButtonDefaults.filledTonalButtonColors()) {
+                    Icon(Icons.Rounded.Cancel, stringResource(R.string.cancel))
+                    Text(stringResource(R.string.web_save_busy))
+                }
+            }
+            if (expanded) WebOrientation(media)
         }
         if (!expanded) BrowserChrome(
             Modifier.align(Alignment.BottomCenter).onSizeChanged { toolbarHeight = it.height },
@@ -300,6 +325,11 @@ internal fun Browser(store: LibraryStore, tab: WebTab, openTab: (Int) -> Unit) {
         )
         fullscreen?.let { view -> AndroidView({ view }, Modifier.fillMaxSize().background(Color.Black)) }
     }
+    media.settings?.let { settings ->
+        key(settings.optInt("id")) {
+            WebPlaybackSettings(settings) { action, value -> media.configure(web, settings, action, value) }
+        }
+    }
     if (switcher) TabSwitcher(tabs) { switcher = false }
     linkMenu?.let { href ->
         AlertDialog({ linkMenu = null }, text = {
@@ -327,11 +357,12 @@ internal fun Browser(store: LibraryStore, tab: WebTab, openTab: (Int) -> Unit) {
         }
     }
     if (showVideo) WebVideoDialog(
-        media, store.saving?.source, control = { action, rate -> media.scan(web, action, rate) },
+        media, web, title, store.saving?.source,
         open = { link, play ->
             showVideo = false
             media.open(web, link, title, play)
         },
+        capture = { media.savePlayback(store, web); showVideo = false },
         close = { showVideo = false },
     )
     saving?.let { entry ->

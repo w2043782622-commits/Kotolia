@@ -59,6 +59,11 @@ internal fun PlayerVideo(player: Player, options: PlayerOptions, playing: Boolea
             it.keepScreenOn = playing
         },
         onRelease = { it.player = null },
-        modifier = frame.graphicsLayer { scaleX = options.zoom; scaleY = options.zoom },
+        modifier = frame.graphicsLayer {
+            scaleX = options.zoom
+            scaleY = options.zoom
+            translationX = if (options.fullscreen) options.pan.x else 0f
+            translationY = if (options.fullscreen) options.pan.y else 0f
+        },
     )
 }

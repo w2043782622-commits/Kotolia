@@ -136,7 +136,6 @@ struct StudioBar: View {
 
   private var options: some View {
     Menu {
-      FilmSettings()
       if !store.pictureCues.isEmpty {
         Button("Return to text subtitles") { store.pictureCues = [] }
       }
@@ -261,13 +260,18 @@ struct StudioBar: View {
         Button("Reset") { offset = 0 }
       }
       .sheet(item: $share) { item in ShareSheet(url: item.url) }
-      .fileImporter(
-        isPresented: $importing,
+      .subtitleImporter(isPresented: $importing, mediaID: media.identifier, store: store)
+  }
+}
+
+extension View {
+  func subtitleImporter(isPresented importing: Binding<Bool>, mediaID: String, store: LibraryStore) -> some View {
+    fileImporter(
+        isPresented: importing,
         allowedContentTypes: [UTType(filenameExtension: "srt") ?? .data, .plainText]
       ) { result in
         store.launch {
           let url = try result.get()
-          let key = media.identifier
           let content = try await Task.detached {
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
@@ -276,7 +280,7 @@ struct StudioBar: View {
             }
             return try String(contentsOf: url, encoding: .utf8)
           }.value
-          if store.id == key { store.update("import", ["content": content]) }
+          if store.id == mediaID { store.update("import", ["content": content]) }
         }
       }
   }

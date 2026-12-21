@@ -11,19 +11,48 @@ final class BrowserPage: NSObject, ObservableObject, WKNavigationDelegate, WKUID
   let web: WKWebView = {
     let config = WKWebViewConfiguration()
     config.allowsInlineMediaPlayback = true
+    if let script = BrowserPage.fastHLS {
+      config.userContentController.addUserScript(
+        WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
     return WKWebView(frame: .zero, configuration: config)
+  }()
+  private static let fastHLS: String? = {
+    func script(_ name: String) -> String? {
+      Bundle.main.url(forResource: name, withExtension: "js")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+    }
+    guard let engine = script("hls.light.min"), let setup = script("fast-hls") else { return nil }
+    // Lazy CommonJS module. Leave the site's own Hls constructor untouched.
+    return setup + "(() => {const module={exports:{}}, exports=module.exports;\n" +
+      engine + "\nreturn module.exports;})"
   }()
   private let scanner = Bundle.main.url(forResource: "media", withExtension: "js")
     .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
   private let inlinePlayer = Bundle.main.url(forResource: "inline", withExtension: "js")
     .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "undefined"
+  @Published var capture: WebCapture?
+  var captureTask: Task<Void, Never>?
   @Published var captionPrompt: URL?
+  @Published var playbackMenu: WebPlaybackMenu?
   private var addedSource: URL?
   private var addedID = ""
+  var rotationAvailable = true
+  var rotation: Record? {
+    guard !protected, info.n("expanded") == 1, info.n("inlineControls") == 1,
+          let rotation = info["rotation"] as? Record, rotation.s("ticket") == ticket else { return nil }
+    return rotation
+  }
   private var ticket = UUID().uuidString
+  private var controlKey = UUID().uuidString
   private weak var store: LibraryStore?
+  let videoViewport = WebVideoViewport()
   private var scroll = BrowserScroll()
   private var generation = 0
+  private var awaitingCommit = false
+  private var earlyScans = 0
+
+  var scanDelay: Duration { info.n("expanded") == 1 || earlyScans > 0 ? .milliseconds(350) : .milliseconds(1200) }
   private var protected = false
   private var suspended = false
   var restoredHistory: Any?
@@ -132,7 +161,9 @@ final class BrowserPage: NSObject, ObservableObject, WKNavigationDelegate, WKUID
   func close() { store?.selectTab(nil) }
 
   func park() {
+    captureTask?.cancel()
     generation += 1
+    playbackMenu = nil
     captionPrompt = nil
     if let store, store.browser === self, !store.webCaptionSource.isEmpty { store.close() }
     suspendForPlayer()
@@ -140,6 +171,7 @@ final class BrowserPage: NSObject, ObservableObject, WKNavigationDelegate, WKUID
   }
 
   func releaseWebView() {
+    captureTask?.cancel()
     generation += 1
     web.uiDelegate = nil
     web.navigationDelegate = nil
@@ -181,16 +213,25 @@ final class BrowserPage: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     }
   }
   func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+    captureTask?.cancel()
+    awaitingCommit = true
     Diagnostics.event("browser.started")
     generation += 1
+    playbackMenu = nil
     captionPrompt = nil
     if let store, store.browser === self, !store.webCaptionSource.isEmpty { store.close() }
     showControls()
     ticket = UUID().uuidString
+    controlKey = UUID().uuidString
     protected = false
     failed = false
     videos = []
     info = [:]
+  }
+  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+    awaitingCommit = false
+    earlyScans = 5
+    Task { await scan() }
   }
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     guard let link = web.url else { return }
@@ -214,7 +255,12 @@ final class BrowserPage: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     updateScroll(scrollView)
   }
 
+  func scrollViewDidZoom(_ scrollView: UIScrollView) {
+    videoViewport.update(scrollView)
+  }
+
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    videoViewport.update(scrollView)
     guard scrollView.isDragging || scrollView.isDecelerating else { return }
     updateScroll(scrollView)
   }
@@ -233,9 +279,10 @@ final class BrowserPage: NSObject, ObservableObject, WKNavigationDelegate, WKUID
   func scan(_ action: String = "", rate: Double? = nil) async {
     guard store?.browser === self else { return }
     let epoch = generation
-    guard !suspended, !web.isLoading, let host = web.url?.host?.lowercased(), !scanner.isEmpty else { return }
+    guard !suspended, !(awaitingCommit && web.isLoading), let host = web.url?.host?.lowercased(), !scanner.isEmpty else { return }
+    if action.isEmpty && earlyScans > 0 { earlyScans -= 1 }
     let script = action.isEmpty ? AdapterScripts.script(for: host) : ""
-    var args: Record = ["blockAds": UserDefaults.standard.bool(forKey: "blockAds"), "host": host, "script": script, "action": action,
+    var args: Record = ["apple": true, "blockAds": UserDefaults.standard.bool(forKey: "blockAds"), "host": host, "script": script, "action": action,
                         "fastLabel": AppLanguage.text("Fast-forwarding"),
                         "playLabel": AppLanguage.text("Playing"),
                         "holdSpeed": PlaybackSpeed.hold(UserDefaults.standard.double(forKey: "holdSpeed"))]
@@ -247,22 +294,22 @@ final class BrowserPage: NSObject, ObservableObject, WKNavigationDelegate, WKUID
       let source = info.s("source")
       let ranges = store.flatMap { !source.isEmpty && $0.webCaptionSource == source ? $0.studio.list("captionRanges") : nil } ?? []
       let cached = store?.saving.flatMap { $0.source.absoluteString == source ? $0.downloaded : nil } ?? []
-      args["ui"] = ["captionRanges": ranges, "downloaded": cached, "ticket": ticket, "hold": args["holdSpeed"] ?? 3,
-        "add": AppLanguage.text("Add to library"), "savedLabel": AppLanguage.text("Saved to library"), "saved": saved,
-        "active": !(store?.webCaptionSource.isEmpty ?? true), "generate": AppLanguage.text("Generate while watching"),
-        "stop": AppLanguage.text("Stop"), "apply": AppLanguage.text("Apply"), "exit": AppLanguage.text("Exit full screen"),
+      args["ui"] = ["captionRanges": ranges, "downloaded": cached, "ticket": ticket, "controlKey": controlKey, "hold": args["holdSpeed"] ?? 3,
+        "apple": true, "nativePinch": true, "rotationAvailable": rotationAvailable,
+        "orientation": AppLanguage.text("Rotate screen"),
+        "defaultDirection": ScreenDirection.saved().rawValue,
+        "lock": AppLanguage.text("Lock rotation"), "unlock": AppLanguage.text("Unlock rotation"),
+        "saved": saved,
+        "active": !(store?.webCaptionSource.isEmpty ?? true),
+        "stop": AppLanguage.text("Stop"), "exit": AppLanguage.text("Exit full screen"),
         "swipe": UserDefaults.standard.object(forKey: "swipeToSeek") as? Bool ?? true,
         "play": AppLanguage.text("Play or pause"), "sound": AppLanguage.text("Mute"),
         "unmute": AppLanguage.text("Unmute"), "download": AppLanguage.text("Download"),
         "position": AppLanguage.text("Playback position"), "rate": AppLanguage.text("Playback speed"),
         "cc": AppLanguage.text("Subtitles"), "full": AppLanguage.text("Full screen"),
-        "settings": AppLanguage.text("Playback settings"), "close": AppLanguage.text("Close"),
-        "ratio": AppLanguage.text("Aspect ratio"), "longRate": AppLanguage.text("Long-press speed"),
-        "zoom": AppLanguage.text("Zoom"), "reset": AppLanguage.text("Reset"),
-        "back": AppLanguage.text("Back 10 seconds"), "forward": AppLanguage.text("Forward 10 seconds"),
-        "off": AppLanguage.text("Off"),
-        "more": AppLanguage.text("More"), "empty": AppLanguage.text("No subtitles on this video"),
-        "fit": AppLanguage.text("Fit"), "fill": AppLanguage.text("Fill"), "stretch": AppLanguage.text("Stretch")] as Record
+        "create": AppLanguage.text("Create subtitles"), "show": AppLanguage.text("Show subtitles"),
+        "hide": AppLanguage.text("Hide subtitles"), "more": AppLanguage.text("More"),
+        "back": AppLanguage.text("Back 10 seconds"), "forward": AppLanguage.text("Forward 10 seconds")] as Record
     }
     if let rate { args["rate"] = rate }
     guard let json = try? JSONSerialization.data(withJSONObject: args),
@@ -276,7 +323,15 @@ final class BrowserPage: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     protected = protected || result.n("blocked") == 1
     if protected || result.n("inlineControls") != 1 || result.s("source") != captionPrompt?.absoluteString { captionPrompt = nil }
     if let store, store.browser === self, !store.webCaptionSource.isEmpty,
-       protected || result.n("inlineControls") != 1 || store.webCaptionSource != result.s("source") { store.close() }
+       protected || (store.selected?.n("browserMedia") == 1
+        ? store.webCaptionSource != result.s("webSource")
+        : result.n("inlineControls") != 1 || store.webCaptionSource != result.s("source")) { store.close() }
+    if let menu = playbackMenu, protected || result.n("settingsID") != menu.id { playbackMenu = nil }
+    if !protected, result.n("inlineControls") == 1, let settings = result["inlineSettings"] as? Record,
+       settings.s("ticket") == ticket, settings.n("id") > 0, settings.n("id") == result.n("settingsID"),
+       store?.browser === self, !suspended, UserDefaults.standard.object(forKey: "inlinePlayer") as? Bool != false {
+      playbackMenu = WebPlaybackMenu(settings)
+    }
     if protected { videos = []; info = result; info["subtitles"] = []; info["blocked"] = 1; return }
     info = result
     let found = (result["links"] as? [String] ?? []).compactMap { link -> URL? in
@@ -333,7 +388,33 @@ final class BrowserPage: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     }
   }
 
-  func control(_ action: String, rate: Double? = nil) {
-    Task { await scan(action, rate: rate); await scan() }
+  func pinch(layer: Int, delta: PicturePinch.Delta?) {
+    guard !protected, !suspended, store?.browser === self, layer == info.n("layerID") else { return }
+    var args = [layer, controlKey] as [Any]
+    if let delta {
+      let w = max(1, delta.size.width), h = max(1, delta.size.height)
+      args += [delta.scale, delta.focus.x / w, delta.focus.y / h, delta.motion.width / w, delta.motion.height / h]
+    }
+    guard let input = try? JSONSerialization.data(withJSONObject: args) else { return }
+    web.evaluateJavaScript("document[Symbol.for('kotolia.inline')]?.pinch(...\(String(decoding: input, as: UTF8.self)))")
+  }
+
+  func configure(id: Int, action: String, value: Double = 0) {
+    guard !protected, !suspended, store?.browser === self, id > 0, value.isFinite,
+          info.n("settingsID") == id,
+          let input = try? JSONSerialization.data(withJSONObject: [id, action, value, controlKey]) else { return }
+    let epoch = generation
+    if ["close", "save", "generate", "stop"].contains(action) { playbackMenu = nil }
+    let args = String(decoding: input, as: UTF8.self)
+    web.evaluateJavaScript("document[Symbol.for('kotolia.inline')]?.configure(...\(args))") { [weak self] result, _ in
+      guard let self, self.generation == epoch else { return }
+      if action == "speed" && result as? Bool != true {
+        self.configure(id: id, action: "close")
+        self.store?.note = AppLanguage.text("This player doesn’t support that speed.")
+      }
+      if ["save", "generate", "stop"].contains(action) {
+        Task { await self.scan() }
+      }
+    }
   }
 }

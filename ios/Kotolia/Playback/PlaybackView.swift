@@ -4,8 +4,9 @@ import SwiftUI
 
 // Keep the fullscreen session when changing episodes, while replacing the player and timeline.
 struct PlaybackHost: View {
+  @EnvironmentObject private var store: LibraryStore
   let media: Record
-  @State private var fullscreen = false
+  @State private var fullscreenChoice: Bool?
   @StateObject private var orientation = PlaybackOrientation()
 
   private var title: String {
@@ -14,12 +15,14 @@ struct PlaybackHost: View {
   }
 
   var body: some View {
-    NavigationStack {
-      PlaybackView(media: media, fullscreen: $fullscreen, orientation: orientation)
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
+    CoverTransition(opening: store.openingCover, finish: { store.openingCover = nil }) {
+      NavigationStack {
+        PlaybackView(media: media, fullscreenChoice: $fullscreenChoice, orientation: orientation)
+          .navigationTitle(title)
+          .navigationBarTitleDisplayMode(.inline)
+          .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
+          .toolbarBackground(.visible, for: .navigationBar)
+      }
     }
     .id(media.identifier)
     .onDisappear { orientation.leave(restore: true) }
@@ -31,17 +34,27 @@ struct PlaybackView: View {
   @EnvironmentObject var store: LibraryStore
   @Environment(\.scenePhase) private var scene
   @Environment(\.colorScheme) private var colorScheme
-  @State private var player = AVPlayer()
+  @StateObject private var fast = HLSFastPlayback()
+  private var player: AVPlayer { fast.player }
   @State private var failed = false
   @State private var time = 0
   @State private var duration = 0
   @State private var lastSave = 0
   @State private var cursor = SubtitleCursor()
   @State private var options = PlaybackOptions()
-  @Binding var fullscreen: Bool
-  @State private var waitingForSize = false
+  @Binding var fullscreenChoice: Bool?
+  @State private var initialFullscreen: Bool?
+  private var fullscreen: Bool { fullscreenChoice ?? initialFullscreen ?? (media.n("tracks") == 0) }
+  private var loaded: Bool { store.studio["rows"] != nil }
+  private var hasSubtitles: Bool {
+    !store.timeline.rows.isEmpty || !store.pictureCues.isEmpty || (!loaded && media.n("tracks") > 0)
+  }
+  @State private var generationPrompt = false
+  private func resolveOpeningLayout() {
+    guard loaded, initialFullscreen == nil else { return }
+    initialFullscreen = !hasSubtitles
+  }
   @ObservedObject var orientation: PlaybackOrientation
-  @AppStorage("autoRotateFullscreen") private var autoRotate = false
   @AppStorage("autoPlayNext") private var autoPlayNext = true
   @State private var edit: EditItem?
   private let clock = Timer.publish(every: 0.2, on: .main, in: .common).autoconnect()
@@ -50,9 +63,6 @@ struct PlaybackView: View {
       (player.currentItem?.status == .readyToPlay && player.currentItem?.duration.isIndefinite == true))
   }
   var online: Bool { media.s("kind") == "online_stream" }
-  private var showStudio: Bool {
-    !online || (!media.s("preview").isEmpty && store.saving?.endpoint == media.s("preview")) || store.media.contains { $0.identifier == media.identifier }
-  }
   var url: URL? {
     if !media.s("waitingForCache").isEmpty { return nil }
     if online { return try? webURL(media.s("preview").isEmpty ? media.s("url") : media.s("preview")) }
@@ -67,7 +77,7 @@ struct PlaybackView: View {
   @State private var expires = Date.distantPast
   var caption: String {
     if store.webLive {
-      guard expires > Date(), player.timeControlStatus == .playing, let last = store.timeline.rows.last else { return "" }
+      guard expires > Date(), fast.active.timeControlStatus == .playing, let last = store.timeline.rows.last else { return "" }
       return SubtitleTimeline.text(last, mode: options.mode == "hidden" ? "bilingual" : options.mode)
     }
     return selection.active.prefix(2).map { SubtitleTimeline.text(store.timeline.rows[$0], mode: options.mode) }
@@ -76,9 +86,12 @@ struct PlaybackView: View {
   func seek(_ ms: Int) {
     let ms = max(0, duration > 0 ? min(ms, duration) : ms)
     store.playbackPosition(media.identifier, ms)
+    let restart = fast.queue != nil || fast.preparing
+    fast.stop(sync: false)
     player.seek(
       to: CMTime(value: CMTimeValue(max(0, ms)), timescale: 1000), toleranceBefore: .zero,
       toleranceAfter: .zero)
+    if restart { fast.play(options.speed, store: store) }
   }
   func save() {
     guard duration > 0 else { return }
@@ -93,15 +106,24 @@ struct PlaybackView: View {
   }
   private func picture(divided: Bool = false) -> some View {
     let seekable = !online || player.currentItem?.seekableTimeRanges.isEmpty == false
-    return PlayerSurface(player: player, time: time, duration: duration,
+    return PlayerSurface(fast: fast, time: time, duration: duration,
                          caption: caption, seekable: seekable, divided: divided,
-                         options: $options, fullscreen: $fullscreen, orientation: orientation, seek: seek)
+                         options: $options, fullscreen: Binding(get: { fullscreen }, set: { fullscreenChoice = $0 }),
+                         orientation: orientation, seek: seek, hasSubtitles: hasSubtitles,
+                         back: back, requestCaptions: requestCaptions)
+      .zIndex(1)
+  }
+
+  private func requestCaptions() {
+    if store.captionActive || store.playbackDownload != nil { fullscreenChoice = false }
+    else if store.hasActiveTask { store.note = AppLanguage.text("Wait for the current task to finish.") }
+    else { generationPrompt = true }
   }
 
   private func back() {
     if options.drawer { options.drawer = false }
     else if options.adjustingBox { options.adjustingBox = false }
-    else if fullscreen { fullscreen = false }
+    else if fullscreen && hasSubtitles { fullscreenChoice = false }
     else { store.close() }
   }
 
@@ -110,14 +132,9 @@ struct PlaybackView: View {
     return false
   }
 
-  private func requestOrientation() {
-    guard fullscreen, orientation.direction == .video, !orientation.locked else {
-      waitingForSize = false
-      return
-    }
-    let size = player.currentItem?.presentationSize ?? .zero
-    waitingForSize = size.width <= 0 || size.height <= 0
-    if !waitingForSize { orientation.choose(.video, video: size) }
+  private func enterFullscreen() {
+    orientation.enterFullscreen(defaultDirection: ScreenDirection.saved(),
+                                video: player.currentItem?.presentationSize ?? .zero)
   }
 
   private var subtitles: some View {
@@ -125,7 +142,7 @@ struct PlaybackView: View {
       if failed { Text("The system player can’t open this video.").foregroundStyle(.red).padding(6) }
       if !fullscreen { PlaybackEpisodes(media: media) }
       StudioBar(media: media, time: time, mode: $options.mode) {
-        player.pause()
+        fast.pause()
         edit = EditItem(row: [
           "start": max(0, time - offset), "end": max(0, time - offset) + 2500,
         ])
@@ -140,9 +157,9 @@ struct PlaybackView: View {
         SubtitleList(timeline: store.timeline, selection: selection, offset: offset,
                      mode: options.mode, cursor: $cursor) { position in
           seek(position)
-          player.playImmediately(atRate: Float(options.speed))
+          fast.play(options.speed, store: store)
         } edit: { row in
-          player.pause()
+          fast.pause()
           edit = EditItem(row: row)
         }
       }
@@ -155,14 +172,14 @@ struct PlaybackView: View {
       // and transcription session belong to this screen, not either pane.
       ArrangementView {
         picture(divided: true)
-          .overlay { PlaybackDrawer(options: $options, media: media, fullscreen: fullscreen, live: live, player: player) }
+          .overlay { drawer }
       } secondary: {
         subtitles
           .environment(\.colorScheme, fullscreen ? .dark : colorScheme)
       }
       .arrangementViewStyle(.split)
       .background(fullscreen ? Color.black : Color(uiColor: .systemBackground))
-    } else if fullscreen || !showStudio {
+    } else if fullscreen {
       picture()
     } else {
       // The system split style can collapse the second pane at compact
@@ -177,28 +194,30 @@ struct PlaybackView: View {
     }
   }
 
+  private var drawer: some View {
+    PlaybackDrawer(options: $options, media: media, fullscreen: fullscreen, live: live, player: fast.active) {
+      fullscreenChoice = false
+    }
+  }
+
   var body: some View {
     GeometryReader { frame in
-      let divided = showStudio && isDivided(frame)
+      let divided = isDivided(frame)
       panes(frame, divided: divided)
         .overlay {
-          if !divided { PlaybackDrawer(options: $options, media: media, fullscreen: fullscreen, live: live, player: player) }
+          if !divided { drawer }
         }
+        .onAppear {
+          resolveOpeningLayout()
+          if fullscreen && !divided { enterFullscreen() }
+        }
+        .onChange(of: loaded) { _ in resolveOpeningLayout() }
         .onChange(of: fullscreen) { active in
-          waitingForSize = false
-          if active && !divided {
-            if autoRotate {
-              let size = player.currentItem?.presentationSize ?? .zero
-              orientation.choose(.video, video: size)
-              waitingForSize = size.width <= 0 || size.height <= 0
-            }
-          } else { orientation.leave(restore: !divided) }
+          if !active { options.setZoom(options.zoomBeforePinch ?? options.zoom) }
         }
-        .onChange(of: divided) { divided in
-          if divided {
-            waitingForSize = false
-            orientation.leave(restore: false)
-          }
+        .onChange(of: fullscreen && !divided) { active in
+          if active { enterFullscreen() }
+          else { orientation.leave(restore: !divided) }
         }
     }
     .background(PlaybackWindow(orientation: orientation))
@@ -212,6 +231,10 @@ struct PlaybackView: View {
       }
     }
     .accessibilityAction(.escape) { back() }
+    .modifier(PlayerCaptionPrompt(presented: $generationPrompt, mode: $options.mode, media: media, time: time))
+    .onChange(of: hasSubtitles) { available in
+      if available { generationPrompt = false }
+    }
     .toolbar(fullscreen ? .hidden : .visible, for: .navigationBar)
     .statusBarHidden(fullscreen)
     .alert("Download offline subtitle models?", isPresented: Binding(
@@ -237,11 +260,12 @@ struct PlaybackView: View {
       Diagnostics.event(url.isFileURL ? "player.open_local" : "player.open_remote")
       let playerItem = AVPlayerItem(url: url)
       playerItem.add(AVPlayerItemVideoOutput(pixelBufferAttributes: nil))
+      fast.stop(sync: false)
       player.replaceCurrentItem(with: playerItem)
-      if fullscreen && orientation.direction == .video { waitingForSize = true }
+      if fullscreen && orientation.direction == .video { enterFullscreen() }
       let start = time > 0 ? time : media.n("position")
       if start > 0 && !live && !store.webLive { seek(start) }
-      player.playImmediately(atRate: Float(options.speed))
+      fast.play(options.speed, store: store)
     }
     .onReceive(NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification)
       .receive(on: RunLoop.main)) { notification in
@@ -253,26 +277,26 @@ struct PlaybackView: View {
       store.openMedia(next)
     }
     .onReceive(clock) { _ in
-      if player.timeControlStatus == .playing { store.recordPlayback(media.identifier) }
-      if waitingForSize {
-        requestOrientation()
+      if fast.active.timeControlStatus == .playing { store.recordPlayback(media.identifier) }
+      if fullscreen && orientation.pending != nil {
+        orientation.applyPending(video: player.currentItem?.presentationSize ?? .zero)
       }
-      let seconds = player.currentTime().seconds
+      let seconds = fast.seconds
       let length = player.currentItem?.duration.seconds ?? 0
-      if media.s("kind") == "online_stream", let current = player.currentItem {
-        let playhead = player.currentTime()
+      if online, let current = fast.active.currentItem {
+        let playhead = fast.active.currentTime()
         let end = current.loadedTimeRanges.map { $0.timeRangeValue }
-          .first { $0.containsTime(playhead) }?.end.seconds ?? seconds
-        let low = end - seconds < 4 * Double(player.rate) && (!length.isFinite || end < length - 0.15)
-        store.playbackTraffic.update(player.timeControlStatus == .waitingToPlayAtSpecifiedRate ||
-          (player.timeControlStatus == .playing && low), feedingPlayer: !media.s("preview").isEmpty)
+          .first { $0.containsTime(playhead) }?.end.seconds ?? playhead.seconds
+        let low = end - playhead.seconds < 4 * Double(fast.active.rate) && (!length.isFinite || end < length - 0.15)
+        store.playbackTraffic.update(fast.active.timeControlStatus == .waitingToPlayAtSpecifiedRate ||
+          (fast.active.timeControlStatus == .playing && low), feedingPlayer: !media.s("preview").isEmpty)
       }
       if seconds.isFinite && seconds < 1e10 {
         time = Int(max(0, seconds) * 1000)
         store.playbackPosition(media.identifier, time)
       }
       if store.webLive {
-        store.followPlayback(media.identifier, playing: player.timeControlStatus == .playing)
+        store.followPlayback(media.identifier, playing: fast.active.timeControlStatus == .playing)
         if let previous = store.previousWebRun, previous != store.studio.s("run"), let last = store.timeline.rows.last {
           let key = String(last.n("start")) + last.s("translation")
           if recentLive != key { recentLive = key; expires = Date().addingTimeInterval(5.5) }
@@ -281,7 +305,7 @@ struct PlaybackView: View {
         duration = Int(length * 1000)
         store.playbackDuration = duration
         if player.currentItem?.status == .readyToPlay {
-          store.followPlayback(media.identifier, playing: player.timeControlStatus == .playing)
+          store.followPlayback(media.identifier, playing: fast.active.timeControlStatus == .playing)
         }
       }
       if abs(time - lastSave) > 5000 { save() }
@@ -296,13 +320,14 @@ struct PlaybackView: View {
     }
     .onChange(of: scene) {
       if $0 == .background {
-        player.pause()
+        fast.pause()
         save()
       }
     }
     .onDisappear {
       Diagnostics.event("player.close")
       save()
+      fast.stop(sync: false)
       player.pause()
       player.replaceCurrentItem(with: nil)
     }

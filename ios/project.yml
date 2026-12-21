@@ -12,11 +12,20 @@ targets:
         buildPhase: resources
       - path: ../native/resources/web/userscripts.js
         buildPhase: resources
+      - path: ../native/build/deps/hls.light.min.js
+        buildPhase: resources
+      - path: ../native/build/deps/hls-license.txt
+        buildPhase: resources
+      - path: ../LICENSE
+        buildPhase: resources
+      - path: ../native/resources/web/fast-hls.js
+        buildPhase: resources
       - path: ../native/resources/web/inline.js
         buildPhase: resources
       - path: ../native/resources/web/ad-hosts.txt
         buildPhase: resources
       - path: ../native/resources/web/media.js
+      - path: ../native/resources/web/capture.js
         buildPhase: resources
       - path: ../native/resources/web/example.js
         buildPhase: resources
@@ -32,8 +41,8 @@ targets:
       base:
         KOTOLIA_APP_IDENTIFIER: com.siulyn.kotolia
         PRODUCT_BUNDLE_IDENTIFIER: "$(KOTOLIA_APP_IDENTIFIER)"
-        MARKETING_VERSION: "0.1.2"
-        CURRENT_PROJECT_VERSION: 5
+        MARKETING_VERSION: "0.1.3"
+        CURRENT_PROJECT_VERSION: 7
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortraitUpsideDown"
         GENERATE_INFOPLIST_FILE: YES

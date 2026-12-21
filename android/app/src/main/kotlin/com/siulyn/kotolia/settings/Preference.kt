@@ -6,8 +6,6 @@ import android.content.SharedPreferences
 import androidx.annotation.StringRes
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -15,7 +13,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected as optionSelected
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import com.siulyn.kotolia.R
@@ -73,27 +72,24 @@ internal fun ChoiceRow(label: String, options: Map<String, String>, selected: St
             Text(label, Modifier.padding(end = 12.dp))
             Text(options[selected].orEmpty(), color = MaterialTheme.colorScheme.primary)
         }
-        Icon(Icons.Rounded.ChevronRight, null)
-    }
-    if (open)
-        AlertDialog(
-            onDismissRequest = { open = false },
-            title = { Text(label) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
-                    for ((id, name) in options) Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .selectable(selected = selected == id, role = Role.RadioButton) {
-                                open = false
-                                if (id != selected) choose(id)
-                            }
-                            .padding(12.dp)
-                    ) {
-                        Text(name, Modifier.weight(1f))
-                        if (selected == id) Icon(Icons.Rounded.Check, null)
-                    }
+        Box {
+            Icon(Icons.Rounded.UnfoldMore, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.medium,
+                containerColor = MaterialTheme.colorScheme.surface, shadowElevation = 10.dp) {
+                options.forEach { (id, name) ->
+                    DropdownMenuItem(
+                        text = { Text(name) },
+                        modifier = Modifier.semantics { optionSelected = id == selected },
+                        trailingIcon = {
+                            if (selected == id) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
+                        },
+                        onClick = {
+                            open = false
+                            if (id != selected) choose(id)
+                        },
+                    )
                 }
-            },
-            confirmButton = { TextButton({ open = false }) { Text(stringResource(R.string.close)) } },
-        )
+            }
+        }
+    }
 }

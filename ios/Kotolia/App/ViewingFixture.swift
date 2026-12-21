@@ -11,6 +11,10 @@
       let path = "media/sample.mp4"
       try data.write(to: Core.root.appending(path: path))
       let media = try await Core.call("add", ["path": path, "title": "Harbor"])
+      if ProcessInfo.processInfo.arguments.contains("-movieWithoutSubtitles") {
+        _ = try await Core.call("captionPolicy", ["id": media.identifier, "mode": "on"])
+        return
+      }
       var rows = [Record]()
       let translated = !ProcessInfo.processInfo.arguments.contains("-untranslatedMovie")
       for index in 0 ..< 60 {

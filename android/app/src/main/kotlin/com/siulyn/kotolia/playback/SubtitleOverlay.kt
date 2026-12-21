@@ -1,5 +1,7 @@
 package com.siulyn.kotolia.playback
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -16,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -29,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.siulyn.kotolia.R
+import com.siulyn.kotolia.shared.Motion
 
 @Composable
 internal fun SubtitleOverlay(options: PlayerOptions, captions: List<String>, controls: Boolean, status: Boolean) {
@@ -78,9 +82,18 @@ internal fun SubtitleOverlay(options: PlayerOptions, captions: List<String>, con
             val available = (viewport.maxHeight * box.height).toInt() - vertical
             val lineHeight = with(density) { (minimumSize.toPx() * 1.3f).toInt() + 1 }
             val budgets = captionBudgets(heights, available, lineHeight)
+            // Replace text immediately. Never crossfade two different spoken lines.
+            val reveal = remember(lines, adjusting) { Animatable(if (adjusting) 1f else 0f) }
+            LaunchedEffect(reveal) {
+                if (!adjusting) reveal.animateTo(1f, tween(Motion.Press, easing = Motion.Settle))
+            }
             Column(
                 Modifier.padding(horizontal = insetX, vertical = insetY)
-                    .background(Color.Black.copy(.75f), RoundedCornerShape(6.dp))
+                    .graphicsLayer {
+                        alpha = .82f + .18f * reveal.value
+                        translationY = 2.dp.toPx() * (1f - reveal.value)
+                    }
+                    .background(Color.Black.copy(.74f), RoundedCornerShape(9.dp))
                     .padding(horizontal = 6.dp, vertical = 3.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {

@@ -21,7 +21,7 @@ import kotlinx.coroutines.*
 
 private fun LibraryStore.cover(id: String, ext: String) = File(root, "covers/$id.$ext")
 
-private fun sampled(read: (BitmapFactory.Options) -> Bitmap?): Bitmap? {
+internal fun sampled(read: (BitmapFactory.Options) -> Bitmap?): Bitmap? {
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     read(options)
     if (options.outWidth <= 0 || options.outHeight <= 0) return null

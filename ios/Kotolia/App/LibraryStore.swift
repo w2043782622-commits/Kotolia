@@ -7,9 +7,11 @@ final class LibraryStore: ObservableObject {
   var downloadingPack: Bool { packDownload?.paused == false }
 
   @Published var state: Record = [:]
+  var webAudio: WebCapture?
   var webLive: Bool { selected?.n("webLive") == 1 }
   var previousWebRun: String?
   var webCaptionSource: String { selected?.s("webCaptionSource") ?? "" }
+  @Published var openingCover: CoverOpening?
   @Published var selected: Record?
   @Published var sourceTracks = [Record]()
   @Published var pictureCues = [Record]()
@@ -58,9 +60,6 @@ final class LibraryStore: ObservableObject {
   var playbackHistory: [Record] {
     playableMedia.filter { $0.n("playedOrder") > 0 }.sorted { $0.n("playedOrder") > $1.n("playedOrder") }
   }
-  var captionPolicy: String {
-    playableMedia.first { $0.identifier == id }?.s("captionPolicy") ?? "inherit"
-  }
   private var recorded = false
   func recordPlayback(_ key: String) {
     guard !recorded, key == id else { return }
@@ -69,10 +68,6 @@ final class LibraryStore: ObservableObject {
   }
   @Published private(set) var generating = false
 
-  var autoPlayback: Bool {
-    let prefs = UserDefaults.standard
-    return prefs.object(forKey: "autoPlayback") == nil || prefs.bool(forKey: "autoPlayback")
-  }
   var autoTranslate: Bool { SubtitlePreferences().autoTranslate }
   var canAutoTranslate: Bool {
     autoTranslate && studio.n("translationPaused") == 0
@@ -215,7 +210,7 @@ final class LibraryStore: ObservableObject {
       cache.worker?.cancel()
       streamCache = nil
     }
-    prepareStream(&item)
+    if item.n("browserMedia") != 1 { prepareStream(&item) }
     recorded = false
     playbackCaptions.select(sameSeries: item.isEpisode && selected?.collectionID == item.collectionID)
     autoOffer = []
@@ -230,6 +225,8 @@ final class LibraryStore: ObservableObject {
     update("studio")
   }
   func close() {
+    webAudio?.end()
+    webAudio = nil
     streamCache?.worker?.cancel()
     streamCache = nil
     releasePlaybackDownload()
@@ -239,6 +236,7 @@ final class LibraryStore: ObservableObject {
     sourceTracks = []
     pictureCues = []
     choosingTrack = false
+    openingCover = nil
     selected = nil
     subtitleRevision += 1
     subtitleView = SubtitleSnapshot()

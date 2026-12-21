@@ -4,7 +4,7 @@ struct PlaybackSettings: View {
   @AppStorage("holdSpeed") private var holdSpeed = 3.0
   @AppStorage("swipeToSeek") private var swipeToSeek = true
   @AppStorage("autoPlayNext") private var autoPlayNext = true
-  @AppStorage("autoRotateFullscreen") private var autoRotate = false
+  @AppStorage(ScreenDirection.key) private var direction = ScreenDirection.saved()
 
   var body: some View {
     Form {
@@ -25,7 +25,12 @@ struct PlaybackSettings: View {
         Toggle("Play next episode automatically", isOn: $autoPlayNext)
           .accessibilityIdentifier("playback.autoPlayNext")
         Toggle("Swipe to seek", isOn: $swipeToSeek)
-        Toggle("Auto-rotate in full screen", isOn: $autoRotate)
+        Picker("Full-screen orientation", selection: $direction) {
+          ForEach(ScreenDirection.allCases, id: \.self) { choice in
+            Text(choice.title).tag(choice)
+          }
+        }
+        .accessibilityIdentifier("playback.fullscreenDirection")
       }
     }
     .navigationTitle("Playback")

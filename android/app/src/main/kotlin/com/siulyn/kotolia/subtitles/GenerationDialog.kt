@@ -15,20 +15,24 @@ import com.siulyn.kotolia.models.*
 import com.siulyn.kotolia.shared.sizeText
 
 @Composable
-internal fun GenerationDialog(store: LibraryStore, online: Boolean, close: () -> Unit, resume: Boolean = false) {
+internal fun GenerationDialog(
+    store: LibraryStore, online: Boolean, close: () -> Unit, resume: Boolean = false,
+    importFile: (() -> Unit)? = null, onStart: () -> Unit = {},
+) {
     val bilingual = store.autoTranslateCurrent
     val split = store.splitOverlap
     val missing = (if (online || resume) store.playbackRequirements(split) else store.requirements(false, split, split)) +
         if (bilingual) store.requirements(true, false) else emptyList()
     fun start() {
         close()
+        onStart()
         if (resume || online) {
             val style = store.studio.currentVersion?.s("prompt_style")?.ifBlank { null } ?: store.preferredStyle
             store.listen(store.playbackMs, bilingual, missing, local = !online, foreignOnly = true, style = style,
                 fresh = !resume && store.studio.s("run").isNotEmpty())
         } else store.infer(false)
     }
-    if (missing.isEmpty()) {
+    if (missing.isEmpty() && importFile == null) {
         LaunchedEffect(Unit) { start() }
         return
     }
@@ -36,6 +40,7 @@ internal fun GenerationDialog(store: LibraryStore, online: Boolean, close: () ->
         onDismissRequest = close,
         title = {
             Text(stringResource(when {
+                importFile != null -> R.string.create_subtitles
                 resume -> R.string.resume_subtitles
                 online -> R.string.online_subtitles
                 else -> R.string.create_subtitles
@@ -43,15 +48,21 @@ internal fun GenerationDialog(store: LibraryStore, online: Boolean, close: () ->
         },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (importFile != null) Text(stringResource(R.string.generate_missing_subtitles))
                 if (online) Text(stringResource(R.string.online_data_hint))
-                Text(stringResource(R.string.first_download_size, sizeText(missing.downloadBytes)))
+                if (missing.isNotEmpty()) Text(stringResource(R.string.first_download_size, sizeText(missing.downloadBytes)))
                 if (bilingual && store.cloud.enabled)
                     Text(stringResource(R.string.cloud_destination, store.cloud.profile?.name.orEmpty()),
                         style = MaterialTheme.typography.bodySmall)
+                if (importFile != null) TextButton({ close(); importFile() }, enabled = store.canEditStudio) {
+                    Text(stringResource(R.string.import_srt))
+                }
             }
         },
         confirmButton = {
-            TextButton(::start, enabled = store.canEditStudio) { Text(stringResource(R.string.download_and_start)) }
+            TextButton(::start, enabled = store.canEditStudio) {
+                Text(stringResource(if (missing.isEmpty()) R.string.start else R.string.download_and_start))
+            }
         },
         dismissButton = { TextButton(close) { Text(stringResource(R.string.cancel)) } },
     )

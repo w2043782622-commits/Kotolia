@@ -1,10 +1,21 @@
 package com.siulyn.kotolia.subtitles
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaybackCaptionsTest {
+    @Test fun openingOnlyTranslatesExistingTextUnlessRequestedByTheBrowser() {
+        assertNull(openingTask(false, false, "watch", false))
+        assertNull(openingTask(false, false, "translate", false))
+        assertEquals("translate", openingTask(false, false, "translate", true))
+        assertEquals("translate", openingTask(false, false, "watch", true))
+        assertEquals("watch", openingTask(false, true, "watch", false))
+        assertEquals("watch", openingTask(true, false, "none", false))
+    }
+
     @Test fun waitsForReadinessAndRunsOncePerSelection() {
         val policy = PlaybackCaptions()
         policy.select(false)

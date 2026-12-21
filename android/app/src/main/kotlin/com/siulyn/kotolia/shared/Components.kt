@@ -3,7 +3,6 @@ package com.siulyn.kotolia.shared
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -34,7 +33,8 @@ internal fun PageHeader(title: String, action: (@Composable () -> Unit)? = null)
 
 @Composable
 internal fun Group(content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(21.dp)) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(.28f))) {
         Column(content = content)
     }
 }

@@ -16,6 +16,30 @@ final class LibraryContentsTests: XCTestCase {
     XCTAssertEqual(rows.counts, ["all": 4, "favorites": 2, "": 2, "season": 2])
   }
 
+  func testFeaturedPrioritizesRecentProgressAndFillsWithDistinctTitles() {
+    let recent: Record = ["id": "new", "playedOrder": 7, "position": 45]
+    let extra: Record = ["id": "extra"]
+    let contents = LibraryContents(media + [recent, extra], folder: "all", search: "")
+    XCTAssertEqual(contents.featured.map(\.identifier), ["new", "b", "c", "a", "d"])
+    XCTAssertEqual(contents.videos.last?.identifier, "extra")
+    XCTAssertEqual(LibraryContents([extra], folder: "all", search: "").featured.first?.identifier, "extra")
+    XCTAssertTrue(LibraryContents([], folder: "all", search: "").featured.isEmpty)
+  }
+
+  func testGridOrderUsesEveryEpisodeWithoutChangingTheSpotlightOrCover() {
+    let library = LibraryContents([
+      ["id":"a", "title":"Zebra", "favorite":1, "addedOrder":1, "playedOrder":8],
+      ["id":"b", "seriesId":"s", "seriesTitle":"Harbor", "episode":1, "addedOrder":2],
+      ["id":"c", "title":"Air", "addedOrder":3, "playedOrder":4],
+      ["id":"d", "seriesId":"s", "seriesTitle":"Harbor", "episode":2,
+       "addedOrder":4, "playedOrder":6, "position":2000]
+    ], folder: "all", search: "")
+    XCTAssertEqual(library.orderedVideos(.added).map(\.identifier), ["b", "c", "a"])
+    XCTAssertEqual(library.orderedVideos(.played).map(\.identifier), ["a", "b", "c"])
+    XCTAssertEqual(library.orderedVideos(.title).map(\.identifier), ["c", "b", "a"])
+    XCTAssertEqual(library.featured.first?.identifier, "d")
+  }
+
   func testAllTitlesRemainInTheGridWhenEveryVideoHasProgress() {
     let rows = LibraryContents([media[1], media[2]], folder: "all", search: "")
     XCTAssertTrue(rows.showGrid)
@@ -52,6 +76,7 @@ final class LibraryContentsTests: XCTestCase {
     XCTAssertEqual(single.episodes["season"]?.map(\.identifier), ["e2"])
     let rows = LibraryContents(items, folder: "all", search: "")
     XCTAssertEqual(rows.inProgress.map(\.identifier), ["e3"])
+    XCTAssertEqual(rows.featured.map(\.identifier), ["e3"])
     XCTAssertEqual(rows.cover(for: items[0]).identifier, "e1")
     XCTAssertEqual(rows.videos.map(\.identifier), ["e1"])
     XCTAssertFalse(rows.showGrid)

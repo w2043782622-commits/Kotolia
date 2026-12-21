@@ -16,9 +16,13 @@ extension LibraryStore {
     }
   }
 
-  func openMedia(_ source: Record) {
+  func openMedia(_ source: Record, opening: CoverOpening? = nil) {
     let handle = source.s("reference")
-    guard !handle.isEmpty else { select(source); return }
+    guard !handle.isEmpty else {
+      openingCover = selected == nil ? opening : nil
+      select(source)
+      return
+    }
     let prior = id
     launch {
       do {
@@ -29,6 +33,7 @@ extension LibraryStore {
           try await self.reload()
         }
         guard self.id == prior else { return }
+        self.openingCover = self.selected == nil ? opening : nil
         self.select(source, original: video)
       } catch {
         guard self.id == prior else { return }

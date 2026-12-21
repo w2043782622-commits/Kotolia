@@ -27,9 +27,9 @@ import com.siulyn.kotolia.shared.FolderPicker
 private enum class SeriesEdit { Add, Rename, Reorder, Move, Dissolve }
 
 @Composable
-internal fun EmptySeriesCard(store: LibraryStore, series: RowData, open: () -> Unit) {
+internal fun EmptySeriesCard(store: LibraryStore, series: RowData, aspectRatio: Float = 16f / 9f, open: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = open)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+        Box(Modifier.fillMaxWidth().aspectRatio(aspectRatio)
             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp))) {
             Icon(Icons.Rounded.VideoLibrary, null, Modifier.align(Alignment.Center),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)

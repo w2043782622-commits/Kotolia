@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
@@ -17,15 +18,19 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected as isSelected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.downloads.Downloads
 import com.siulyn.kotolia.shared.Group
+import com.siulyn.kotolia.shared.LocalDockInset
 import com.siulyn.kotolia.shared.PageHeader
+import com.siulyn.kotolia.shared.PageSlide
 
 internal enum class SettingsPage(
     @param:StringRes val title: Int,
@@ -63,38 +68,45 @@ internal fun Settings(store: LibraryStore) {
         val nested = parent != null
         fun back() { page = parent }
         BackHandler(enabled = current != null && (!split || nested)) { back() }
-        Row(Modifier.fillMaxSize()) {
-            if (split || current == null) {
-                val selected = generateSequence(current) { it.parent }.lastOrNull()
-                Box(if (split) Modifier.width(320.dp) else Modifier.fillMaxSize()) {
-                    pages.SaveableStateProvider("home") {
-                        SettingsHome(store, selected) {
-                            fromSubtitles = false
-                            page = it
-                        }
-                    }
+        val home: @Composable () -> Unit = {
+            val selected = generateSequence(current) { it.parent }.lastOrNull()
+            pages.SaveableStateProvider("home") {
+                SettingsHome(store, selected) {
+                    fromSubtitles = false
+                    page = it
                 }
             }
-            if (current != null) {
-                if (split) VerticalDivider()
-                Column(Modifier.weight(1f).fillMaxHeight()) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (!split || nested) IconButton(::back) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back))
-                        } else Spacer(Modifier.width(12.dp))
-                        Text(
-                            stringResource(current.title),
-                            Modifier.heightIn(min = 48.dp).wrapContentHeight().semantics { heading() },
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                    }
-                    pages.SaveableStateProvider(current.name) {
-                        SettingsDetail(store, current, editingService, { editingService = it }) {
-                            if (it == SettingsPage.Models) fromSubtitles = current == SettingsPage.Subtitles
-                            page = it
+        }
+        Row(Modifier.fillMaxSize()) {
+            if (split) {
+                Box(Modifier.width(320.dp)) { home() }
+                VerticalDivider()
+            }
+            key(split) {
+                Box(Modifier.weight(1f)) {
+                    PageSlide(current, forward = { from, to ->
+                        to != null && (from == null || from.parent != to &&
+                            !(from == SettingsPage.Models && fromSubtitles && to == SettingsPage.Subtitles))
+                    }) { shown ->
+                        if (shown == null) home()
+                        else Column(Modifier.fillMaxSize().padding(bottom = LocalDockInset.current)) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                if (!split || shown.parent != null || shown == SettingsPage.Models && fromSubtitles) {
+                                    IconButton(::back, Modifier.background(MaterialTheme.colorScheme.surface, CircleShape)) {
+                                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back))
+                                    }
+                                }
+                                Text(stringResource(shown.title),
+                                    Modifier.padding(start = 10.dp).heightIn(min = 48.dp).wrapContentHeight().semantics { heading() },
+                                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                            }
+                            pages.SaveableStateProvider(shown.name) {
+                                SettingsDetail(store, shown, editingService, { editingService = it }) {
+                                    if (it == SettingsPage.Models) fromSubtitles = shown == SettingsPage.Subtitles
+                                    page = it
+                                }
+                            }
                         }
                     }
                 }
@@ -130,15 +142,21 @@ private fun SettingsDetail(
 
 @Composable
 private fun SettingsHome(store: LibraryStore, selected: SettingsPage?, open: (SettingsPage) -> Unit) {
-    SettingsColumn {
+    SettingsColumn(bottom = LocalDockInset.current) {
         PageHeader(stringResource(R.string.settings))
         ActiveTasks(store)
         Group {
             SettingsLink(SettingsPage.Appearance, stringResource(R.string.appearance_summary), selected, open)
+            SettingsDivider()
             SettingsLink(SettingsPage.Playback, stringResource(R.string.playback_summary), selected, open)
+            SettingsDivider()
             SettingsLink(SettingsPage.Subtitles, subtitleSummary(store), selected, open)
+        }
+        Group {
             SettingsLink(SettingsPage.Models, resourcesSummary(store), selected, open)
+            SettingsDivider()
             SettingsLink(SettingsPage.Browser, stringResource(R.string.browser_summary), selected, open)
+            SettingsDivider()
             val transferSummary = if (store.saving?.completed == false)
                 stringResource(R.string.download_speed_prefix) + store.downloadPercent + "%"
             else stringResource(R.string.downloads_summary)
@@ -149,6 +167,12 @@ private fun SettingsHome(store: LibraryStore, selected: SettingsPage?, open: (Se
         }
         DiagnosticExport(store)
     }
+}
+
+@Composable
+private fun SettingsDivider() {
+    HorizontalDivider(Modifier.padding(start = 52.dp, end = 16.dp), thickness = .5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(.55f))
 }
 
 @Composable
@@ -167,22 +191,22 @@ internal fun SettingsLink(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Icon(page.icon, null, tint = colors.primary)
+        Icon(page.icon, null, Modifier.size(22.dp), tint = foreground)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(stringResource(title), style = MaterialTheme.typography.titleMedium, color = foreground)
             if (!detail.isNullOrBlank())
                 Text(detail, color = if (highlight) foreground else colors.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall)
         }
-        Icon(Icons.Rounded.ChevronRight, null, tint = colors.onSurfaceVariant)
+        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
     }
 }
 
 @Composable
-internal fun SettingsColumn(content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsColumn(bottom: Dp = 0.dp, content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp).imePadding(),
+            .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = bottom + 14.dp).imePadding(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         content = content,
     )

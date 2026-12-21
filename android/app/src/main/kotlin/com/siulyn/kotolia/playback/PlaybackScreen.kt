@@ -17,25 +17,30 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
-import com.siulyn.kotolia.library.updateCover
 import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.RowData
 import com.siulyn.kotolia.core.s
+import com.siulyn.kotolia.library.updateCover
 import com.siulyn.kotolia.models.autoTranslateCurrent
 import com.siulyn.kotolia.shared.sizeText
+import com.siulyn.kotolia.subtitles.GenerationDialog
 import com.siulyn.kotolia.subtitles.SubtitlePanel
 import com.siulyn.kotolia.subtitles.captionStatus
+import com.siulyn.kotolia.subtitles.rememberStudioFiles
 
 @Composable
 internal fun PlaybackScreen(store: LibraryStore, media: RowData, options: PlayerOptions) {
     if (media.s("waitingForCache").isNotEmpty()) {
+        LaunchedEffect(Unit) { store.openingCover = null }
+        BackHandler { store.close() }
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
             IconButton({ store.close() }) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back))
@@ -48,14 +53,20 @@ internal fun PlaybackScreen(store: LibraryStore, media: RowData, options: Player
     val player = session.player
     val view = store.studio
     val timeline = store.timeline
+    // The library count is available immediately. Resolve embedded tracks once, without
+    // overriding a manual fullscreen choice or moving the player during generation.
+    val loaded = view.has("rows")
+    val hasSubtitles = timeline.rows.isNotEmpty() || store.pictureCues.isNotEmpty() ||
+        (!loaded && media.optInt("tracks") > 0)
+    LaunchedEffect(media.s("id"), loaded) {
+        options.defaultFullscreen = !hasSubtitles
+    }
     val offset = view.optLong("offset")
     val cursor by remember(session, timeline.index, offset) {
         val index = timeline.index
         derivedStateOf { index.at(session.position, offset) }
     }
     val fullscreen = options.fullscreen
-    val showStudio = media.s("kind") != "online_stream" || store.saving?.endpoint == media.s("preview") && media.s("preview").isNotEmpty() ||
-        store.media.any { it.s("id") == media.s("id") }
     val fold = playerFold()
     val panel = rememberSaveableStateHolder()
     val liveRow = if (store.webLive && store.previousWebRun != null &&
@@ -74,47 +85,73 @@ internal fun PlaybackScreen(store: LibraryStore, media: RowData, options: Player
         captionLines(cursor.active.map { timeline.rows[it] }, options.mode, store::coreLabel)
     }
     FullscreenWindow(player, options, fold != null)
-    BackHandler(fullscreen) {
-        if (options.adjusting) options.lockBox() else options.exitFullscreen()
+    val back: () -> Unit = {
+        when {
+            options.adjusting -> options.lockBox()
+            fullscreen && hasSubtitles -> options.exitFullscreen()
+            else -> store.close()
+        }
+    }
+    BackHandler(onBack = back)
+    var prompt by remember(hasSubtitles) { mutableStateOf(false) }
+    val files = rememberStudioFiles(store, media, options.mode)
+    fun captionsAction() {
+        when {
+            hasSubtitles -> options.toggleCaptions()
+            store.captionActive -> options.exitFullscreen()
+            !store.canEditStudio -> store.note = store.message(R.string.wait_for_the_current_task_to_finish)
+            else -> prompt = true
+        }
+    }
+    if (prompt) {
+        GenerationDialog(store, media.s("kind") == "online_stream", { prompt = false },
+            importFile = files.load, onStart = { if (options.mode == "hidden") options.toggleCaptions() })
     }
     if (store.autoOffer.isNotEmpty()) SubtitleOffer(store)
-    val background = if (fullscreen) Modifier.background(Color.Black) else Modifier
-    Column(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.then(background).safeDrawingPadding()
-        .padding(horizontal = if (fullscreen) 0.dp else 12.dp)) {
-        if (!fullscreen) Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ store.close() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) }
-            Text(media.s("title"), Modifier.weight(1f), fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            PlayerFavorite(store, media)
-            PlayerDownload(store, media, session)
-        }
-        if (session.failed) Text(stringResource(R.string.playback_failed), color = MaterialTheme.colorScheme.error)
-        var origin by remember { mutableStateOf(Offset.Zero) }
-        BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() }) {
-            val pane = PlayerPane.calculate(maxWidth, maxHeight, fullscreen || !showStudio, fold, origin, LocalDensity.current)
-            val viewport = Modifier.size(pane.width, pane.height)
-            PlayerSurface(
-                session, options, captions, store.pictureCues, timeline.rows.isNotEmpty(), if (fullscreen) captionStatus(store, compact = true) else "",
-                if (fullscreen) viewport else viewport.clip(RoundedCornerShape(18.dp)),
-            )
-            if (showStudio && !fullscreen) panel.SaveableStateProvider("subtitles") {
-                Column(Modifier.fillMaxSize().padding(start = pane.panelLeft, top = pane.panelTop)) {
-                    PlayerEpisodes(store, media, options)
-                    SubtitlePanel(store, media, timeline, cursor, options.mode, options::display, session.seekable, session.live,
-                        player::pause, { player.seekTo(it); player.play() }, Modifier.weight(1f))
-                }
-            }
-            PlayerDrawer(options, if (fold != null) viewport else Modifier.fillMaxSize(), actions = {
+    val opening = store.openingCover
+    CoverTransition(opening, player, fullscreen, finish = {
+        if (store.openingCover === opening) store.openingCover = null
+    }) { destination ->
+        val background = if (fullscreen) Modifier.background(Color.Black) else Modifier
+        Column(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.then(background).safeDrawingPadding()
+            .padding(horizontal = if (fullscreen) 0.dp else 12.dp)) {
+            if (!fullscreen) Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ store.close() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) }
+                Text(media.s("title"), Modifier.weight(1f).padding(horizontal = 6.dp), style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                 PlayerFavorite(store, media)
                 PlayerDownload(store, media, session)
-            }, cover = if (session.live || store.media.none { it.s("id") == media.s("id") }) null else ({
-                val view = options.texture.get()
-                val image = if (view != null && view.isAvailable && view.width > 0 && view.height > 0 && player.videoSize.width > 0) {
-                    val scale = 720f / maxOf(view.width, view.height)
-                    runCatching { view.getBitmap((view.width * scale).toInt(), (view.height * scale).toInt()) }.getOrNull()
-                } else null
-                store.updateCover(media.s("id")) { image }
-            })) { PlayerEpisodes(store, media, options) }
+            }
+            if (session.failed) Text(stringResource(R.string.playback_failed), color = MaterialTheme.colorScheme.error)
+            var origin by remember { mutableStateOf(Offset.Zero) }
+            BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() }) {
+                val pane = PlayerPane.calculate(maxWidth, maxHeight, fullscreen, fold, origin, LocalDensity.current)
+                val viewport = Modifier.size(pane.width, pane.height)
+                PlayerSurface(
+                    session, options, captions, store.pictureCues, hasSubtitles, if (fullscreen) captionStatus(store, compact = true) else "",
+                    (if (fullscreen) viewport else viewport.clip(RoundedCornerShape(18.dp))).then(destination),
+                    back, ::captionsAction,
+                )
+                if (!fullscreen) panel.SaveableStateProvider("subtitles") {
+                    Column(Modifier.fillMaxSize().padding(start = pane.panelLeft, top = pane.panelTop)) {
+                        PlayerEpisodes(store, media, options)
+                        SubtitlePanel(store, media, timeline, cursor, options.mode, options::display, session.seekable, session.live,
+                            player::pause, { player.seekTo(it); player.play() }, Modifier.weight(1f))
+                    }
+                }
+                PlayerDrawer(options, if (fold != null) viewport else Modifier.fillMaxSize(), hasSubtitles = hasSubtitles, actions = {
+                    PlayerFavorite(store, media)
+                    PlayerDownload(store, media, session)
+                }, cover = if (session.live || store.media.none { it.s("id") == media.s("id") }) null else ({
+                    val view = options.texture.get()
+                    val image = if (view != null && view.isAvailable && view.width > 0 && view.height > 0 && player.videoSize.width > 0) {
+                        val scale = 720f / maxOf(view.width, view.height)
+                        runCatching { view.getBitmap((view.width * scale).toInt(), (view.height * scale).toInt()) }.getOrNull()
+                    } else null
+                    store.updateCover(media.s("id")) { image }
+                })) { PlayerEpisodes(store, media, options) }
+            }
         }
     }
 }
@@ -126,7 +163,9 @@ internal fun SubtitleOffer(store: LibraryStore) {
         onDismissRequest = { store.resolveOffer(false) },
         title = { Text(stringResource(R.string.download_offline_subtitle_models)) },
         text = {
-            if (store.cloud.enabled && store.autoTranslateCurrent)
+            if (store.autoOffer.all { it.s("category") == "translation" })
+                Text(stringResource(R.string.translation_download_size, size))
+            else if (store.cloud.enabled && store.autoTranslateCurrent)
                 Text(stringResource(R.string.cloud_auto_download, size, store.cloud.profile?.name.orEmpty()))
             else Text(stringResource(R.string.auto_download_size, size))
         },

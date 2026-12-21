@@ -6,6 +6,12 @@ final class PlaybackCaptions {
   private(set) var afterSource = false
   var declinedOffer = false
 
+  // Partial timelines can have text to translate without permission to resume recognition.
+  static func openingTask(webLive: Bool, webRequest: Bool, action: String, translate: Bool) -> String? {
+    if webLive || (webRequest && action == "watch") { return "watch" }
+    return translate ? "translate" : nil
+  }
+
   func select(sameSeries: Bool) {
     playbackStarted = false
     afterSource = false
@@ -36,19 +42,16 @@ final class PlaybackCaptions {
 }
 
 extension LibraryStore {
+  private var playbackTask: String? {
+    PlaybackCaptions.openingTask(webLive: webLive, webRequest: !webCaptionSource.isEmpty,
+      action: studio.s("playbackAction"), translate: studio.n("needsTranslation") == 1 && canAutoTranslate)
+  }
+
   func followPlayback(_ mediaID: String, playing: Bool) {
     guard selected?.s("waitingForCache").isEmpty == true, id == mediaID, playbackDuration > 0 || webLive else { return }
     let ready = !taskRunning && studio["rows"] != nil && !models.isEmpty
     guard playbackCaptions.consume(playing: playing, ready: ready) else { return }
-    let generateOnPlay: Bool
-    switch captionPolicy {
-    case "on": generateOnPlay = true
-    case "off": generateOnPlay = false
-    default: generateOnPlay = autoPlayback
-    }
-    let action = webLive ? "watch" : studio.s("playbackAction")
-    guard (action == "watch" && (generateOnPlay || webLive || !webCaptionSource.isEmpty) && !playbackCaptions.afterSource) || (action == "translate" && canAutoTranslate)
-    else { return }
+    guard let action = playbackTask, action == "translate" || !playbackCaptions.afterSource else { return }
     let missing = action == "watch" ? playbackRequirements(translate: canAutoTranslate) : requirements(true, false)
     if missing.isEmpty { startPlaybackTask() }
     else if !playbackCaptions.declinedOffer { autoOffer = missing }
@@ -64,10 +67,10 @@ extension LibraryStore {
         store.followPlayback(store.id, playing: false)
       }
     } else {
-      if !webCaptionSource.isEmpty { close(); return }
+      if !webCaptionSource.isEmpty && (webLive || timeline.rows.isEmpty) { close(); return }
       playbackCaptions.declinedOffer = true
       // Existing on-device recognition remains usable after declining a translation download.
-      if studio.s("playbackAction") == "watch", playbackRequirements().isEmpty {
+      if playbackTask == "watch", playbackRequirements().isEmpty {
         startPlaybackTask(originalOnly: true)
       }
     }
@@ -79,7 +82,7 @@ extension LibraryStore {
     let version = studio.list("versions").first { $0.identifier == studio.s("translation") }
     let style = version?.s("prompt_style") ?? prefs.string(forKey: "style") ?? "natural"
     if webLive { previousWebRun = studio.s("run") }
-    switch webLive ? "watch" : studio.s("playbackAction") {
+    switch playbackTask {
     case "watch":
       listen(playbackMs, canAutoTranslate && !originalOnly, [],
              local: item.s("kind") != "online_stream", automatic: !webLive, foreignOnly: true, requestedStyle: style)

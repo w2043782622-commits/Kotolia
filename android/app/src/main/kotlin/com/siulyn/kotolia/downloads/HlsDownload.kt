@@ -10,6 +10,7 @@ import com.siulyn.kotolia.core.s
 import java.io.File
 import java.net.URL
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 
 internal suspend fun LibraryStore.downloadHls(link: String, target: File, preview: PlaybackDownload) =
     withContext(Dispatchers.IO) {
@@ -95,33 +96,50 @@ internal suspend fun LibraryStore.downloadHls(link: String, target: File, previe
                 plan.put("nested", true)
                 preview.count = parts.size
                 preview.begin(this@downloadHls, "plan" to plan)
-                var order = preview.next(this@downloadHls)
                 val keys = mutableMapOf<String, File>()
-                while (order.getInt("index") >= 0) {
-                    ensureActive()
-                    val index = order.getInt("index")
-                    val part = parts[index]
-                    val saved = File(pieces, index.toString())
-                    if (!saved.isFile) {
-                        val tmp = File(pieces, "$index.tmp")
-                        transfer(resolve(part.s("url")).toString(), tmp, limit = 64L * 1024 * 1024, video = preview)
-                        check(tmp.renameTo(saved))
+                coroutineScope {
+                    val finished = Channel<Int>(3)
+                    var pending = 0
+                    var done = -1
+                    while (true) {
+                        val order = preview.next(this@downloadHls, done, parallel = true)
+                        preview.segments = order.getInt("readyCount")
+                        if (saving === preview) downloadPercent = preview.segments * 100 / parts.size
+                        val jobs = order.getJSONArray("jobs")
+                        repeat(jobs.length()) { slot ->
+                            val index = jobs.getInt(slot)
+                            val url = resolve(parts[index].s("url")).toString()
+                            pending++
+                            launch {
+                                val saved = File(pieces, index.toString())
+                                if (!saved.isFile) {
+                                    val tmp = File(pieces, "$index.tmp")
+                                    transfer(url, tmp, limit = 64L * 1024 * 1024, video = preview)
+                                    check(tmp.renameTo(saved))
+                                }
+                                finished.send(index)
+                            }
+                        }
+                        if (pending == 0) break
+                        done = finished.receive()
+                        pending--
+                        val saved = File(pieces, done.toString())
+                        val part = parts[done]
+                        // Serialize shared key lookup and acknowledgement, not the media transfers.
+                        if (part.s("key").isNotEmpty()) {
+                            val url = resolve(part.s("key")).toString()
+                            val dest = File(saved.path + ".key")
+                            val cached = keys[url]
+                            if (cached == null) {
+                                transfer(url, dest, 16, video = preview)
+                                keys[url] = dest
+                            } else dest.writeBytes(cached.readBytes())
+                        }
+                        preview.bytes += saved.length()
+                        if (!preview.onDemand) preview.cachedParts[resolve(part.s("url")).toString()] = saved
                     }
-                    if (part.s("key").isNotEmpty()) {
-                        val url = resolve(part.s("key")).toString()
-                        val dest = File(saved.path + ".key")
-                        val cached = keys[url]
-                        if (cached == null) {
-                            transfer(url, dest, 16, video = preview)
-                            keys[url] = dest
-                        } else dest.writeBytes(cached.readBytes())
-                    }
-                    preview.bytes += saved.length()
-                    order = preview.next(this@downloadHls, index)
-                    if (!preview.onDemand) preview.cachedParts[resolve(part.s("url")).toString()] = saved
-                    preview.segments = order.getInt("readyCount")
-                    if (saving === preview) downloadPercent = preview.segments * 100 / parts.size
                 }
+                check(preview.segments == parts.size)
                 ensureActive()
                 preview.finalizing = true
                 request("merge", "id" to target.name, "plan" to plan, "preview" to true)

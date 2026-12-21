@@ -90,7 +90,7 @@ internal suspend fun LibraryStore.transfer(
                         } else if (video == null) {
                             if (total > 0) progress = count.toFloat() / total
                         } else {
-                            video.received += n
+                            video.received.addAndGet(n.toLong())
                             if (file.name == video.key) {
                                 video.bytes = count
                                 video.total = total.coerceAtLeast(0)

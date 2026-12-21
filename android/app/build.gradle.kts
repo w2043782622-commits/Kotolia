@@ -14,16 +14,15 @@ android {
         applicationId = "com.siulyn.kotolia"
         minSdk = 24
         targetSdk = 36
-        versionCode = 5
+        versionCode = 7
         versionName = rootProject.file("../VERSION.txt").readText().trim()
         ndk { abiFilters += audioAbis }
     }
     buildTypes {
         debug {
-            // Keep the synthetic UI test library and preferences separate.
-            if (providers.gradleProperty("kotoliaViewingTest").orNull == "true") {
-                applicationIdSuffix = ".viewing"
-            }
+            // Keep development installs separate from release data and isolated UI fixtures.
+            applicationIdSuffix = if (providers.gradleProperty("kotoliaViewingTest").orNull == "true")
+                ".viewing" else ".scrubprobe"
         }
     }
     buildFeatures { compose = true }

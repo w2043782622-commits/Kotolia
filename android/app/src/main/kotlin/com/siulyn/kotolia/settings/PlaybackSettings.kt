@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.app.LibraryStore
+import com.siulyn.kotolia.playback.ScreenDirection
 import com.siulyn.kotolia.shared.Group
 import com.siulyn.kotolia.shared.SpeedDialog
 import com.siulyn.kotolia.shared.speedLabel
@@ -39,7 +40,12 @@ internal fun PlaybackSettings(store: LibraryStore) {
         Group {
             BooleanPreference(store, "autoPlayNext", R.string.series_autoplay)
             BooleanPreference(store, "swipeToSeek", R.string.swipe_to_seek)
-            BooleanPreference(store, "autoRotateFullscreen", R.string.auto_rotate_fullscreen, default = false)
+            Preference(store, stringResource(R.string.fullscreen_orientation), ScreenDirection.KEY, mapOf(
+                ScreenDirection.Video.id to stringResource(R.string.orientation_video),
+                ScreenDirection.System.id to stringResource(R.string.orientation_system),
+                ScreenDirection.Landscape.id to stringResource(R.string.orientation_landscape),
+                ScreenDirection.Portrait.id to stringResource(R.string.orientation_portrait),
+            ), default = ScreenDirection.saved(store.prefs).id)
         }
         Group {
             HoldSpeedPreference(store)

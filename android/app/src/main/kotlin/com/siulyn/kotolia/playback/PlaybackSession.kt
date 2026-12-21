@@ -11,6 +11,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultLoadControl
 import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.RowData
 import com.siulyn.kotolia.core.list
@@ -23,6 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
 internal class PlaybackSession(val player: Player, positionState: MutableLongState, val online: Boolean) {
+    var loopback = false
     var captionRanges by mutableStateOf(emptyList<RowData>())
     var downloaded by mutableStateOf(emptyList<RowData>())
     var bufferedEnd by mutableLongStateOf(0L)
@@ -32,6 +34,18 @@ internal class PlaybackSession(val player: Player, positionState: MutableLongSta
     var seekable by mutableStateOf(false)
 }
 
+// Keep headroom for a resident WebView, the decoder and a retiring player during source changes.
+internal fun playbackBufferBytes(heapBytes: Long): Int =
+    (heapBytes / 10).coerceIn(8L shl 20, 24L shl 20).toInt()
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private fun playbackBuffer() = DefaultLoadControl.Builder()
+    .setBufferDurationsMs(8000, 24000, 1000, 2000)
+    .setTargetBufferBytes(playbackBufferBytes(Runtime.getRuntime().maxMemory()))
+    .setPrioritizeTimeOverSizeThresholds(false)
+    .build()
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 internal fun rememberPlaybackSession(store: LibraryStore, media: RowData): PlaybackSession {
     val context = LocalContext.current
@@ -47,7 +61,10 @@ internal fun rememberPlaybackSession(store: LibraryStore, media: RowData): Playb
     }
     val position = rememberSaveable { mutableLongStateOf(media.optLong("position")) }
     var resume by rememberSaveable { mutableStateOf(true) }
-    val session = remember(uri) { PlaybackSession(ExoPlayer.Builder(context).build(), position, online) }
+    val session = remember(uri) {
+        PlaybackSession(ExoPlayer.Builder(context).setLoadControl(playbackBuffer()).build(), position, online)
+    }
+    session.loopback = online && uri.host == "127.0.0.1" && media.s("preview").isNotEmpty()
     session.captionRanges = remember(store.studio) { store.studio.list("captionRanges") }
     session.downloaded = store.saving?.takeIf { it.source == media.s("url") }?.downloaded.orEmpty()
     val player = session.player

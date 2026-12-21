@@ -1,6 +1,12 @@
 package com.siulyn.kotolia.subtitles
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -26,6 +32,7 @@ import com.siulyn.kotolia.core.list
 import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.models.supportsTranslation
 import com.siulyn.kotolia.shared.Confirm
+import com.siulyn.kotolia.shared.Motion
 import com.siulyn.kotolia.shared.clock
 
 @Composable
@@ -75,8 +82,15 @@ internal fun SubtitlePanel(
     }
     Column(modifier) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.subtitles), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.weight(1f).padding(start = 5.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text(stringResource(if (rows.isEmpty()) R.string.subtitles else R.string.line_by_line),
+                    Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (rows.isNotEmpty()) Text(stringResource(R.string.cue_position,
+                    (first ?: cursor.nearest ?: 0) + 1, rows.size), style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
             if (rows.isNotEmpty()) {
                 IconButton({
                     searching = false
@@ -100,11 +114,14 @@ internal fun SubtitlePanel(
             }
             StudioMenu(store, media, rows, mode, setMode) { showAction(R.string.edit_subtitle) }
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
         if (media.s("preview").isNotEmpty() && store.saving?.endpoint == media.s("preview") && store.downloadPercent < 100)
             Text(stringResource(R.string.video_progress, store.downloadPercent), style = MaterialTheme.typography.labelMedium)
         CaptionActions(store, rows.isEmpty() || (online && live && !store.studio.optBoolean("needsTranslation")),
             ::showAction)
-        if (searching && rows.isNotEmpty()) {
+        AnimatedVisibility(searching && rows.isNotEmpty(),
+            enter = expandVertically(tween(Motion.Emphasis), expandFrom = Alignment.Top) + fadeIn(),
+            exit = shrinkVertically(tween(Motion.Emphasis), shrinkTowards = Alignment.Top) + fadeOut()) {
             OutlinedTextField(
                 query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus),
                 placeholder = { Text(stringResource(R.string.search_subtitles)) },
@@ -133,7 +150,11 @@ internal fun SubtitlePanel(
                 )
             }
             items(filtered, key = { it.getLong("id") }) { row ->
-                CueRow(store, row, offset, row in highlighted, canSeek, seek, { menu = it }) { item ->
+                CueRow(store, row, offset, row in highlighted, canSeek, {
+                    browsing = false
+                    searching = false
+                    seek(it)
+                }, { menu = it }) { item ->
                     showAction(item, row)
                 }
             }
@@ -166,7 +187,7 @@ private fun CaptionActions(store: LibraryStore, create: Boolean, show: (Int, Row
     val partial = store.studio.optBoolean("watch")
     val translate = store.studio.optBoolean("needsTranslation") && store.supportsTranslation
     if (status.isEmpty() && !translate && !create && !partial) return
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 5.dp, top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(status, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         when {

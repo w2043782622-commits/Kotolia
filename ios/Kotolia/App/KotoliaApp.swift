@@ -24,15 +24,14 @@ struct KotoliaApp: App {
   var body: some Scene {
     WindowGroup {
       ZStack(alignment: .top) {
-        if let media = store.selected, store.webCaptionSource.isEmpty {
-          PlaybackHost(media: media)
-        } else if let page = store.browser {
+        let playback = store.webCaptionSource.isEmpty ? store.selected : nil
+        if playback == nil, let page = store.browser {
           BrowserView(page: page, openTab: { destination in
             if destination == 0 { explorePath.removeAll() }
             tab = destination
             page.close()
           }, path: $explorePath).id(ObjectIdentifier(page))
-        } else {
+        } else if playback == nil || store.openingCover != nil {
           TabView(selection: $tab) {
             ExploreView(path: $explorePath).tabItem { Label("Explore", systemImage: "globe") }.tag(0)
             LibraryView(folder: $libraryFolder,
@@ -40,6 +39,11 @@ struct KotoliaApp: App {
               .tabItem { Label("Library", systemImage: "play.rectangle.fill") }.tag(1)
             SettingsView().tabItem { Label("Settings", systemImage: "gearshape.fill") }.tag(2)
           }.id(appLanguage)
+            .allowsHitTesting(playback == nil)
+            .accessibilityHidden(playback != nil)
+        }
+        if let media = playback {
+          PlaybackHost(media: media)
         }
         if !store.note.isEmpty {
           Text(store.note).font(.callout).lineLimit(3).padding().background(

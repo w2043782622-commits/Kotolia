@@ -98,7 +98,6 @@
     <string name="script_failure">The script failed. Using built-in detection.</string>
     <string name="protected_video">Protected video can only play on this page.</string>
     <string name="no_video_link">No video link found. Start playback and try again.</string>
-    <string name="play_for_subtitles">Play in Kotolia to generate subtitles automatically.</string>
     <string name="current_prefix">"Current · "</string>
     <string name="play">Play</string>
     <string name="download">Download</string>
@@ -128,6 +127,13 @@
     <string name="add_favorite_hint">Choose Add to favorites in a video’s menu.</string>
     <string name="no_favorites_yet">No favorites yet</string>
     <string name="folder_is_empty">This folder is empty</string>
+    <string name="video_library">Video library</string>
+    <string name="manage_library">Manage library</string>
+    <string name="library_recently_added">Recently added</string>
+    <string name="library_recently_played">Recently played</string>
+    <string name="library_by_title">By title</string>
+    <string name="filter_library">Filter library</string>
+    <string name="library_sort">Sort by</string>
     <string name="view_all_videos">View all videos</string>
     <string name="no_unfiled_videos">No unfiled videos</string>
     <string name="move_to_folder_hint">Choose Move to folder in a video’s menu.</string>
@@ -153,6 +159,7 @@
     <string name="transcribing_online_audio">Transcribing online audio…</string>
     <string name="bilingual">Bilingual</string>
     <string name="download_offline_subtitle_models">Prepare subtitles for this video?</string>
+    <string name="translation_download_size">Download %1$s to translate subtitles on this device. You can keep watching during the download.</string>
     <string name="auto_download_size">Download %1$s to create subtitles on this device. You can keep watching while the files download.</string>
     <string name="not_now">Not now</string>
     <string name="back">Back</string>
@@ -226,9 +233,9 @@
     <string name="subtitles_and_translation">Subtitles and translation</string>
     <string name="web_video_scripts">Web video scripts</string>
     <string name="browser">Browser</string>
-    <string name="create_subtitles_during_playback">Create subtitles during playback</string>
     <string name="translate_foreign_subtitles">Translate foreign subtitles</string>
-    <string name="auto_subtitle_hint">Starts at the playhead. Manually created or imported subtitles can also be translated automatically. Streaming uses extra data.</string>
+    <string name="auto_subtitle_hint">Videos without subtitles open in full screen. Tap CC to create or import subtitles. Existing and new subtitles can be translated automatically.</string>
+    <string name="generate_missing_subtitles">This video has no subtitles. Create them from the audio?</string>
     <string name="previous_lines">Previous lines</string>
     <string name="context_one">1 line</string>
     <string name="context_three">3 lines</string>
@@ -334,7 +341,6 @@
     <string name="translation_options">Translation options</string>
     <string name="translation_style">Translation style</string>
     <string name="local_translation">On device</string>
-    <string name="auto_captions">Automatic captions</string>
     <string name="subtitle_target_summary">%1$s · Translate to %2$s</string>
     <string name="speaker_modes_summary">Manual · %1$s\nPlayback · %2$s</string>
     <string name="speaker_download_hint">Speaker features need an extra %1$s. Download in Models and services or when you start.</string>
@@ -343,7 +349,7 @@
     <string name="caption_preview_source">また明日。</string>
     <string name="original_mode_hint">Videos open with the original text only. You can still translate from the player.</string>
     <string name="swipe_to_seek">Swipe to seek</string>
-    <string name="auto_rotate_fullscreen">Rotate videos in full screen</string>
+    <string name="fullscreen_orientation">Full-screen orientation</string>
     <string name="local_subtitles">On-device subtitles</string>
     <string name="resources_ready">Ready to use offline</string>
     <string name="resources_missing">%1$s to download</string>
@@ -421,6 +427,8 @@
     <string name="video_coverage">%1$s / %2$s covered</string>
     <string name="generated_until">Current segment ends at %1$s</string>
     <string name="seek_to_line">Play from this line</string>
+    <string name="line_by_line">Lines</string>
+    <string name="cue_position">%1$d / %2$d</string>
     <string name="cue_actions">Actions for subtitle at %1$s</string>
     <string name="copy_source">Copy original</string>
     <string name="copy_translation">Copy translation</string>
@@ -436,7 +444,7 @@
     <string name="stopping_task">Stopping…</string>
     <string name="stop">Stop</string>
     <string name="translate">Translate</string>
-    <string name="screen_orientation">Screen orientation</string>
+    <string name="rotate_screen">Rotate screen</string>
     <string name="orientation_system">Follow system</string>
     <string name="orientation_video">Match video</string>
     <string name="orientation_landscape">Landscape</string>
@@ -590,15 +598,7 @@
     <string name="keep_captions">Videos, progress and subtitles will be kept.</string>
     <string name="forget_play">Remove from history</string>
     <string name="save_media">Add to library</string>
-    <string name="film_settings">Subtitle settings for this video</string>
-    <string name="film_auto">Generate subtitles automatically for this video</string>
-    <string name="inherit_on">Use global setting (currently on)</string>
-    <string name="inherit_off">Use global setting (currently off)</string>
-    <string name="film_on">Always on</string>
-    <string name="film_off">Always off</string>
     <string name="stop_generation">Stop generating subtitles?</string>
-    <string name="stop_once">Stop this time only</string>
-    <string name="stop_video">Stop and disable automatic generation for this video</string>
     <string name="track_unavailable">This subtitle track is unavailable.</string>
     <string name="video_track">Video subtitles</string>
     <string name="bitmap_track">Picture subtitles</string>
@@ -654,4 +654,21 @@
     <string name="app_release_open_failed">Could not open GitHub.</string>
     <string name="app_about">About Kotolia</string>
     <string name="app_project">GitHub repository</string>
+    <string name="web_record">Save while playing</string>
+    <string name="web_record_note">Only the part you play will be saved. Keep this page open and stop saving here.</string>
+    <string name="web_record_stop">Stop and save</string>
+    <string name="web_capture_failed">Cannot read this video. Start playback and try again.</string>
+    <string name="web_direct_failed">Full download unavailable. Try Save while playing.</string>
+    <string name="web_import">Import subtitle file</string>
+    <string name="web_reuse">Use website captions</string>
+    <string name="web_audio">Generate from playing audio</string>
+    <string name="web_audio_note">Play the video at normal speed. Translation follows your subtitle settings.</string>
+    <string name="web_full_download">Download full video</string>
+    <string name="web_save_busy">Saving video…</string>
+    <string name="current_video">Current video</string>
+    <string name="video_quality">Video quality</string>
+    <string name="all_resources">All resources</string>
+    <string name="video_original">Original source</string>
+    <string name="download_video">Download video</string>
+    <string name="open_player">Open player</string>
 </resources>

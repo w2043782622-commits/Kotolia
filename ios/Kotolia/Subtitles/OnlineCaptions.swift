@@ -80,6 +80,7 @@ extension LibraryStore {
       return
     }
     beginCaptions(cue != nil || bilingual || (!local && !automatic), follow: true, generate: cue == nil)
+    let capture = item.n("browserMedia") == 1 && webLive ? webAudio : nil
     let url: URL
     let original = item["original"] as? OriginalVideo
     if local { url = original?.url ?? Core.root.appending(path: item.s("path")) }
@@ -122,13 +123,17 @@ extension LibraryStore {
         throw Problem(AppLanguage.text("Too many nested playlists"))
       }
       defer {
+        capture?.end()
         cleanDownload(session)
         listening = false
       }
       if !local && !webLive { try await playbackTraffic.yieldToPlayer() }
-      let ext = url.pathExtension.lowercased()
+      let ext: String
+      if let capture { ext = try await capture.start() }
+      else { ext = url.pathExtension.lowercased() }
       let first: Record?
-      if local {
+      if capture != nil { first = nil }
+      else if local {
         guard playbackDuration > 0 else { throw Problem(AppLanguage.text("Wait for the video to load and try again.")) }
         let saved: Record = resumeRun.isEmpty || item.s("kind") != "downloaded" ? [:] :
           try await Core.call("resumePlan", ["id": key, "run": resumeRun, "duration": playbackDuration])
@@ -161,7 +166,7 @@ extension LibraryStore {
       captionProgress = CaptionProgress(
         phase: "recognize", coverage: windows.isEmpty ? nil : WindowCoverage(windows: windows),
         streaming: true)
-      let live = first.map { $0.n("live") == 1 } ?? (ext == "flv")
+      let live = first.map { $0.n("live") == 1 } ?? (capture != nil || ext == "flv")
       var cached = Set<Int>()
       var windowEnds = windows.map { $0.n("end") }
       let preview = !item.s("preview").isEmpty
@@ -183,7 +188,7 @@ extension LibraryStore {
       }
       let pipeline = cue == nil && !windows.isEmpty && supportsCaptionPipeline
       func process(_ initial: Record?, _ session: String, nextWindowEnd: Int = 0) async throws {
-        let anchor = initial?.n("anchor") ?? (ext == "flv" ? position : 0)
+        let anchor = initial?.n("anchor") ?? (live ? position : 0)
         var finished = false
         let reader = Task {
           defer { finished = true }
@@ -223,6 +228,8 @@ extension LibraryStore {
             try await feedRanges(base, session, length: length, validator: first?.s("validator") ?? "", store: self)
             try await reader.value
             return
+          } else if let capture {
+            try await capture.audio(session)
           } else if var plan = initial {
             while true {
               for part in plan.list("parts") {

@@ -33,15 +33,15 @@ extension LibraryStore {
     guard !hasActiveTask else { return }
     let local = selected?.s("kind") != "online_stream"
     let original = selected?["original"] as? OriginalVideo
-    let windowed = local && (1...86_400_000).contains(playbackDuration) && (autoPlayback || autoTranslate)
-    let missing = inferenceRequirements(translate, intent: intent, split: split)
+    let windowed = local && (1...86_400_000).contains(playbackDuration) && autoTranslate
+    let missing = inferenceRequirements(translate, intent: intent, split: split, automatic: automatic)
     if !missing.isEmpty {
       preparePlaybackResources(missing, automatic: automatic) { store in
         store.infer(translate, language, style, automatic: automatic, intent: intent, split: split)
       }
       return
     }
-    let resumeWatch = translate && intent == .pending && studio.n("watch") == 1
+    let resumeWatch = translate && !automatic && intent == .pending && studio.n("watch") == 1
     if (!translate && (windowed || !local)) || resumeWatch {
       listen(playbackMs, translate || canAutoTranslate, [], local: local, automatic: automatic,
              foreignOnly: true, inputLanguage: translate ? nil : language, requestedStyle: style, split: split,

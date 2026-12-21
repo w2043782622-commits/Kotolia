@@ -4,12 +4,15 @@ struct LibraryVideoRow: View {
   let item: Record
   let cover: Record
   let count: Int
-  let resume: Bool
+  enum Style { case grid, resume, featured, shelf }
+  let style: Style
+  private var resume: Bool { style == .resume }
   let episodes: () -> Void
   let add: () -> Void
   let move: () -> Void
   let remove: () -> Void
   @EnvironmentObject private var store: LibraryStore
+  @State private var coverPosition = CoverPosition()
   @State private var pickingCover: String?
   @State private var rename: DisplayNameEdit?
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -43,16 +46,91 @@ struct LibraryVideoRow: View {
     return duration > 0 ? timeLabel(duration) : origin
   }
 
+  private func play() {
+    store.openMedia(item, opening: VideoCover.opening(cover, revision: store.coverRevision, position: coverPosition))
+  }
+
   private func open() {
-    if item.isEpisode { episodes() } else { store.openMedia(item) }
+    if item.isEpisode { episodes() } else { play() }
   }
 
   var body: some View {
+    Group {
+      if style == .featured {
+        HStack(spacing: 0) {
+          VStack(alignment: .leading, spacing: 3) {
+            Text(item.displayTitle).font(.title.bold())
+              .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            if item.isEpisode || item.n("tracks") > 0 {
+              HStack(spacing: 6) {
+                if item.isEpisode { Text(episodeLabel) }
+                if item.n("tracks") > 0 { Image(systemName: "captions.bubble.fill").accessibilityLabel("Subtitles") }
+              }.font(.subheadline).foregroundStyle(.secondary)
+            }
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .accessibilityAddTraits(.isHeader)
+          Button(action: toggleFavorite) {
+            Image(systemName: starred ? "star.fill" : "star")
+              .foregroundStyle(starred ? Color.orange : Color.primary)
+              .frame(width: 44, height: 44).contentShape(Rectangle())
+          }.accessibilityLabel(favoriteTitle)
+          options
+        }.font(.title3)
+      } else if style == .shelf {
+        shelfCard
+      } else {
+        card
+      }
+    }
+    .coverPicker($pickingCover)
+    .opacity(store.openingCover?.source === coverPosition ? 0 : 1)
+    .renameDisplay($rename, store: store)
+    .contextMenu {
+      if item.isEpisode {
+        Button(action: episodes) { Label("Episodes", systemImage: "list.bullet") }
+        Button(favoriteTitle, action: toggleFavorite)
+      } else { actions }
+    }
+  }
+
+  private var shelfCard: some View {
+    VStack(spacing: 0) {
+      Button(action: open) {
+        VideoCover(item: cover, expanded: true, aspectRatio: 1.6)
+          .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { coverPosition.frame = $0 }
+          .overlay { if item.isEpisode { SeriesArtwork(id: item.collectionID) } }
+          .overlay(alignment: .bottomTrailing) {
+            if item.isEpisode {
+              Label(String(count), systemImage: "rectangle.stack.fill")
+                .font(.caption.weight(.semibold)).foregroundStyle(.white)
+                .padding(.horizontal, 7).padding(.vertical, 4)
+                .background(.black.opacity(0.7), in: Capsule()).padding(7)
+            }
+          }
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel(item.isEpisode ? item.displayTitle + ", " + badge : item.displayTitle)
+      .accessibilityHint(item.isEpisode ? "Episodes" : "Play")
+      .accessibilityIdentifier("library.shelfCover")
+      HStack(spacing: 0) {
+        Button(action: open) {
+          Text(item.displayTitle).font(.subheadline.weight(.semibold))
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 2).multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+        if !item.isEpisode { menu.tint(.secondary) }
+      }
+    }
+  }
+
+  private var card: some View {
     VStack(spacing: 0) {
       Button {
-        if resume { store.openMedia(item) } else { open() }
+        if resume { play() } else { open() }
       } label: {
         VideoCover(item: cover, expanded: true)
+          .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { coverPosition.frame = $0 }
           .overlay { if item.isEpisode { SeriesArtwork(id: item.collectionID) } }
           .overlay(alignment: .bottomLeading) {
             HStack(spacing: 4) {
@@ -88,21 +166,17 @@ struct LibraryVideoRow: View {
             .multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }.buttonStyle(.plain)
-        if item.isEpisode {
-          Button(action: open) {
-            Label("Episodes", systemImage: "list.bullet").labelStyle(.iconOnly).frame(width: 44, height: 44)
-          }
-        } else { menu }
+        options
       }
     }
-    .coverPicker($pickingCover)
-    .renameDisplay($rename, store: store)
-    .contextMenu {
-      if item.isEpisode {
-        Button(action: episodes) { Label("Episodes", systemImage: "list.bullet") }
-        Button(favoriteTitle, action: toggleFavorite)
-      } else { actions }
-    }
+  }
+
+  @ViewBuilder private var options: some View {
+    if item.isEpisode {
+      Button(action: open) {
+        Label("Episodes", systemImage: "list.bullet").labelStyle(.iconOnly).frame(width: 44, height: 44)
+      }
+    } else { menu }
   }
 
   private var menu: some View {
@@ -132,6 +206,7 @@ struct LibraryVideoRow: View {
 
 struct EmptySeriesCard: View {
   let show: Record
+  var aspectRatio: CGFloat = 16 / 9
   let open: () -> Void
   @EnvironmentObject private var store: LibraryStore
 
@@ -141,7 +216,7 @@ struct EmptySeriesCard: View {
       Button(action: open) {
         RoundedRectangle(cornerRadius: 14)
           .fill(Color.accentColor.opacity(0.1))
-          .aspectRatio(16 / 9, contentMode: .fit)
+          .aspectRatio(aspectRatio, contentMode: .fit)
           .overlay {
             VStack(spacing: 6) {
               Image(systemName: "rectangle.stack.badge.plus").font(.title2)

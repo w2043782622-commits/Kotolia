@@ -9,6 +9,10 @@ for the separate permissions covering the brand and app icon artwork.
 
 Third-party components and model weights retain their respective licenses.
 
+iOS bundles hls.js light 1.7.5 (https://github.com/video-dev/hls.js)
+under the Apache License, Version 2.0. See hls-license.txt in the app bundle
+for the Dailymotion and Brightcove notices.
+
 Conv-TasNet SepClean 16 kHz is downloaded separately. Kotolia uses the
 unmodified ONNX conversion by welcomyou, licensed under CC BY-SA 4.0.
 https://huggingface.co/welcomyou/convtasnet-libri2mix-16k-onnx

@@ -13,6 +13,13 @@ struct PlaybackOptions {
   var muted = false
   var fit = 0
   var zoom = 1.0
+  var zoomBeforePinch: Double?
+  var pan = CGSize.zero
+  mutating func setZoom(_ value: Double) {
+    zoomBeforePinch = nil
+    zoom = value
+    pan = .zero
+  }
   var drawer = false
   var adjustingBox = false
 }
@@ -23,98 +30,34 @@ struct PlaybackDrawer: View {
   let fullscreen: Bool
   let live: Bool
   let player: AVPlayer
+  let openStudio: () -> Void
   @EnvironmentObject private var store: LibraryStore
   @AppStorage("holdSpeed") private var holdSpeed = 3.0
-  @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
   var body: some View {
-    GeometryReader { frame in
-      ZStack(alignment: .trailing) {
-        if options.drawer {
-          Color.black.opacity(0.38)
-            .contentShape(Rectangle()).onTapGesture { options.drawer = false }
-            .transition(.opacity)
-          VStack(spacing: 0) {
-            HStack {
-              Text("Playback").font(.headline)
-              Spacer()
-              if fullscreen { PlaybackActions(media: media, live: live) }
-              Button { options.drawer = false } label: {
-                Image(systemName: "xmark").font(.body.weight(.semibold)).frame(width: 44, height: 44)
-              }
-              .buttonStyle(.plain).accessibilityLabel("Close").accessibilityIdentifier("player.closeDrawer")
-              .keyboardShortcut(.cancelAction)
-            }
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 18).onEnded {
-              if $0.translation.width > 42 { options.drawer = false }
-            })
-            Divider()
-            ScrollView {
-              VStack(alignment: .leading, spacing: 4) {
-                if fullscreen { PlaybackEpisodes(media: media) }
-                speedSettings
-                Divider().padding(.vertical, 6)
-                videoSettings
-                if !live && store.media.contains(where: { $0.identifier == media.identifier }) {
-                  Button("Use current frame as cover") {
-                    store.captureCover(media.identifier, player: player)
-                    options.drawer = false
-                  }
-                }
-                Divider().padding(.vertical, 6)
-                subtitleSettings
-              }.padding(.vertical, 8)
-            }
-          }
-          .padding(.horizontal, 16).padding(.vertical, 8)
-          .frame(width: min(340, max(0, frame.size.width - 28)))
-          .drawerBackground(opaque: reduceTransparency)
-          .environment(\.colorScheme, .dark)
-          .foregroundStyle(.white).tint(.white)
-          .accessibilityAddTraits(.isModal)
-          .accessibilityAction(.escape) { options.drawer = false }
-          .padding(8)
-          .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+    PlaybackSettingsPanel(presented: options.drawer, close: { options.drawer = false }) {
+      if fullscreen { PlaybackActions(media: media, live: live) }
+    } content: {
+      if fullscreen && media.isEpisode { Section { PlaybackEpisodes(media: media) } }
+      PlaybackPreferences(speed: $options.speed, hold: $holdSpeed, fit: $options.fit,
+                          zoom: Binding(get: { options.zoom }, set: { options.setZoom($0) }))
+      Section {
+        if fullscreen && store.timeline.rows.isEmpty && store.pictureCues.isEmpty {
+          Button {
+            options.drawer = false
+            openStudio()
+          } label: { Label("Subtitle options", systemImage: "captions.bubble") }
+        }
+        subtitleSettings
+      }
+      if !live && store.media.contains(where: { $0.identifier == media.identifier }) {
+        Section {
+          Button {
+            store.captureCover(media.identifier, player: player)
+            options.drawer = false
+          } label: { Label("Use current frame as cover", systemImage: "photo") }
         }
       }
-      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-      .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: options.drawer)
     }
-    .allowsHitTesting(options.drawer)
-  }
-
-  private var speedSettings: some View {
-    Group {
-      SpeedMenu(rate: options.speed, select: { options.speed = $0 }) {
-        row("Playback speed", value: options.speed.formatted() + "×")
-      }.accessibilityIdentifier("player.speed")
-      SpeedMenu(rate: PlaybackSpeed.hold(holdSpeed), hold: true, select: { holdSpeed = $0 }) {
-        row("Long-press speed", value: PlaybackSpeed.hold(holdSpeed).formatted() + "×")
-      }.accessibilityIdentifier("player.holdSpeed")
-    }
-  }
-
-  @ViewBuilder private var videoSettings: some View {
-    let choices = [AppLanguage.text("Fit"), AppLanguage.text("Fill"), AppLanguage.text("Stretch"), "16:9", "4:3"]
-    Menu {
-      Picker("Aspect ratio", selection: $options.fit) {
-        ForEach(choices.indices, id: \.self) { index in Text(choices[index]).tag(index) }
-      }
-    } label: {
-      row("Aspect ratio", value: choices[options.fit])
-    }.accessibilityIdentifier("player.ratio")
-    HStack {
-      Text("Zoom")
-      Spacer()
-      Button { options.zoom = 1 } label: {
-        Image(systemName: "arrow.counterclockwise").frame(width: 44, height: 44)
-      }.accessibilityLabel("Reset zoom").accessibilityIdentifier("player.resetZoom")
-      Text(options.zoom.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
-    }
-    Slider(value: $options.zoom, in: 0.5...2.5, step: 0.05)
-      .accessibilityLabel("Zoom").accessibilityIdentifier("player.zoom")
   }
 
   @ViewBuilder private var subtitleSettings: some View {
@@ -131,22 +74,127 @@ struct PlaybackDrawer: View {
       options.adjustingBox = true
     } label: {
       Label("Adjust subtitle box", systemImage: "rectangle.dashed")
-        .frame(maxWidth: .infinity, minHeight: 44)
-    }.buttonStyle(.bordered).accessibilityIdentifier("player.adjustBox")
+    }.accessibilityIdentifier("player.adjustBox")
+  }
+}
+
+struct PlaybackSettingsPanel<Actions: View, Content: View>: View {
+  let presented: Bool
+  let close: () -> Void
+  @ViewBuilder let actions: () -> Actions
+  @ViewBuilder let content: () -> Content
+  @Environment(\.accessibilityReduceTransparency) private var opaque
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @GestureState private var drag: CGFloat = 0
+
+  var body: some View {
+    GeometryReader { frame in
+      let wide = frame.size.width > frame.size.height
+      let edge: Edge = wide ? .trailing : .bottom
+      ZStack(alignment: wide ? .trailing : .bottom) {
+        if presented {
+          Color.black.opacity(0.32).ignoresSafeArea().onTapGesture(perform: close)
+            .transition(.opacity)
+          VStack(spacing: 0) {
+            VStack(spacing: 0) {
+              if !wide {
+                Capsule().fill(.secondary.opacity(0.4)).frame(width: 36, height: 5).padding(.top, 9)
+              }
+              HStack(spacing: 4) {
+                Text("Playback settings").font(.headline)
+                Spacer(minLength: 4)
+                actions()
+                Button(action: close) {
+                  Image(systemName: "xmark").font(.body.weight(.semibold))
+                    .frame(width: 36, height: 36).background(.quaternary, in: Circle())
+                    .frame(width: 44, height: 44)
+                }.buttonStyle(.plain).accessibilityLabel("Close").accessibilityIdentifier("player.closeDrawer")
+                  .keyboardShortcut(.cancelAction)
+              }.padding(.leading, 20).padding(.trailing, 10).frame(minHeight: 50)
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 8).updating($drag) { value, state, _ in
+              state = max(0, wide ? value.translation.width : value.translation.height)
+            }.onEnded {
+              if (wide ? $0.predictedEndTranslation.width : $0.predictedEndTranslation.height) > 100 { close() }
+            })
+            Form { content() }
+              .scrollContentBackground(.hidden)
+              .environment(\.defaultMinListRowHeight, 46)
+              .contentMarginsIfAvailable()
+          }
+          .frame(width: wide ? min(360, frame.size.width * 0.85) : min(540, frame.size.width - 16),
+                 height: wide ? max(0, frame.size.height - 16) : min(535, frame.size.height * 0.84))
+          .drawerBackground(opaque: opaque)
+          .accessibilityAddTraits(.isModal).accessibilityAction(.escape, close)
+          .padding(wide ? .trailing : .bottom, 8)
+          .offset(x: wide ? drag : 0, y: wide ? 0 : drag)
+          .transition(reduceMotion ? .opacity : .move(edge: edge))
+        }
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: wide ? .trailing : .bottom)
+      .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: presented)
+      .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: wide)
+    }.allowsHitTesting(presented)
+  }
+}
+
+struct PlaybackPreferences: View {
+  @Binding var speed: Double
+  @Binding var hold: Double
+  @Binding var fit: Int
+  @Binding var zoom: Double
+
+  private func row(_ title: LocalizedStringKey, _ symbol: String, _ value: Double) -> some View {
+    HStack {
+      Label(title, systemImage: symbol).foregroundStyle(Color.primary, Color.accentColor)
+      Spacer()
+      Text(value.formatted() + "×").monospacedDigit().foregroundStyle(Color.secondary)
+      Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Color.secondary)
+    }.contentShape(Rectangle())
   }
 
-  private func row(_ title: LocalizedStringKey, value: String) -> some View {
-    HStack(spacing: 6) {
-      Text(title).multilineTextAlignment(.leading)
-      Spacer(minLength: 0)
-      Text(value).monospacedDigit().foregroundStyle(.secondary)
-      Image(systemName: "chevron.up.chevron.down").font(.caption)
+  var body: some View {
+    Section {
+      SpeedMenu(rate: speed, select: { speed = $0 }) {
+        row("Playback speed", "speedometer", speed)
+      }.accessibilityIdentifier("player.speed")
+      SpeedMenu(rate: PlaybackSpeed.hold(hold), hold: true, select: { hold = $0 }) {
+        row("Long-press speed", "hand.tap", PlaybackSpeed.hold(hold))
+      }.accessibilityIdentifier("player.holdSpeed")
     }
-    .frame(minHeight: 44).contentShape(Rectangle())
+    Section {
+      Picker(selection: $fit) {
+        Text("Fit").tag(0)
+        Text("Fill").tag(1)
+        Text("Stretch").tag(2)
+        Text(verbatim: "16:9").tag(3)
+        Text(verbatim: "4:3").tag(4)
+      } label: { Label("Aspect ratio", systemImage: "aspectratio") }
+        .pickerStyle(.menu).accessibilityIdentifier("player.ratio")
+      VStack(spacing: 4) {
+        HStack {
+          Label("Zoom", systemImage: "plus.magnifyingglass")
+          Spacer()
+          Text(zoom.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit().foregroundStyle(.secondary)
+          Button { zoom = 1 } label: {
+            Image(systemName: "arrow.counterclockwise").frame(width: 44, height: 44)
+          }.buttonStyle(.borderless).accessibilityLabel("Reset zoom").accessibilityIdentifier("player.resetZoom")
+            .disabled(zoom == 1)
+        }
+        Slider(value: $zoom, in: 0.5...2.5, step: 0.05)
+          .accessibilityLabel("Zoom").accessibilityIdentifier("player.zoom")
+      }
+    }
   }
 }
 
 private extension View {
+  @ViewBuilder func contentMarginsIfAvailable() -> some View {
+    if #available(iOS 17, *) { contentMargins(.top, 6, for: .scrollContent) }
+    else { self }
+  }
+
   @ViewBuilder func drawerBackground(opaque: Bool) -> some View {
     let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
     if opaque {

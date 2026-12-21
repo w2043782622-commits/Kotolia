@@ -17,6 +17,30 @@ class LibraryContentsTest {
         assertEquals(mapOf("all" to 3, "" to 2, "favorites" to 1, "folder" to 1), contents.counts)
     }
 
+    @Test fun featuredPrioritizesRecentProgressAndFillsWithDistinctTitles() {
+        val recent = obj("id" to "new", "playedOrder" to 7, "position" to 45)
+        val next = obj("id" to "next")
+        val extra = obj("id" to "extra")
+        val contents = LibraryContents(videos + listOf(recent, next, extra), "all", "")
+        assertEquals(listOf(recent, movie, stream, ended, next), contents.featured)
+        assertEquals(extra, contents.videos.last())
+        assertEquals(listOf(extra), LibraryContents(listOf(extra), "all", "").featured)
+        assertTrue(LibraryContents(emptyList(), "all", "").featured.isEmpty())
+    }
+
+    @Test fun gridOrderUsesEveryEpisodeWithoutChangingTheSpotlightOrCover() {
+        val a = obj("id" to "a", "title" to "Zebra", "favorite" to 1, "addedOrder" to 1, "playedOrder" to 8)
+        val b = obj("id" to "b", "seriesId" to "s", "seriesTitle" to "Harbor", "episode" to 1, "addedOrder" to 2)
+        val c = obj("id" to "c", "title" to "Air", "addedOrder" to 3, "playedOrder" to 4)
+        val d = obj("id" to "d", "seriesId" to "s", "seriesTitle" to "Harbor", "episode" to 2,
+            "addedOrder" to 4, "playedOrder" to 6, "position" to 2000)
+        val library = LibraryContents(listOf(a, b, c, d), "all", "")
+        assertEquals(listOf(b, c, a), library.orderedVideos(LibrarySort.Added))
+        assertEquals(listOf(a, b, c), library.orderedVideos(LibrarySort.Played))
+        assertEquals(listOf(c, b, a), library.orderedVideos(LibrarySort.Title))
+        assertEquals(d, library.featured.first())
+    }
+
     @Test fun allTitlesRemainInTheGridWhenEveryVideoHasProgress() {
         val library = LibraryContents(listOf(movie, stream), "all", "")
         assertTrue(library.showGrid)
@@ -49,6 +73,7 @@ class LibraryContentsTest {
         assertEquals(listOf(episodes[2]), single.episodes["season"])
         val library = LibraryContents(episodes, "all", "")
         assertEquals(listOf(episodes[0]), library.inProgress)
+        assertEquals(listOf(episodes[0]), library.featured)
         assertEquals(episodes[1], library.coverFor(episodes[0]))
         assertEquals(episodes[2], library.coverFor(obj("seriesId" to "season", "coverId" to "e2")))
         assertEquals(listOf(episodes[1]), library.videos)

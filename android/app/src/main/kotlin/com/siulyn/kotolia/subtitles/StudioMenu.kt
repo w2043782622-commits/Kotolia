@@ -34,10 +34,6 @@ internal fun StudioMenu(
             Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.subtitle_actions))
         }
         DropdownMenu(open, { open = false }) {
-            DropdownMenuItem({ Text(stringResource(R.string.film_settings)) }, {
-                open = false
-                sheet = R.string.film_settings
-            })
             if (online && store.media.none { it.s("id") == store.id }) {
                 DropdownMenuItem({ Text(stringResource(R.string.save_media)) }, {
                     open = false
@@ -103,7 +99,6 @@ internal fun StudioMenu(
     }
     when (sheet) {
         0 -> Unit
-        R.string.film_settings -> FilmSettings(store, close)
         R.string.create_subtitles -> GenerationDialog(store, online, close)
         R.string.retranslate_all -> TranslationDialog(store, TranslationMode.All, close = close)
         R.string.switch_version -> VersionDialog(store, close)

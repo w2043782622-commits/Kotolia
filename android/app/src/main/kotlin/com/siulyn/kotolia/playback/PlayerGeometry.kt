@@ -1,5 +1,7 @@
 package com.siulyn.kotolia.playback
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntSize
 import kotlin.math.roundToLong
 
 internal data class SeekPreview(val target: Long, val delta: Long) {
@@ -47,4 +49,23 @@ internal data class SubtitleBox(
     // Keep the opposite corner fixed when the bottom-right grip reaches an edge.
     fun resized(dw: Float, dh: Float) =
         copy(width = (width + dw).coerceAtMost(1f - x), height = (height + dh).coerceAtMost(1f - y))
+}
+
+/** Coordinates are relative to the viewport center. Letterboxed axes stay centered. */
+internal fun pictureOffset(
+    previous: Offset, focus: Offset, movement: Offset, factor: Float, zoom: Float,
+    viewport: IntSize, aspect: Float,
+): Offset {
+    val width = viewport.width.toFloat()
+    val height = viewport.height.toFloat()
+    val fit = aspect > 0f && aspect.isFinite()
+    val pictureWidth = if (fit) minOf(width, height * aspect) else width
+    val pictureHeight = if (fit) minOf(height, width / aspect) else height
+    val limitX = ((pictureWidth * zoom - width) / 2).coerceAtLeast(0f)
+    val limitY = ((pictureHeight * zoom - height) / 2).coerceAtLeast(0f)
+    val target = previous * factor + focus * (1f - factor) + movement
+    return Offset(
+        if (limitX > 0f) target.x.coerceIn(-limitX, limitX) else 0f,
+        if (limitY > 0f) target.y.coerceIn(-limitY, limitY) else 0f,
+    )
 }

@@ -10,7 +10,7 @@ J Command::state() {
     auto media =
         sql(R"(SELECT m.id,m.title,m.local_path AS path,m.source_url AS url,m.source_type AS kind,
         coalesce(v.hidden,0) AS hidden,coalesce(v.captions,'inherit') AS captionPolicy,
-        coalesce(h.seq,0) AS playedOrder,
+        m.rowid AS addedOrder,coalesce(h.seq,0) AS playedOrder,
         r.handle AS reference,m.file_size_bytes AS size,m.sampled_fingerprint AS fingerprint,
         m.duration_ms AS duration,coalesce(p.position,0) AS position,coalesce(s.favorite,p.favorite,0) AS favorite,
         coalesce(s.id,m.id) AS seriesId,coalesce(s.title,m.title) AS seriesTitle,

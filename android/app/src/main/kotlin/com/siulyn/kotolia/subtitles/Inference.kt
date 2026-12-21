@@ -27,9 +27,9 @@ internal fun LibraryStore.infer(
 ) {
     if (!canEditStudio) return
     val local = selected?.s("kind") != "online_stream"
-    val windowed = local && playbackDuration in 1..86400000L && (autoPlayback || autoTranslateCurrent)
+    val windowed = local && playbackDuration in 1..86400000L && autoTranslateCurrent
     val resources = translationResources(intent, split)
-    val resume = translate && resources.needsOriginal
+    val resume = translate && !automatic && resources.needsOriginal
     if ((!translate && windowed) || resume) {
         val bilingual = translate || autoTranslateCurrent
         val missing = if (resume) selectedModels(resources).missing else playbackRequirements(split) +

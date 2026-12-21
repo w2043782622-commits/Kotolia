@@ -81,35 +81,46 @@ extension LibraryStore {
       defer { for key in keys { try? manager.removeItem(at: key) } }
       preview.count = parts.count
       try await preview.begin(self, ["plan": plan])
-      var order = try await preview.next()
       var keyFiles = [URL:URL]()
-      while order.n("index") >= 0 {
-        let i = order.n("index")
-        let part = parts[i]
-        try Task.checkCancellation()
-        let target = file.appendingPathExtension(String(i))
-        if !manager.fileExists(atPath: target.path) {
-          try await transfer(
-            webURL(part.s("url"), relativeTo: base), to: target, limit: 64 * 1024 * 1024, video: preview)
-        }
-        if !part.s("key").isEmpty {
-          let key = target.appendingPathExtension("key")
-          keys.append(key)
-          let keyURL = try webURL(part.s("key"), relativeTo: base)
-          if let cached = keyFiles[keyURL] {
-            try Data(contentsOf: cached).write(to: key, options: .atomic)
-          } else {
-            try await transfer(keyURL, to: key, expected: 16, video: preview)
-            keyFiles[keyURL] = key
+      try await withThrowingTaskGroup(of: Int.self) { group in
+        var done = -1
+        while true {
+          try Task.checkCancellation()
+          let order = try await preview.next(done, parallel: true)
+          preview.segments = order.n("readyCount")
+          if saving === preview { downloadPercent = preview.segments * 100 / parts.count }
+          for index in order["jobs"] as? [Int] ?? [] {
+            let target = file.appendingPathExtension(String(index))
+            let address = try webURL(parts[index].s("url"), relativeTo: base)
+            group.addTask {
+              try Task.checkCancellation()
+              if !FileManager.default.fileExists(atPath: target.path) {
+                try await self.transfer(address, to: target, limit: 64 * 1024 * 1024, video: preview)
+              }
+              return index
+            }
           }
+          guard let index = try await group.next() else { break }
+          let part = parts[index]
+          let target = file.appendingPathExtension(String(index))
+          if !part.s("key").isEmpty {
+            let key = target.appendingPathExtension("key")
+            keys.append(key)
+            let keyURL = try webURL(part.s("key"), relativeTo: base)
+            if let cached = keyFiles[keyURL] {
+              try Data(contentsOf: cached).write(to: key, options: .atomic)
+            } else {
+              try await transfer(keyURL, to: key, expected: 16, video: preview)
+              keyFiles[keyURL] = key
+            }
+          }
+          preview.bytes += (try target.resourceValues(forKeys: [.fileSizeKey])).fileSize ?? 0
+          let address = try webURL(part.s("url"), relativeTo: base)
+          if !preview.onDemand { preview.cachedParts[address.absoluteString] = target }
+          done = index
         }
-        preview.bytes += (try target.resourceValues(forKeys: [.fileSizeKey])).fileSize ?? 0
-        order = try await preview.next(i)
-        let address = try webURL(part.s("url"), relativeTo: base)
-        if !preview.onDemand { preview.cachedParts[address.absoluteString] = target }
-        preview.segments = order.n("readyCount")
-        if saving === preview { downloadPercent = preview.segments * 100 / parts.count }
       }
+      guard preview.segments == parts.count else { throw Problem(AppLanguage.text("Incomplete download")) }
       try Task.checkCancellation()
       preview.finalizing = true
       _ = try await Core.call("merge", ["id": file.lastPathComponent, "plan": plan, "preview":true])
