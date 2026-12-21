@@ -51,6 +51,14 @@ export struct BrowserPage {
     this.showWebVideoDialog = true;
   }
 
+  private videoMeta(item: WebVideo): string {
+    const parts: string[] = [];
+    if (item.isCurrent) parts.push(I18n.text(this.store.currentLanguage, 'current'));
+    if (item.quality) parts.push(item.quality);
+    if (item.format) parts.push(item.format.toUpperCase());
+    if (item.source) parts.push(item.source);
+    return parts.join(' · ');
+  }
   private isDirectMedia(url: string): boolean {
     const lower = url.toLowerCase();
     return lower.indexOf('.mp4') >= 0 || lower.indexOf('.webm') >= 0 ||
@@ -287,9 +295,15 @@ export struct BrowserPage {
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
                       .width('100%')
-                    Text(item.url)
+                    Text(this.videoMeta(item))
                       .fontSize(KotoliaTheme.caption)
                       .fontColor(KotoliaTheme.textSecondary)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .width('100%')
+                    Text(item.url)
+                      .fontSize(10)
+                      .fontColor(KotoliaTheme.textHint)
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
                       .width('100%')

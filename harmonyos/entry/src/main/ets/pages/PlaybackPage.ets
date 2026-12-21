@@ -15,6 +15,7 @@ export struct PlaybackPage {
   @Local showControls: boolean = true;
   @Local seekBarValue: number = 0;
   @Local isSeeking: boolean = false;
+  @Local showSpeedMenu: boolean = false;
   @Local editingCueId: string = '';
   @Local editingText: string = '';
   @Local editingTranslation: string = '';
@@ -345,9 +346,32 @@ export struct PlaybackPage {
 
       // Bottom controls: seek bar, time, speed, subtitle mode
       Column() {
+        if (this.showSpeedMenu) {
+          Row() {
+            ForEach([0.75, 1, 1.25, 1.5, 2], (speed: number) => {
+              Text(`${speed}x`)
+                .fontSize(KotoliaTheme.bodySmall)
+                .fontColor(this.store.playbackSpeed === speed ? KotoliaTheme.primary : Color.White)
+                .backgroundColor(this.store.playbackSpeed === speed ? '#33FFFFFF' : Color.Transparent)
+                .borderRadius(12)
+                .padding({ left: 10, right: 10, top: 4, bottom: 4 })
+                .margin({ right: KotoliaTheme.spacingSm })
+                .onClick(() => {
+                  this.store.setPlaybackSpeed(speed);
+                  this.store.updatePreference('playbackSpeed', speed);
+                  if (this.engine !== null) this.engine.setRate(speed);
+                  this.showSpeedMenu = false;
+                })
+            }, (speed: number) => `${speed}`)
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+          .padding({ bottom: KotoliaTheme.spacingSm })
+        }
+
         // Seek bar
         Row() {
-          Text(Format.clock(this.store.playbackPositionMs))
+          Text(Format.clock(this.isSeeking ? this.seekBarValue : this.store.playbackPositionMs))
             .fontSize(KotoliaTheme.caption)
             .fontColor(Color.White)
             .width(60)
@@ -405,14 +429,7 @@ export struct PlaybackPage {
             .fontSize(KotoliaTheme.caption)
             .fontColor(Color.White)
             .margin({ left: KotoliaTheme.spacingMd })
-            .onClick(() => {
-              const speeds: number[] = [0.5, 1, 1.25, 1.5, 2];
-              const index = speeds.indexOf(this.store.playbackSpeed);
-              const next = speeds[(index + 1 + speeds.length) % speeds.length];
-              this.store.setPlaybackSpeed(next);
-              this.store.updatePreference('playbackSpeed', next);
-              if (this.engine !== null) this.engine.setRate(next);
-            })
+            .onClick(() => { this.showSpeedMenu = !this.showSpeedMenu; })
 
           // Subtitle mode
           Text(this.getSubtitleModeLabel())
