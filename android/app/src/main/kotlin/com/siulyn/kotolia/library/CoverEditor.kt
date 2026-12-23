@@ -13,7 +13,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.res.stringResource
 import com.siulyn.kotolia.core.list
-import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.app.LibraryStore
 import java.io.File
@@ -109,7 +108,7 @@ internal suspend fun LibraryStore.reconcileSeriesArtwork() {
             }
             seriesArtwork = seriesArtwork + saved
         }
-        val removed = seriesArtwork - state.list("series").map { it.s("id") }.toSet()
+        val removed = seriesArtwork - state.series.map { it.id }.toSet()
         if (removed.isNotEmpty()) {
             seriesArtwork = seriesArtwork - removed
             withContext(Dispatchers.IO) { removed.forEach { File(root, "covers/$it.jpg").delete() } }

@@ -1,6 +1,9 @@
 package com.siulyn.kotolia.core
 
-internal const val codePrefix = "webAdapter."
-internal const val enabledPrefix = "webEnabled."
-internal fun adapterFor(prefs: android.content.SharedPreferences, host: String): String =
-    if (prefs.getBoolean(enabledPrefix + host, false)) prefs.getString(codePrefix + host, "").orEmpty() else ""
+import android.content.SharedPreferences
+
+/** Site scripts, addressed by host. */
+internal val siteScripts = ScriptSettings("webAdapter.", "webEnabled.")
+
+internal fun adapterFor(prefs: SharedPreferences, host: String): String =
+    if (prefs[siteScripts.enabled(host)]) prefs[siteScripts.code(host)] else ""

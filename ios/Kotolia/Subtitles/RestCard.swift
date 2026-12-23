@@ -1,13 +1,5 @@
 import SwiftUI
 
-extension Dictionary where Key == String, Value == Any {
-  /// The whole film was listened to and nobody spoke in it.
-  var heardNothing: Bool {
-    guard list("rows").isEmpty, let run = list("runs").first(where: { $0.identifier == s("run") }) else { return false }
-    return run.n("watch") == 1 && run.s("status") == "done"
-  }
-}
-
 /// Work that stopped part of the way: how far it came, and one touch to go on from there.
 struct RestCard: View {
   let title: String

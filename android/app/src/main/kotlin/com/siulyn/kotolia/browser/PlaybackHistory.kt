@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.browser
 
+import com.siulyn.kotolia.core.CoreCommand
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -16,7 +17,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.app.LibraryStore
-import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.library.openMedia
 import com.siulyn.kotolia.shared.Confirm
 import com.siulyn.kotolia.shared.clock
@@ -40,37 +40,37 @@ internal fun PlaybackHistory(store: LibraryStore, close: () -> Unit) {
         }
         Box {
             ListItem(headlineContent = { Text(stringResource(R.string.keep_history)) },
-                supportingContent = { Text(stringResource(periods[store.state.optInt("historyDays")] ?: R.string.keep_all)) },
+                supportingContent = { Text(stringResource(periods[store.state.historyDays] ?: R.string.keep_all)) },
                 modifier = Modifier.clickable { duration = true })
             PopMenu(duration, { duration = false }) {
                 periods.forEach { (days, title) ->
                     PopMenuItem({ Text(stringResource(title)) }, {
                         duration = false
-                        store.change("historyPolicy", "days" to days)
+                        store.change(CoreCommand.History.keepPlayback(days))
                     })
                 }
             }
         }
         LazyColumn {
             if (rows.isEmpty()) item { Text(stringResource(R.string.no_plays), Modifier.padding(16.dp)) }
-            items(rows, key = { it.s("id") }) { row ->
-                val id = row.s("id")
+            items(rows, key = { it.id }) { media ->
+                val id = media.id
                 var menu by remember { mutableStateOf(false) }
                 ListItem(
-                    headlineContent = { Text(row.s("title"), maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                    supportingContent = { Text(clock(row.optLong("position")) + " / " + clock(row.optLong("duration"))) },
-                    modifier = Modifier.clickable { store.openMedia(row) },
+                    headlineContent = { Text(media.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    supportingContent = { Text(clock(media.position) + " / " + clock(media.duration)) },
+                    modifier = Modifier.clickable { store.openMedia(media.row) },
                     trailingContent = {
                         Box {
                             IconButton({ menu = true }) { Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.more)) }
                             PopMenu(menu, { menu = false }) {
-                                if (row.optInt("hidden") == 1) PopMenuItem({ Text(stringResource(R.string.save_media)) }, {
+                                if (media.hidden) PopMenuItem({ Text(stringResource(R.string.save_media)) }, {
                                     menu = false
-                                    store.change("saveMedia", "id" to id)
+                                    store.change(CoreCommand.saveMedia(id))
                                 })
                                 PopMenuItem({ Text(stringResource(R.string.forget_play)) }, {
                                     menu = false
-                                    store.change("forgetPlayback", "id" to id)
+                                    store.change(CoreCommand.History.forgetPlayback(id))
                                 })
                             }
                         }
@@ -79,5 +79,5 @@ internal fun PlaybackHistory(store: LibraryStore, close: () -> Unit) {
         }
     }
     if (clear) Confirm(stringResource(R.string.clear_plays), stringResource(R.string.keep_captions),
-        stringResource(R.string.clear), { clear = false }) { store.change("clearPlayback") }
+        stringResource(R.string.clear), { clear = false }) { store.change(CoreCommand.History.clearPlayback) }
 }

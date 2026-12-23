@@ -8,9 +8,24 @@ final class SubtitleInteractionTests: XCTestCase {
     ["id": 21, "start": 200, "end": 350, "text": "Third"],
   ]
 
+  func testSearchReplacesOnlyAnAnchorThatIsMissingFromTheResults() {
+    let timeline = SubtitleTimeline(rows)
+    var cursor = SubtitleCursor(query: "Second", position: 21, browsing: true, searching: true)
+    XCTAssertEqual(cursor.reconcileSearch(timeline.filtered(by: cursor.query)), 17)
+    XCTAssertEqual(cursor.position, 17)
+    XCTAssertNil(cursor.reconcileSearch(timeline.rows))
+    XCTAssertEqual(cursor.position, 17)
+    XCTAssertNil(cursor.reconcileSearch([]))
+    XCTAssertNil(cursor.position)
+    cursor.locate()
+    XCTAssertNil(cursor.reconcileSearch(timeline.rows))
+    cursor.restore()
+    XCTAssertEqual(cursor.reconcileSearch(timeline.filtered(by: cursor.query)), 17)
+  }
+
   func testRegenerationSelectsOnlyOverlappingWindowsWithOneInitSegment() throws {
-    let request = CueRequest(view: ["offset": 100, "run": "run", "selectionGeneration": 3],
-                             row: ["id": 7, "start": 800, "end": 1000])
+    let request = CueRequest(snapshot: SubtitleSnapshot(["offset": 100, "run": "run", "selectionGeneration": 3]),
+                             row: SubtitleCue(record: ["id": 7, "start": 800, "end": 1000]))
     let windows: [Record] = (0...2).map { index in
       let parts: [Record] = [["init": true], ["sequence": index]]
       return ["anchor": index * 1000, "end": (index + 1) * 1000, "parts": parts]
@@ -24,7 +39,7 @@ final class SubtitleInteractionTests: XCTestCase {
   }
 
   func testPollingReusesSourceTimesButRefreshesSearchAndNewRuns() {
-    XCTAssertNil(SubtitleSnapshot().studio["rows"])
+    XCTAssertFalse(SubtitleSnapshot().isLoaded)
     let source = SubtitleSnapshot(["run": "a", "rows": rows])
     XCTAssertTrue(source.timeline.filtered(by: "edited").isEmpty)
     var translated = rows
@@ -74,12 +89,8 @@ final class SubtitleInteractionTests: XCTestCase {
   }
 
   func testCoverageNeverCountsSkippedTimeAndDeduplicatesCachedWindows() {
-    let windows: [Record] = [
-      ["anchor": 900, "end": 1000], ["anchor": 0, "end": 100],
-      ["anchor": 80, "end": 170], ["anchor": 80, "end": 100],
-      ["anchor": 170, "end": 300],
-    ]
-    let coverage = WindowCoverage(windows: windows, completed: [0, 80, 900])
+    let ranges = [0..<100, 80..<170, 80..<100, 170..<300, 900..<1000]
+    let coverage = WindowCoverage(ranges: ranges, completed: [0, 80, 900])
     XCTAssertEqual(coverage.covered, 270)
     XCTAssertEqual(coverage.open, [170..<300])
     XCTAssertEqual(CaptionProgress(coverage: coverage, streaming: true).fraction, 0.27)
@@ -87,21 +98,21 @@ final class SubtitleInteractionTests: XCTestCase {
   }
 
   func testListeningAndTranslatingAreCountedInLayers() {
-    let coverage = WindowCoverage(windows: [["anchor": 0, "end": 100], ["anchor": 100, "end": 200]], completed: [0])
+    let coverage = WindowCoverage(ranges: [0..<100, 100..<200], completed: [0])
     let rows: [Record] = [["start": 10, "end": 90], ["start": 110, "end": 150], ["start": 190, "end": 230]]
     XCTAssertEqual(coverage.heard(in: []), 100)
-    XCTAssertEqual(coverage.heard(in: Array(rows.prefix(2))), 150)
-    XCTAssertEqual(coverage.heard(in: rows), 200)
+    XCTAssertEqual(coverage.heard(in: Array(rows.prefix(2)).map(SubtitleCue.init)), 150)
+    XCTAssertEqual(coverage.heard(in: rows.map(SubtitleCue.init)), 200)
     let progress = CaptionProgress(phase: "recognize", coverage: coverage, streaming: true)
-    let source = progress.layers(studio: ["rows": Array(rows.prefix(2)), "required": 2])
+    let source = progress.layers(studio: SubtitleSnapshot(["rows": Array(rows.prefix(2)), "required": 2]))
     XCTAssertEqual(source, CaptionLayers(heard: 150, duration: 200))
     XCTAssertEqual(source?.translatedShare, 0.75)
-    let both = progress.layers(studio: ["rows": Array(rows.prefix(2)), "translation": "a", "translated": 1, "required": 2])
+    let both = progress.layers(studio: SubtitleSnapshot(["rows": Array(rows.prefix(2)), "translation": "a", "translated": 1, "required": 2]))
     XCTAssertEqual(both?.translating, true)
     XCTAssertEqual(both?.heardShare, 0.75)
     XCTAssertEqual(both?.translatedShare, 0.375)
     let fresh = CaptionProgress(phase: "recognize", coverage: coverage, streaming: true, before: "old")
-    XCTAssertEqual(fresh.layers(studio: ["run": "old", "rows": rows, "translation": "a", "required": 3]),
+    XCTAssertEqual(fresh.layers(studio: SubtitleSnapshot(["run": "old", "rows": rows, "translation": "a", "required": 3])),
                    CaptionLayers(heard: 100, duration: 200))
   }
 
@@ -132,16 +143,16 @@ final class SubtitleInteractionTests: XCTestCase {
   }
 
   func testEditsInvalidateOnlyStaleTargetOfChangedLine() {
-    let item = EditItem(row: rows[1])
+    let item = SubtitleCue(record: rows[1])
     let original = item.editedRow(text: "Corrected", translation: "次", speaker: "A", start: 50, end: 120)
-    XCTAssertEqual(original.s("translation"), "")
+    XCTAssertEqual(original.translation, "")
     let timing = item.editedRow(text: "Second", translation: "次", speaker: "B", start: 50, end: 120)
-    XCTAssertEqual(timing["edited"] as? Int, 0)
+    XCTAssertEqual(timing.record["edited"] as? Int, 0)
     let manual = item.editedRow(text: "Corrected", translation: "修正", speaker: "A", start: 50, end: 120)
-    XCTAssertEqual(manual["edited"] as? Int, 1)
-    XCTAssertEqual(manual.s("translation"), "修正")
+    XCTAssertEqual(manual.record["edited"] as? Int, 1)
+    XCTAssertEqual(manual.translation, "修正")
     XCTAssertEqual(manual.cueID, 17)
-    let selection = TranslationSelection(studio: ["rows": rows, "translation": "x", "versions": [["id": "x", "name": "demo"]]])
+    let selection = TranslationSelection(snapshot: SubtitleSnapshot(["rows": rows, "translation": "x", "versions": [["id": "x", "name": "demo"]]]))
     XCTAssertEqual(selection.affected, 2)
     XCTAssertEqual(selection.edited, 1)
   }

@@ -1,4 +1,7 @@
 #include "diagnostics/log.hpp"
+#include "models/catalog.hpp"
+#include "models/install.hpp"
+#include "job.hpp"
 #include "separation.hpp"
 #include <onnxruntime_cxx_api.h>
 #include <algorithm>

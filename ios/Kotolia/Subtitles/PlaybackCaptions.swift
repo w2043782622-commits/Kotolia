@@ -5,11 +5,9 @@ enum CaptionScheduling {
   static func isSeek(from: Int, to: Int, elapsedMs: Int) -> Bool {
     to >= 0 && (from - to > 900 || to - from > max(2000, elapsedMs * 3 + 500))
   }
-
-  static func next(_ pending: [Record], at position: Int) -> Int {
-    pending.firstIndex { $0.n("end") > position } ?? 0
-  }
 }
+
+enum PlaybackAction { case watch, translate }
 
 final class PlaybackCaptions {
   private var autoPending = false
@@ -18,9 +16,9 @@ final class PlaybackCaptions {
   var declinedOffer = false
 
   // Partial timelines can have text to translate without permission to resume recognition.
-  static func openingTask(webLive: Bool, webRequest: Bool, action: String, translate: Bool) -> String? {
-    if webLive || (webRequest && action == "watch") { return "watch" }
-    return translate ? "translate" : nil
+  static func openingTask(webLive: Bool, webRequest: Bool, action: SuggestedAction, translate: Bool) -> PlaybackAction? {
+    if webLive || (webRequest && action == .watch) { return .watch }
+    return translate ? .translate : nil
   }
 
   func select(sameSeries: Bool) {
@@ -52,19 +50,18 @@ final class PlaybackCaptions {
   }
 }
 
-extension LibraryStore {
-  private var playbackTask: String? {
+extension CaptionHost {
+  private var playbackTask: PlaybackAction? {
     PlaybackCaptions.openingTask(webLive: webLive, webRequest: !webCaptionSource.isEmpty,
-      action: studio.s("playbackAction"), translate: studio.n("watch") == 0 && studio.n("translationPaused") == 0 &&
-        studio.n("needsTranslation") == 1 && canAutoTranslate)
+      action: subtitleVersion.playbackAction, translate: subtitleVersion.pendingTranslation && canAutoTranslate)
   }
 
   func followPlayback(_ mediaID: String, playing: Bool) {
-    guard selected?.s("waitingForCache").isEmpty == true, id == mediaID, playbackDuration > 0 || webLive else { return }
-    let ready = !taskRunning && studio["rows"] != nil && !models.isEmpty
+    guard selectedMedia?.isWaitingForCache == false, id == mediaID, playbackDuration > 0 || webLive else { return }
+    let ready = !taskRunning && subtitleSnapshot.isLoaded && !models.isEmpty
     guard playbackCaptions.consume(playing: playing, ready: ready) else { return }
-    guard let action = playbackTask, action == "translate" || !playbackCaptions.afterSource else { return }
-    let missing = action == "watch" ? playbackRequirements(translate: canAutoTranslate) : requirements(true, false)
+    guard let action = playbackTask, action == .translate || !playbackCaptions.afterSource else { return }
+    let missing = action == .watch ? playbackRequirements(translate: canAutoTranslate) : requirements(true, false)
     if missing.isEmpty { startPlaybackTask() }
     else if !playbackCaptions.declinedOffer { autoOffer = missing }
   }
@@ -82,25 +79,25 @@ extension LibraryStore {
       if !webCaptionSource.isEmpty && (webLive || timeline.rows.isEmpty) { close(); return }
       playbackCaptions.declinedOffer = true
       // Existing on-device recognition remains usable after declining a translation download.
-      if playbackTask == "watch", playbackRequirements().isEmpty {
+      if playbackTask == .watch, playbackRequirements().isEmpty {
         startPlaybackTask(originalOnly: true)
       }
     }
   }
 
   private func startPlaybackTask(originalOnly: Bool = false) {
-    guard !taskRunning, let item = selected else { return }
+    guard !taskRunning, let item = selectedMedia else { return }
     let prefs = UserDefaults.standard
-    let version = studio.list("versions").first { $0.identifier == studio.s("translation") }
-    let style = version?.s("prompt_style") ?? prefs.string(forKey: "style") ?? "natural"
-    if webLive { previousWebRun = studio.s("run") }
+    let style = subtitleVersion.selectedStyle ?? prefs[.style]
+    if webLive { previousWebRun = subtitleVersion.run }
     switch playbackTask {
-    case "watch":
-      listen(playbackMs, canAutoTranslate && !originalOnly, [],
-             local: item.s("kind") != "online_stream", automatic: !webLive, foreignOnly: true, requestedStyle: style)
-    case "translate":
-      infer(true, prefs.string(forKey: "language") ?? "auto", style, automatic: true)
-    default: break
+    case .watch:
+      let start = CaptionStart(position: playbackMs, bilingual: canAutoTranslate && !originalOnly,
+                               local: !item.stream, automatic: !webLive)
+      listen(start, options: RecognitionOptions(style: style))
+    case .translate:
+      infer(true, prefs[.language], style, automatic: true)
+    case nil: break
     }
   }
 }

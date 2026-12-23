@@ -27,6 +27,8 @@ def exercise(root):
         item = call("add", url=url, title=secret)
         assert call("diagnosticEvent", event="player.failed", code=42) == {}
         assert call("diagnosticEvent", event=secret)["errorCode"] == "invalid_event"
+        assert call(secret)["errorCode"] == "unknown_action"
+        assert call("studio")["errorCode"] == "media_missing"
         assert call(secret, **item)["errorCode"] == "unknown_action"
         call("status")
         error = call("import", content=secret, **item)

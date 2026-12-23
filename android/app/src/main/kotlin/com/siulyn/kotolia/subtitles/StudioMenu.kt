@@ -1,5 +1,9 @@
 package com.siulyn.kotolia.subtitles
 
+import com.siulyn.kotolia.core.CoreCommand
+import com.siulyn.kotolia.core.SubtitleCue
+import com.siulyn.kotolia.core.MediaRecord
+import com.siulyn.kotolia.core.SubtitleCommand
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -12,8 +16,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.app.LibraryStore
-import com.siulyn.kotolia.core.RowData
-import com.siulyn.kotolia.core.list
 import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.downloads.downloadVideo
 import com.siulyn.kotolia.models.supportsTranslation
@@ -25,10 +27,10 @@ import com.siulyn.kotolia.shared.SoftAlert
 
 @Composable
 internal fun StudioMenu(
-    store: LibraryStore, media: RowData, rows: List<RowData>, mode: String, setMode: (String) -> Unit, add: () -> Unit,
+    store: LibraryStore, media: MediaRecord, rows: List<SubtitleCue>, mode: String, setMode: (String) -> Unit, add: () -> Unit,
 ) {
-    val view = store.studio
-    val online = media.s("kind") == "online_stream"
+    val snapshot = store.subtitleSnapshot
+    val online = media.stream
     var open by remember { mutableStateOf(false) }
     var sheet by remember { mutableIntStateOf(0) }
     val files = rememberStudioFiles(store, media, mode)
@@ -41,11 +43,11 @@ internal fun StudioMenu(
             if (online && store.media.none { it.s("id") == store.id }) {
                 PopMenuItem({ Text(stringResource(R.string.save_media)) }, {
                     open = false
-                    store.change("saveMedia", "id" to store.id)
+                    store.change(CoreCommand.saveMedia(store.id))
                 })
             }
             if (online) {
-                val session = store.saving?.takeIf { it.source == media.s("url") }
+                val session = store.saving?.takeIf { it.source == media.url }
                 PopMenuItem(
                     { Text(when {
                         session == null -> stringResource(R.string.download)
@@ -54,7 +56,7 @@ internal fun StudioMenu(
                     }) },
                     {
                         open = false
-                        if (session == null) store.downloadVideo(media.s("url"), media.s("title"), store.playbackMs, play = true)
+                        if (session == null) store.downloadVideo(media.url, media.title, store.playbackMs, play = true)
                         else session.worker?.cancel()
                     },
                     enabled = session?.finalizing != true && session?.completed != true,
@@ -66,13 +68,13 @@ internal fun StudioMenu(
                 buildList { if (written) add(R.string.subtitle_display) },
                 buildList {
                     if (written && store.supportsTranslation) add(R.string.retranslate_all)
-                    if (written && view.s("translation").isNotEmpty()) add(R.string.clear_translation)
+                    if (written && snapshot.version.translation.isNotEmpty()) add(R.string.clear_translation)
                 },
                 buildList {
                     add(R.string.import_srt)
                     add(R.string.add_a_line)
                     if (written) add(R.string.create_subtitles)
-                    if (written || store.sourceTracks.isNotEmpty() || view.list("runs").isNotEmpty()) add(R.string.switch_version)
+                    if (written || store.sourceTracks.isNotEmpty() || snapshot.runs.isNotEmpty()) add(R.string.switch_version)
                     if (written) add(R.string.adjust_timing)
                 },
                 buildList { if (written) add(R.string.export_subtitles) },
@@ -103,16 +105,16 @@ internal fun StudioMenu(
         R.string.retranslate_all -> TranslationDialog(store, TranslationMode.All, close = close)
         R.string.switch_version -> VersionDialog(store, close)
         R.string.clear_translation -> {
-            val versions = view.list("versions")
-            val index = versions.indexOfFirst { it.s("id") == view.s("translation") }
+            val versions = snapshot.version.translations
+            val index = versions.indexOfFirst { it.id == snapshot.version.translation }
             val version = versions.getOrNull(index) ?: return
-            val translated = rows.filter { it.s("translation").isNotBlank() }
+            val translated = rows.filter { it.translation.isNotBlank() }
             Confirm(
                 stringResource(R.string.clear_translation_title),
                 stringResource(R.string.clear_translation_detail, versionName(store, version, versions.size - index),
-                    translated.size, translated.count { it.optInt("edited", 1) == 1 }),
+                    translated.size, translated.count { it.edited }),
                 stringResource(R.string.clear), close,
-            ) { store.studioAction("clearTranslation") }
+            ) { store.applySubtitle(SubtitleCommand.ClearTranslation) }
         }
         else -> SoftAlert(
             onDismissRequest = close,
@@ -127,7 +129,7 @@ internal fun StudioMenu(
                                 Text((if (name == mode) "✓  " else "") + label)
                             }
                         R.string.adjust_timing -> {
-                            var offset by remember { mutableIntStateOf(view.optInt("offset")) }
+                            var offset by remember { mutableIntStateOf(snapshot.offsetMs.toInt()) }
                             Text(stringResource(R.string.time_offset, offset))
                             Row {
                                 for (step in listOf(-100, 100)) TextButton({ offset += step }) {
@@ -135,7 +137,7 @@ internal fun StudioMenu(
                                 }
                             }
                             TextButton({ offset = 0 }) { Text(stringResource(R.string.reset)) }
-                            Button({ store.studioAction("offset", "offset" to offset); close() }) {
+                            Button({ store.applySubtitle(SubtitleCommand.Offset(offset)); close() }) {
                                 Text(stringResource(R.string.apply))
                             }
                         }

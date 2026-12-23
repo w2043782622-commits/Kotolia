@@ -1,5 +1,7 @@
 package com.siulyn.kotolia.browser
 
+import com.siulyn.kotolia.core.LibraryAccess
+import com.siulyn.kotolia.core.BookmarkRecord
 import android.net.Uri
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -26,28 +28,24 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
-import com.siulyn.kotolia.app.LibraryStore
-import com.siulyn.kotolia.core.RowData
-import com.siulyn.kotolia.core.list
-import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.shared.FullDialog
 import com.siulyn.kotolia.shared.SoftField
 
 /** Bookmarks and visited pages stay on the device and are matched there. */
 @Composable
-internal fun rememberSuggestions(store: LibraryStore, query: String, limit: Int = 8): List<RowData> = remember(store.state, query) {
+internal fun rememberSuggestions(store: LibraryAccess, query: String, limit: Int = 8): List<BookmarkRecord> = remember(store.state, query) {
     val term = query.trim()
-    (store.state.list("bookmarks") + store.state.list("history")).distinctBy { it.s("url") }
-        .filter { term.isEmpty() || it.s("title").contains(term, true) || it.s("url").contains(term, true) }.take(limit)
+    (store.state.bookmarks + store.state.history).distinctBy { it.url }
+        .filter { term.isEmpty() || it.title.contains(term, true) || it.url.contains(term, true) }.take(limit)
 }
 
 @Composable
-internal fun SuggestionRow(row: RowData, open: () -> Unit) {
-    val host = Uri.parse(row.s("url")).host.orEmpty()
-    val title = row.s("title").ifBlank { host }
+internal fun SuggestionRow(row: BookmarkRecord, open: () -> Unit) {
+    val host = Uri.parse(row.url).host.orEmpty()
+    val title = row.title.ifBlank { host }
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = open).padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        SiteTile(row.s("url"), title, 38.dp)
+        SiteTile(row.url, title, 38.dp)
         Column(Modifier.weight(1f)) {
             Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             if (host != title) Text(host, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
@@ -58,7 +56,7 @@ internal fun SuggestionRow(row: RowData, open: () -> Unit) {
 
 /** The address opens where the bar was, with matching pages stacked above the keyboard. */
 @Composable
-internal fun AddressEditor(store: LibraryStore, url: String, initial: SearchEngine, close: () -> Unit, navigate: (String, SearchEngine) -> Boolean) {
+internal fun AddressEditor(store: LibraryAccess, url: String, initial: SearchEngine, close: () -> Unit, navigate: (String, SearchEngine) -> Boolean) {
     var engine by remember { mutableStateOf(initial) }
     var value by remember { mutableStateOf(TextFieldValue(url, selection = TextRange(0, url.length))) }
     var invalid by remember { mutableStateOf(false) }
@@ -72,8 +70,8 @@ internal fun AddressEditor(store: LibraryStore, url: String, initial: SearchEngi
             Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.BottomCenter) {
                 Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
                     LazyColumn(Modifier.weight(1f), reverseLayout = true, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
-                        items(pages, key = { it.s("url") }) { row ->
-                            Box(Modifier.animateItem()) { SuggestionRow(row) { open(row.s("url")) } }
+                        items(pages, key = { it.url }) { row ->
+                            Box(Modifier.animateItem()) { SuggestionRow(row) { open(row.url) } }
                         }
                     }
                     if (invalid) Text(stringResource(R.string.enter_a_valid_url), Modifier.padding(horizontal = 30.dp, vertical = 4.dp),

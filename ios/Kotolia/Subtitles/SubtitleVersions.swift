@@ -5,13 +5,13 @@ struct TranslationSelection {
   let affected: Int
   let edited: Int
 
-  init(studio: Record) {
-    let versions = studio.list("versions")
-    let selected = versions.firstIndex { $0.identifier == studio.s("translation") }
-    name = selected.map { "\(versions.count - $0) · " + CoreFailure.label(versions[$0].s("name")) } ?? ""
-    let rows = studio.list("rows").filter { !$0.s("translation").isEmpty }
+  init(snapshot: SubtitleSnapshot) {
+    let versions = snapshot.version.translations
+    let selected = versions.firstIndex { $0.identifier == snapshot.version.translation }
+    name = selected.map { "\(versions.count - $0) · " + CoreFailure.label(versions[$0].name) } ?? ""
+    let rows = snapshot.timeline.rows.filter { !$0.translation.isEmpty }
     affected = rows.count
-    edited = rows.filter { $0.n("edited") == 1 }.count
+    edited = rows.filter { $0.edited }.count
   }
 }
 
@@ -21,12 +21,12 @@ struct CloudRebuildEstimate {
   let includingEdits: Int
   let retries: Int
 
-  init(studio: Record, target: String, profile: CloudProfile) {
+  init(snapshot: SubtitleSnapshot, target: String, profile: CloudProfile) {
     provider = profile.title + " · " + profile.modelID
-    let rows = studio.list("rows")
-    let version = studio.list("versions").first { $0.identifier == studio.s("translation") }
-    let protected = version?.s("target_lang") == target
-      ? rows.filter { $0.n("edited") == 1 && !$0.s("translation").isEmpty }.count : 0
+    let rows = snapshot.timeline.rows
+    let version = snapshot.version.translations.first { $0.identifier == snapshot.version.translation }
+    let protected = version?.target == target
+      ? rows.filter { $0.edited && !$0.translation.isEmpty }.count : 0
     keepingEdits = rows.count - protected
     includingEdits = rows.count
     retries = profile.options.retries
@@ -43,7 +43,7 @@ struct SubtitleVersions: View {
   let store: LibraryStore
   var deleteOriginal: (() -> Void)?
   var deleteTranslation: (() -> Void)?
-  var studio: Record { store.studio }
+  var snapshot: SubtitleSnapshot { store.subtitleSnapshot }
 
   var body: some View {
     Menu("Subtitle versions") {
@@ -54,35 +54,35 @@ struct SubtitleVersions: View {
           }
         }
       }
-      let versions = studio.list("versions")
+      let versions = snapshot.version.translations
       if !versions.isEmpty {
         Section("translation") {
           ForEach(versions.indices, id: \.self) { i in
             let label = name(versions[i], number: versions.count - i)
             Button {
-              store.update("studio", ["run": studio.s("run"), "translation": versions[i].identifier])
+              store.selectSubtitleVersion(run: snapshot.version.run, translation: versions[i].identifier)
             } label: {
-              if versions[i].identifier == studio.s("translation") { Label(label, systemImage: "checkmark") } else { Text(label) }
+              if versions[i].identifier == snapshot.version.translation { Label(label, systemImage: "checkmark") } else { Text(label) }
             }
           }
         }
       }
-      if let deleteTranslation, !studio.s("translation").isEmpty {
+      if let deleteTranslation, !snapshot.version.translation.isEmpty {
         Button("Delete current translation", role: .destructive, action: deleteTranslation)
       }
       if let deleteOriginal { Button("Delete original version", role: .destructive, action: deleteOriginal) }
     }.accessibilityIdentifier("subtitles.versions")
   }
 
-  private func name(_ entry: Record, number: Int) -> String {
-    let lines = entry.n("contextLines")
-    var label = "\(number) · " + CoreFailure.label(entry.s("name")) + " · " + SubtitleLanguage.title(entry.s("target_lang"))
+  private func name(_ entry: TranslationVersion, number: Int) -> String {
+    let lines = entry.contextLines
+    var label = "\(number) · " + CoreFailure.label(entry.name) + " · " + SubtitleLanguage.title(entry.target)
     if lines > 0 { label += String(format: AppLanguage.text(" · Context %@"), String(lines)) }
-    if entry.n("cloud") == 1 { label += " · " + AppLanguage.text("Cloud") }
-    else if entry.n("cpuFallback") == 1 { label += AppLanguage.text(" · CPU fallback") }
-    else { label += entry.n("metal") == 1 ? " · Metal GPU" : " · CPU" }
-    if entry.n("customPrompt") == 1 { label += AppLanguage.text(" · Custom prompt") }
-    if entry.s("status") == "partial" { label += AppLanguage.text(" (partial)") }
+    if entry.cloud { label += " · " + AppLanguage.text("Cloud") }
+    else if entry.cpuFallback { label += AppLanguage.text(" · CPU fallback") }
+    else { label += entry.metal ? " · Metal GPU" : " · CPU" }
+    if entry.customPrompt { label += AppLanguage.text(" · Custom prompt") }
+    if entry.partial { label += AppLanguage.text(" (partial)") }
     return label
   }
 }

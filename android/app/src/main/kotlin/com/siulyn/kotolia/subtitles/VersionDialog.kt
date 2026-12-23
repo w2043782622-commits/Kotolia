@@ -1,5 +1,7 @@
 package com.siulyn.kotolia.subtitles
 
+import com.siulyn.kotolia.core.TranslationVersion
+import com.siulyn.kotolia.core.SubtitleCommand
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -20,42 +22,39 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.app.LibraryStore
-import com.siulyn.kotolia.core.RowData
-import com.siulyn.kotolia.core.list
-import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.shared.Confirm
 import com.siulyn.kotolia.shared.SoftAlert
 
 @Composable
-internal fun versionName(store: LibraryStore, version: RowData, number: Int): String {
-    val name = version.s("name")
+internal fun versionName(store: LibraryStore, version: TranslationVersion, number: Int): String {
+    val name = version.name
     val label = store.coreLabel(name)
     val provider = when {
-        version.optInt("cloud") == 1 -> stringResource(R.string.cloud_translation)
-        version.optInt("cpuFallback") == 1 -> stringResource(R.string.fallback_suffix).trimStart(' ', '·')
-        version.s("requestedBackend") == "vulkan" -> "Vulkan GPU"
-        version.s("requestedBackend") == "opencl" -> "Adreno GPU"
-        version.s("requestedBackend") == "hexagon" -> "Hexagon NPU"
-        version.s("requestedBackend") == "cpu" && version.s("name") != "Edited manually" -> "CPU"
+        version.cloud -> stringResource(R.string.cloud_translation)
+        version.cpuFallback -> stringResource(R.string.fallback_suffix).trimStart(' ', '·')
+        version.requestedBackend == "vulkan" -> "Vulkan GPU"
+        version.requestedBackend == "opencl" -> "Adreno GPU"
+        version.requestedBackend == "hexagon" -> "Hexagon NPU"
+        version.requestedBackend == "cpu" && version.name != "Edited manually" -> "CPU"
         else -> ""
     }
-    val context = if (version.optInt("contextLines") > 0)
-        stringResource(R.string.context_suffix, version.optInt("contextLines")) else ""
-    val prompt = if (version.optInt("customPrompt") == 1) stringResource(R.string.prompt_suffix) else ""
-    return listOf(number.toString(), label, version.s("target_lang"), provider)
+    val context = if (version.contextLines > 0)
+        stringResource(R.string.context_suffix, version.contextLines) else ""
+    val prompt = if (version.customPrompt) stringResource(R.string.prompt_suffix) else ""
+    return listOf(number.toString(), label, version.target, provider)
         .filter { it.isNotEmpty() }.joinToString(" · ") + context + prompt
 }
 
 @Composable
 internal fun VersionDialog(store: LibraryStore, close: () -> Unit) {
-    val view = store.studio
+    val view = store.subtitleSnapshot
     var removing by remember { mutableStateOf("") }
     if (removing.isNotEmpty()) {
         val translated = removing == "translation"
         Confirm(
             stringResource(if (translated) R.string.confirm_delete_translation else R.string.confirm_delete_version),
             stringResource(R.string.other_versions_will_be_kept), stringResource(R.string.delete), close,
-        ) { store.studioAction(if (translated) "deleteTranslation" else "deleteRun") }
+        ) { store.applySubtitle(if (translated) SubtitleCommand.DeleteTranslation else SubtitleCommand.DeleteRun) }
         return
     }
     SoftAlert(
@@ -66,17 +65,17 @@ internal fun VersionDialog(store: LibraryStore, close: () -> Unit) {
                 val sources = subtitleSources(store)
                 if (sources.isNotEmpty()) VersionHeading(R.string.subtitle_source)
                 for (source in sources) VersionRow(source.name, source.selected) { store.choose(source); close() }
-                val versions = view.list("versions")
+                val versions = view.version.translations
                 if (versions.isNotEmpty()) VersionHeading(R.string.translation)
                 versions.forEachIndexed { index, version ->
-                    VersionRow(versionName(store, version, versions.size - index), version.s("id") == view.s("translation")) {
-                        store.studioAction("studio", "run" to view.s("run"), "translation" to version.s("id"))
+                    VersionRow(versionName(store, version, versions.size - index), version.id == view.version.translation) {
+                        store.selectSubtitleVersion(view.version.run, version.id)
                         close()
                     }
                 }
-                if (view.list("rows").isEmpty()) return@Column
+                if (view.timeline.rows.isEmpty()) return@Column
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                if (view.s("translation").isNotEmpty()) TextButton({ removing = "translation" }) {
+                if (view.version.translation.isNotEmpty()) TextButton({ removing = "translation" }) {
                     Text(stringResource(R.string.delete_current_translation), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
                 }
                 TextButton({ removing = "run" }) {

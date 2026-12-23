@@ -43,6 +43,10 @@ enum Core {
     return try decode(data, op: op)
   }
 
+  static func call(_ command: CoreCommand, original: OriginalVideo? = nil) async throws -> Record {
+    try await call(command.op, command.args, original: original)
+  }
+
   /// The timeline poll dominates large subtitle responses. Compare a short,
   /// process-local digest before constructing thousands of Swift dictionaries.
   static func changedStudio(_ id: String, since digest: Data?) async throws -> (Record, Data)? {
@@ -55,11 +59,11 @@ enum Core {
   private static func response(_ op: String, _ args: Record, original: OriginalVideo?) async throws -> Data {
     var args = args
     if ["studio", "import", "save"].contains(op), args["target"] == nil {
-      args["target"] = UserDefaults.standard.string(forKey: "target") ?? "zh-CN"
+      args["target"] = SubtitlePreferences().target
     }
     if op == "translate" || op == "listen" || op == "watch" {
-      args["idleMinutes"] = UserDefaults.standard.object(forKey: TranslationBackend.idleKey) as? Int ?? 10
-      args["prefixCacheMiB"] = UserDefaults.standard.object(forKey: TranslationBackend.cacheKey) as? Int ?? 64
+      args["idleMinutes"] = UserDefaults.standard[.translationIdleMinutes]
+      args["prefixCacheMiB"] = UserDefaults.standard[.prefixCacheMiB]
     }
     let payload = try JSONSerialization.data(
       withJSONObject: args.merging(["op": op, "privateVoicesReady": privateVoicesReady]) { _, new in new })

@@ -62,8 +62,7 @@ final class VideoRequests {
   static let choices = [8, 16, 24, 32, 48, 64]
   nonisolated static let defaultLimit = 32
   static let reserved = 4
-  static let key = "globalRequestLimit"
-  static let shared = VideoRequests(total: UserDefaults.standard.integer(forKey: key))
+  static let shared = VideoRequests(total: UserDefaults.standard[.globalRequestLimit])
   static func valid(_ value: Int) -> Int { choices.contains(value) ? value : defaultLimit }
 
   let playback = DownloadSlots(reserved)

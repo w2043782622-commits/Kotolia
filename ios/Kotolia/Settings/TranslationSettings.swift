@@ -14,10 +14,10 @@ enum SubtitleLanguage {
 
 struct TranslationSettings: View {
   @EnvironmentObject private var store: LibraryStore
-  @AppStorage("autoTranslate") private var autoTranslate = true
-  @AppStorage("language") private var language = "auto"
-  @AppStorage("target") private var target = "zh-CN"
-  @AppStorage("subtitleMode") private var display = "bilingual"
+  @AppStorage(.autoTranslate) private var autoTranslate: Bool
+  @AppStorage(.language) private var language: String
+  @AppStorage(.target) private var target: String
+  @AppStorage(.subtitleMode) private var display: String
 
   var body: some View {
     PageForm {
@@ -67,9 +67,9 @@ struct TranslationSettings: View {
 }
 
 private struct SubtitleDisplaySettings: View {
-  @AppStorage("subtitleMode") private var mode = "bilingual"
-  @AppStorage("font") private var font = 18.0
-  @AppStorage("follow") private var follow = true
+  @AppStorage(.subtitleMode) private var mode: String
+  @AppStorage(.font) private var font: Double
+  @AppStorage(.follow) private var follow: Bool
 
   private var sample: String {
     SubtitleTimeline.text([
@@ -111,10 +111,10 @@ private struct SubtitleDisplaySettings: View {
 
 struct TranslationOptions: View {
   @EnvironmentObject private var store: LibraryStore
-  @AppStorage("style") private var style = "natural"
-  @AppStorage("contextLines") private var contextLines: Int?
-  @AppStorage("promptEnabled") private var promptEnabled = false
-  @AppStorage("translationPrompt") private var savedPrompt: String?
+  @AppStorage(.style) private var style: String
+  @AppStorage(.contextLines) private var contextLines: Int
+  @AppStorage(.promptEnabled) private var promptEnabled: Bool
+  @AppStorage(.translationPrompt) private var savedPrompt: String?
   @FocusState private var editing: Bool
 
   var body: some View {
@@ -142,7 +142,7 @@ struct TranslationOptions: View {
 
   @ViewBuilder private var sharedSettings: some View {
     Section {
-      let count = contextLines ?? store.translationContext
+      let count = contextLines
       Stepper(value: Binding(get: { count }, set: { contextLines = $0 }), in: 0...20) {
         LabeledContent("Previous lines", value: count == 0 ? AppLanguage.text("Off") : String(count))
       }.accessibilityIdentifier("translation.context")
@@ -152,7 +152,7 @@ struct TranslationOptions: View {
     Section {
       Toggle("Custom translation prompt", isOn: $promptEnabled).accessibilityIdentifier("translation.prompt")
       if promptEnabled {
-        let preset = store.state.s("faithfulPrompt")
+        let preset = store.state.faithfulPrompt
         let prompt = savedPrompt ?? preset
         TextField("Enter translation instructions", text: Binding(
           get: { savedPrompt ?? preset },
@@ -190,7 +190,7 @@ struct TranslationOptions: View {
 
 private struct VoiceprintStorage: View {
   @EnvironmentObject private var store: LibraryStore
-  @AppStorage("splitOverlappingSpeech") private var split = false
+  @AppStorage(.splitOverlap) private var split: Bool
   @State private var confirmClear = false
   @State private var offer: ModelSetup?
   @State private var vectorBytes: Int?
@@ -212,7 +212,7 @@ private struct VoiceprintStorage: View {
   }
 
   private func updateUsage() async {
-    let usage = try? await Core.call("voiceprintUsage")
+    let usage = try? await Core.call(.voiceprintUsage)
     guard !Task.isCancelled else { return }
     vectorBytes = usage?.n("vectorBytes")
     allocatedBytes = usage?.n("allocatedBytes")
@@ -265,7 +265,7 @@ private struct VoiceprintStorage: View {
       Button("Clear", role: .destructive) {
         guard !store.hasActiveTask else { return }
         store.launch {
-          _ = try await Core.call("clearVoiceprints")
+          _ = try await Core.call(.clearVoiceprints)
           await updateUsage()
           store.note = AppLanguage.text("Saved voices cleared")
         }

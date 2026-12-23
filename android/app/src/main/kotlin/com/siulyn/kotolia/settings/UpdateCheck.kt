@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.settings
 
+import com.siulyn.kotolia.core.Messenger
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
@@ -16,7 +17,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
-import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.shared.Group
 import com.siulyn.kotolia.shared.KotoliaLogo
 import kotlinx.coroutines.CancellationException
@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
 import com.siulyn.kotolia.shared.SoftAlert
 
 @Composable
-internal fun AboutSettings(store: LibraryStore) {
+internal fun AboutSettings(store: Messenger) {
     val context = LocalContext.current
     val installed = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     val scope = rememberCoroutineScope()

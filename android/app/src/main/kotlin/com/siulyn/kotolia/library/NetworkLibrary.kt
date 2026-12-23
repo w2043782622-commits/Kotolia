@@ -1,5 +1,9 @@
 package com.siulyn.kotolia.library
 
+import com.siulyn.kotolia.core.Settings
+import com.siulyn.kotolia.core.get
+import com.siulyn.kotolia.core.set
+import androidx.core.content.edit
 import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
@@ -46,14 +50,14 @@ private fun ContentResolver.children(tree: Uri, directory: Uri): List<NetworkEnt
 @Composable
 internal fun ProviderFolder(store: LibraryStore, close: () -> Unit) {
     val resolver = store.app.contentResolver
-    var tree by remember { mutableStateOf(store.prefs.getString("networkFolder", null)?.let(Uri::parse)) }
+    var tree by remember { mutableStateOf(store.prefs[Settings.networkFolder]?.let(Uri::parse)) }
     var path by remember(tree) { mutableStateOf(emptyList<Uri>()) }
     var failed by remember(tree, path) { mutableStateOf(false) }
     var entries by remember(tree, path) { mutableStateOf<List<NetworkEntry>?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) try {
             resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            store.prefs.edit().putString("networkFolder", uri.toString()).apply()
+            store.prefs.edit { this[Settings.networkFolder] = uri.toString() }
             tree = uri
             path = emptyList()
             failed = false

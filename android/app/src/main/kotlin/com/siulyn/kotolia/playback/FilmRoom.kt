@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.playback
 
+import com.siulyn.kotolia.core.MediaRecord
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -23,7 +24,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.scale
 import com.siulyn.kotolia.app.LibraryStore
-import com.siulyn.kotolia.core.RowData
 import com.siulyn.kotolia.library.rememberAmbient
 import com.siulyn.kotolia.library.rememberCover
 import com.siulyn.kotolia.shared.KotoliaTheme
@@ -31,8 +31,8 @@ import com.siulyn.kotolia.shared.StatusBarOnPicture
 
 /** The lights are down while a film plays, in either appearance, and the walls take the film's colour. */
 @Composable
-internal fun FilmRoom(store: LibraryStore, media: RowData, content: @Composable () -> Unit) {
-    val ambient = rememberAmbient(store, media)
+internal fun FilmRoom(store: LibraryStore, media: MediaRecord, content: @Composable () -> Unit) {
+    val ambient = rememberAmbient(store, media.row)
     val shade by animateColorAsState(lerp(ambient.shade, Color.Black, .18f), tween(500), label = "Room")
     val accent by animateColorAsState(lerp(ambient.glow, Color.White, .58f), tween(500), label = "Accent")
     fun raised(amount: Float) = lerp(shade, lerp(accent, Color.White, .4f), amount)
@@ -51,8 +51,8 @@ internal fun FilmRoom(store: LibraryStore, media: RowData, content: @Composable 
 
 /** Light spilling from the screen onto the wall behind it. */
 @Composable
-internal fun FilmGlow(store: LibraryStore, media: RowData, fullscreen: Boolean) {
-    val cover = rememberCover(store, media)
+internal fun FilmGlow(store: LibraryStore, media: MediaRecord, fullscreen: Boolean) {
+    val cover = rememberCover(store, media.row)
     // A few pixels are all a blur this wide needs, and they stay soft where blurring is unavailable.
     val light = remember(cover) { cover?.scale(24, 14)?.asImageBitmap() }
     val room = MaterialTheme.colorScheme.background

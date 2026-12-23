@@ -1,21 +1,20 @@
 package com.siulyn.kotolia.playback
 
-import com.siulyn.kotolia.core.RowData
-import com.siulyn.kotolia.core.s
-import com.siulyn.kotolia.subtitles.cueText
+import com.siulyn.kotolia.core.SubtitleCue
+import com.siulyn.kotolia.core.cueText
 
 /** Keep speaker and language rows independent, so a long translation cannot hide a second speaker. */
-internal fun captionLines(active: List<RowData>, mode: String, dual: Boolean = false, label: (String) -> String) =
+internal fun captionLines(active: List<SubtitleCue>, mode: String, dual: Boolean = false, label: (String) -> String) =
     captionParts(active, mode, dual, label).map { it.text }
 
 /** The language being read leads. Its [original] is set smaller below it. */
 internal data class CaptionPart(val text: String, val original: Boolean)
 
-internal fun captionParts(active: List<RowData>, mode: String, dual: Boolean, label: (String) -> String): List<CaptionPart> {
+internal fun captionParts(active: List<SubtitleCue>, mode: String, dual: Boolean, label: (String) -> String): List<CaptionPart> {
     if (mode == "hidden") return emptyList()
     return buildList {
         for (row in active.take(2)) {
-            val speaker = if (active.size > 1) label(row.s("speaker")) else ""
+            val speaker = if (active.size > 1) label(row.speaker) else ""
             val text = row.cueText(dual)
             val lines = when (mode) {
                 "original" -> listOf(text.original.ifBlank { text.lead })

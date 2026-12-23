@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.browser
 
+import com.siulyn.kotolia.core.CoreCommand
 import android.media.MediaMetadataRetriever
 import android.util.Base64
 import android.webkit.WebView
@@ -12,7 +13,6 @@ import java.io.File
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlinx.coroutines.*
-import org.json.JSONArray
 import org.json.JSONObject
 
 /** Pull one bounded chunk at a time. Page scripts never receive a file handle or a native interface. */
@@ -110,7 +110,7 @@ internal class WebCapture(private val web: WebView, val source: String, private 
                 output = destination
             }
             withContext(NonCancellable) {
-                store.request("add", "title" to title, "path" to path)
+                store.request(CoreCommand.addFile(title, path))
                 output = null
             }
             store.reload()
@@ -123,7 +123,7 @@ internal class WebCapture(private val web: WebView, val source: String, private 
 }
 
 internal fun WebMedia.attach(store: LibraryStore, web: WebView, source: String, load: (suspend () -> String)? = null) {
-    if (source.isEmpty() || blocked || source != info.s("webSource") || store.selected != null || store.busy.isNotEmpty()) {
+    if (source.isEmpty() || blocked || source != info.s("webSource") || store.selectedMedia != null || store.taskRunning) {
         store.note = store.message(R.string.wait_for_the_current_task_to_finish)
         return
     }
@@ -131,15 +131,14 @@ internal fun WebMedia.attach(store: LibraryStore, web: WebView, source: String, 
     val title = web.title ?: store.message(R.string.web_video)
     store.launch {
         val text = load?.invoke()
-        if (blocked || source != info.s("webSource") || store.selected != null) return@launch
-        val id = store.request("add", "url" to page, "title" to title, "playOnly" to true).s("id")
+        if (blocked || source != info.s("webSource") || store.selectedMedia != null) return@launch
+        val id = store.request(CoreCommand.addPlayable(page, title)).s("id")
         if (text != null) {
-            val result = store.request("reuseText", "id" to id, "manualTrack" to true,
-                "segments" to JSONArray().put(obj("content" to text)))
+            val result = store.request(CoreCommand.Subtitles.usePageText(id, text))
             checkForUser(result.optBoolean("saved")) { store.message(R.string.track_unavailable) }
         }
         store.reload()
-        if (blocked || source != info.s("webSource") || store.selected != null) return@launch
+        if (blocked || source != info.s("webSource") || store.selectedMedia != null) return@launch
         val item = store.playableMedia.firstOrNull { it.s("id") == id } ?: return@launch
         if (text == null) store.webAudio = WebCapture(web, source, "audio")
         store.select(JSONObject(item.toString()).put("webCaptionSource", source).put("webLive", text == null)

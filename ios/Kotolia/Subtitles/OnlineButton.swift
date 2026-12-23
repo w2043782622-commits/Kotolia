@@ -4,24 +4,24 @@ import SwiftUI
 struct PlayerCaptionPrompt: ViewModifier {
   @Binding var presented: Bool
   @Binding var mode: String
-  let media: Record
+  let media: MediaRecord
   let time: Int
   @EnvironmentObject private var store: LibraryStore
-  @AppStorage("language") private var language = "auto"
-  @AppStorage("style") private var style = "natural"
+  @AppStorage(.language) private var language: String
+  @AppStorage(.style) private var style: String
   @State private var importing = false
-  private var online: Bool { media.s("kind") == "online_stream" }
-  private var missing: [Record] {
+  private var online: Bool { media.stream }
+  private var missing: [ModelRecord] {
     online ? store.playbackRequirements(translate: store.canAutoTranslate) : store.inferenceRequirements(false)
   }
 
   func body(content: Content) -> some View {
     content.alert("Create subtitles", isPresented: $presented) {
       Button(missing.isEmpty ? AppLanguage.text("Start") : AppLanguage.text("Download and start")) {
-        guard store.id == media.identifier, !store.hasActiveTask, store.timeline.rows.isEmpty,
+        guard store.id == media.id, !store.hasActiveTask, store.timeline.rows.isEmpty,
               store.pictureCues.isEmpty else { return }
-        if mode == "hidden" { mode = UserDefaults.standard.string(forKey: "subtitleMode") ?? "bilingual" }
-        if online { store.listen(time, store.canAutoTranslate, missing, foreignOnly: true) }
+        if mode == "hidden" { mode = UserDefaults.standard[.subtitleMode] }
+        if online { store.listen(CaptionStart(position: time, bilingual: store.canAutoTranslate), missing: missing) }
         else { store.infer(false, language, style) }
       }.disabled(store.hasActiveTask)
       Button("Import SRT") { importing = true }.disabled(store.hasActiveTask)
@@ -29,11 +29,11 @@ struct PlayerCaptionPrompt: ViewModifier {
     } message: {
       Text(message)
     }
-    .subtitleImporter(isPresented: $importing, mediaID: media.identifier, store: store)
+    .subtitleImporter(isPresented: $importing, mediaID: media.id, store: store)
   }
 
   private var message: String {
-    var lines = [store.studio.heardNothing
+    var lines = [store.subtitleSnapshot.heardNothing
       ? AppLanguage.text("No one was heard speaking in this video. If someone does, choose the video language in Settings and try again.")
       : AppLanguage.text("This video has no subtitles. Create them from the audio?")]
     if online {
@@ -61,7 +61,7 @@ struct OnlineButton: View {
     } else {
       let bilingual = store.canAutoTranslate
       let missing = store.playbackRequirements(translate: bilingual)
-      let start = { store.listen(time, bilingual, missing, foreignOnly: true) }
+      let start = { store.listen(CaptionStart(position: time, bilingual: bilingual), missing: missing) }
       Button("Online subtitles") {
         if missing.isEmpty { start() } else { prompt = true }
       }.disabled(store.hasActiveTask)
@@ -72,7 +72,7 @@ struct OnlineButton: View {
 }
 
 extension View {
-  func generationDialog(isPresented: Binding<Bool>, title: String, online: Bool, missing: [Record],
+  func generationDialog(isPresented: Binding<Bool>, title: String, online: Bool, missing: [ModelRecord],
                         enabled: Bool, start: @escaping () -> Void) -> some View {
     let bytes = SubtitleResources(models: missing).downloadBytes
     return actionDialog(isPresented: isPresented, title: title,

@@ -2,28 +2,28 @@ import SwiftUI
 
 struct PlaybackActions: View {
   @EnvironmentObject private var store: LibraryStore
-  let media: Record
+  let media: MediaRecord
   let live: Bool
 
   var body: some View {
-    let current = store.media.first { $0.identifier == media.identifier } ?? media
-    let favorite = current.n("favorite") == 1
-    let label = media.isEpisode
+    let current = store.media.first { $0.identifier == media.id }.map(MediaRecord.init) ?? media
+    let favorite = current.favorite
+    let label = media.row.isEpisode
       ? (favorite ? AppLanguage.text("Remove series from favorites") : AppLanguage.text("Add series to favorites"))
       : (favorite ? AppLanguage.text("Remove from favorites") : AppLanguage.text("Add to favorites"))
-    Button { store.change("favorite", ["id": media.identifier]) } label: {
+    Button { store.change(.toggleFavorite(media.id)) } label: {
       Label(label, systemImage: favorite ? "star.fill" : "star").labelStyle(.iconOnly)
         .frame(minWidth: 38, minHeight: 44).contentShape(Rectangle())
     }
     .accessibilityIdentifier("player.favorite")
-    if !live, current.s("kind") == "online_stream",
-       let url = try? PlaybackDownload.mediaURL(media.s("url")), PlaybackDownload.supports(url) {
-      if let active = store.saving, active.source == url || active.mediaID == media.identifier {
+    if !live, current.stream,
+       let url = try? PlaybackDownload.mediaURL(media.url), PlaybackDownload.supports(url) {
+      if let active = store.saving, active.source == url || active.mediaID == media.id {
         PlaybackTransferProgress(active: active)
       } else {
-        let resume = store.state.list("tasks").contains { $0.s("url") == url.absoluteString }
+        let resume = store.state.downloads.contains { $0.url == url.absoluteString }
         Button {
-          store.downloadVideo(url, title: media.s("title"), position: store.playbackMs)
+          store.downloadVideo(url, title: media.title, position: store.playbackMs)
         } label: {
           Label(resume ? AppLanguage.text("Resume") : AppLanguage.text("Download"),
                 systemImage: resume ? "arrow.down.circle.fill" : "arrow.down.circle")
@@ -50,16 +50,16 @@ private struct PlaybackTransferProgress: View {
 struct PlaybackEpisodes: View {
   @State private var choosing = false
   @EnvironmentObject private var store: LibraryStore
-  let media: Record
+  let media: MediaRecord
 
   private func label(_ item: Record) -> String {
     String(format: AppLanguage.text("Episode %d"), item.n("episode"))
   }
 
   var body: some View {
-    if media.isEpisode {
-      let episodes = EpisodeQueue.ordered(store.media, for: media)
-      if episodes.count > 1, let index = episodes.firstIndex(where: { $0.identifier == media.identifier }) {
+    if media.row.isEpisode {
+      let episodes = EpisodeQueue.ordered(store.media, for: media.row)
+      if episodes.count > 1, let index = episodes.firstIndex(where: { $0.identifier == media.id }) {
         HStack(spacing: 12) {
           Button {
             if index > 0 { store.openMedia(episodes[index - 1]) }
@@ -69,7 +69,7 @@ struct PlaybackEpisodes: View {
           }.disabled(index == 0).accessibilityIdentifier("player.previous")
           Button { choosing = true } label: {
             HStack(spacing: 6) {
-              Text(label(media)).font(.subheadline.weight(.medium))
+              Text(label(media.row)).font(.subheadline.weight(.medium))
               Image(systemName: "square.grid.2x2").font(.caption.weight(.medium))
             }.frame(minHeight: 44)
           }
@@ -78,7 +78,7 @@ struct PlaybackEpisodes: View {
           .popover(isPresented: $choosing, arrowEdge: .top) {
             EpisodeGrid(episodes: episodes, current: index) { item in
               choosing = false
-              if item.identifier != media.identifier { store.openMedia(item) }
+              if item.identifier != media.id { store.openMedia(item) }
             }
             .presentationCompactAdaptation(.popover)
           }

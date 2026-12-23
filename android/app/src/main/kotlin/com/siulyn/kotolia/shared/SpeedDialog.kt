@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.shared
 
+import com.siulyn.kotolia.core.parsePlaybackSpeed
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -12,12 +13,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
-
-internal fun parsePlaybackSpeed(text: String): Float? {
-    val raw = text.trim().replace(',', '.')
-    if (raw.any { it !in '0'..'9' && it != '.' }) return null
-    return raw.toDoubleOrNull()?.takeIf { it in 0.1..30.0 }?.toFloat()
-}
 
 internal fun speedLabel(rate: Float) = rate.toString().removeSuffix(".0") + "×"
 

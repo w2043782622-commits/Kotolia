@@ -26,11 +26,10 @@ private final class PlaybackSceneDelegate: NSObject, UIWindowSceneDelegate {
 enum ScreenDirection: String, CaseIterable {
   case video, system, landscape, portrait
 
-  static let key = "fullscreenDirection"
-
   static func saved(in defaults: UserDefaults = .standard) -> Self {
-    if let value = defaults.string(forKey: key), let choice = Self(rawValue: value) { return choice }
-    return (defaults.object(forKey: "autoRotateFullscreen") as? Bool) == false ? .system : .video
+    let current = Preference<Self>.fullscreenDirection
+    if let value = defaults.string(forKey: current.key), let choice = Self(rawValue: value) { return choice }
+    return defaults[.autoRotateFullscreen] ? .video : .system
   }
 
   static func rotated(from current: UIInterfaceOrientation) -> Self? {

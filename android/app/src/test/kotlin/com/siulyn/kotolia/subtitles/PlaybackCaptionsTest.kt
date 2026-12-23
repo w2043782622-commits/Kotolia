@@ -1,6 +1,10 @@
 package com.siulyn.kotolia.subtitles
 
-import com.siulyn.kotolia.core.obj
+import com.siulyn.kotolia.core.SubtitleSnapshot
+import com.siulyn.kotolia.core.SubtitleCue
+import com.siulyn.kotolia.core.SuggestedAction
+import com.siulyn.kotolia.core.list
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -8,20 +12,55 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaybackCaptionsTest {
-    @Test fun delayedFastPlaybackAndRealSeeks() {
-        assertFalse(isCaptionSeek(29400, 32400, 1000))
-        assertTrue(isCaptionSeek(29400, 42400, 200))
-        assertTrue(isCaptionSeek(32400, 29400, 100))
-        assertFalse(isCaptionSeek(32400, 32100, 100))
+    @Test fun pollingKeepsSourceVisibleAndSkipsUnchangedCloudResults() {
+        val poll = CaptionPollPolicy(true)
+        assertEquals(60L, poll.delayMs(true, 401))
+        repeat(7) { assertFalse(poll.shouldRead(true, false, false)) }
+        assertTrue(poll.shouldRead(true, false, false))
+        assertTrue(poll.shouldRead(true, false, true))
+        assertEquals(1200L, poll.delayMs(true, 401))
+        assertEquals(500L, poll.delayMs(true, 400))
+        assertTrue(poll.changed(0))
+        assertFalse(poll.changed(0))
+        assertTrue(poll.changed(null))
+        assertTrue(poll.changed(0))
     }
 
-    @Test fun windowsFollowThePlayheadBeforeBackfill() {
-        val windows = listOf(obj("anchor" to 0, "end" to 15000), obj("anchor" to 30000, "end" to 45000),
-            obj("anchor" to 45000, "end" to 60000))
-        assertEquals(1, nextCaptionWindow(windows, 17000))
-        assertEquals(1, nextCaptionWindow(windows, 44999))
-        assertEquals(2, nextCaptionWindow(windows, 45000))
-        assertEquals(0, nextCaptionWindow(windows, 60000))
+    @Test fun playbackFiltersLanguagesButRegenerationKeepsTheSelectedLine() {
+        val cue = CueRequest(SubtitleSnapshot(), SubtitleCue(JSONObject().put("start", 5).put("end", 10).put("id", 1)))
+        val start = CaptionStart(cue.start, bilingual = true, local = true, cue = cue)
+        assertFalse(start.foreignOnly)
+        assertEquals(CaptionOperation.Regenerate, start.operation)
+        assertTrue(CaptionStart(0, bilingual = false, local = false).foreignOnly)
+    }
+
+    @Test fun playbackOperationPreservesGenerationAndTranslationPolicy() {
+        val flags = listOf(false, true)
+        for (cue in flags) for (bilingual in flags) for (local in flags) for (automatic in flags) {
+            val operation = CaptionOperation.playback(cue, bilingual, local, automatic)
+            assertEquals(!cue, operation.generatesTimeline)
+            assertEquals(!cue && !bilingual && (local || automatic), operation.allowsAutoTranslation)
+        }
+        assertFalse(CaptionOperation.Translate.generatesTimeline)
+        assertFalse(CaptionOperation.Translate.allowsAutoTranslation)
+    }
+
+    @Test fun sharedPlaybackContract() {
+        val input = requireNotNull(javaClass.getResourceAsStream("/caption-scheduling.json"))
+        val cases = JSONObject(input.bufferedReader().use { it.readText() })
+        for (sample in cases.list("seeks")) {
+            assertEquals(sample.getBoolean("seek"),
+                isCaptionSeek(sample.getLong("from"), sample.getLong("to"), sample.getLong("elapsed")))
+        }
+        val plan = requireNotNull(CaptionPlan.decode(cases))
+        // The native queue runs the same selection cases in kotolia_audio_tests on each ABI.
+        assertEquals(listOf(15000L, 45000L, 60000L), plan.ends)
+        for (sample in cases.list("progress")) {
+            val anchors = sample.getJSONArray("completed")
+            val heard = (0 until anchors.length()).map { anchors.getLong(it) }
+            val coverage = plan.coverage(heard.toSet())
+            assertEquals(sample.getLong("heard"), coverage.heardMs(sample.list("rows").map(::SubtitleCue)))
+        }
     }
 
     @Test fun captionRecoveryDoesNotRetryExplicitCancellationOrBadMedia() {
@@ -32,12 +71,12 @@ class PlaybackCaptionsTest {
     }
 
     @Test fun openingOnlyTranslatesExistingTextUnlessRequestedByTheBrowser() {
-        assertNull(openingTask(false, false, "watch", false))
-        assertNull(openingTask(false, false, "translate", false))
-        assertEquals("translate", openingTask(false, false, "translate", true))
-        assertEquals("translate", openingTask(false, false, "watch", true))
-        assertEquals("watch", openingTask(false, true, "watch", false))
-        assertEquals("watch", openingTask(true, false, "none", false))
+        assertNull(openingTask(false, false, SuggestedAction.Watch, false))
+        assertNull(openingTask(false, false, SuggestedAction.Translate, false))
+        assertEquals(PlaybackAction.Translate, openingTask(false, false, SuggestedAction.Translate, true))
+        assertEquals(PlaybackAction.Translate, openingTask(false, false, SuggestedAction.Watch, true))
+        assertEquals(PlaybackAction.Watch, openingTask(false, true, SuggestedAction.Watch, false))
+        assertEquals(PlaybackAction.Watch, openingTask(true, false, SuggestedAction.None, false))
     }
 
     @Test fun waitsForReadinessAndRunsOncePerSelection() {

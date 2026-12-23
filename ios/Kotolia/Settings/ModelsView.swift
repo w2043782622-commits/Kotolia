@@ -28,7 +28,7 @@ struct ModelsView: View {
     }
     let selected = store.modelID("translation")
     guard let model = store.models.first(where: { $0.identifier == selected }) else { return store.providerName }
-    if model.n("ready") == 1 { return model.s("name").components(separatedBy: " (").first ?? model.s("name") }
+    if model.ready { return model.name.components(separatedBy: " (").first ?? model.name }
     if let download = store.packDownload,
        store.setup(download.id)?.resources.models.contains(where: { $0.identifier == selected }) == true {
       return download.paused ? AppLanguage.text("Paused") : AppLanguage.text("Downloading…")
@@ -58,7 +58,7 @@ struct ModelsView: View {
             ModelCatalogView()
           } label: {
             LabeledContent {
-              let installed = store.models.filter { $0.n("ready") == 1 }
+              let installed = store.models.filter { $0.ready }
               Text(installed.isEmpty ? AppLanguage.text("No models downloaded")
                    : sizeLabel(SubtitleResources(models: installed).totalBytes))
             } label: {
@@ -131,7 +131,7 @@ private struct LocalTranslators: View {
   @State private var pending: ModelSetup?
 
   var body: some View {
-    let local = store.models.filter { $0.s("category") == "translation" && $0.n("unavailable") == 0 }
+    let local = store.models.filter { $0.category == "translation" && !$0.unavailable }
     if !local.isEmpty {
       Section("On-device translation") {
         ForEach(local, id: \.identifier) { model in
@@ -140,7 +140,7 @@ private struct LocalTranslators: View {
           }
         }
       }
-      .alert(pending?.resources.models.first?.s("name") ?? "",
+      .alert(pending?.resources.models.first?.name ?? "",
              isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
              presenting: pending) { plan in
         Button(String(format: AppLanguage.text("Download and use · %@"), sizeLabel(plan.resources.downloadBytes))) {
@@ -155,8 +155,8 @@ private struct LocalTranslators: View {
     }
   }
 
-  private func row(_ model: Record, plan: ModelSetup) -> some View {
-    let ready = model.n("ready") == 1
+  private func row(_ model: ModelRecord, plan: ModelSetup) -> some View {
+    let ready = model.ready
     let active = ready && !store.cloudEnabled && store.modelID("translation") == model.identifier
     let badge: String
     switch model.identifier {
@@ -168,7 +168,7 @@ private struct LocalTranslators: View {
       : sizeLabel(plan.resources.downloadBytes)
     return HStack(spacing: 10) {
       VStack(alignment: .leading, spacing: 4) {
-        Text(model.s("name").components(separatedBy: " (").first ?? model.s("name"))
+        Text(model.name.components(separatedBy: " (").first ?? model.name)
         Text(badge + " · " + size).font(.footnote).foregroundStyle(.secondary)
       }
       .padding(.vertical, 3)
@@ -190,8 +190,8 @@ private struct LocalSubtitleSetup: View {
   @EnvironmentObject private var store: LibraryStore
 
   private func kitDescription(_ resources: SubtitleResources) -> String {
-    let translate = resources.models.contains { $0.s("category") == "translation" }
-    if resources.models.contains(where: { $0.s("category") == "separation" }) {
+    let translate = resources.models.contains { $0.category == "translation" }
+    if resources.models.contains(where: { $0.category == "separation" }) {
       return translate
         ? AppLanguage.text("On-device recognition, voice separation and translation.")
         : AppLanguage.text("On-device recognition and voice separation.")
@@ -250,7 +250,7 @@ struct SubtitleDownloadStatus: View {
     VStack(alignment: .leading, spacing: 10) {
       Text(title).font(.headline)
       if download.id.hasPrefix("select:"), let model = store.setup(download.id)?.resources.models.first {
-        Text(model.s("name")).font(.subheadline).foregroundStyle(.secondary)
+        Text(model.name).font(.subheadline).foregroundStyle(.secondary)
       }
       ProgressView(value: download.fraction)
       Text("\(Int(download.fraction * 100))% · \(sizeLabel(download.bytes)) / \(sizeLabel(download.total))")
@@ -258,7 +258,7 @@ struct SubtitleDownloadStatus: View {
       if download.paused {
         let request = store.resumedSetup(download)
         if let request {
-          Text(request.resources.missing.map { $0.s("name") }.joined(separator: " · "))
+          Text(request.resources.missing.map { $0.name }.joined(separator: " · "))
             .font(.footnote).foregroundStyle(.secondary)
         } else {
           Text("This download is no longer needed for your current setup.")

@@ -83,7 +83,7 @@ struct SeriesBatch: View {
         ToolbarItem(placement: .confirmationAction) {
           Button("Add") {
             guard let number = Int(start), !selection.isEmpty else { return }
-            write.run(store, "seriesAdd", ["id": seriesID, "mediaIds": selection, "episode": number]) { _ in
+            write.run(store, .addEpisodes(selection, to: seriesID, from: number)) { _ in
               dismiss()
             }
           }
@@ -143,7 +143,7 @@ struct SeriesOrder: View {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
         ToolbarItem(placement: .confirmationAction) {
           Button("Save") {
-            write.run(store, "seriesOrder", ["id": seriesID, "mediaIds": items.map(\.identifier)]) { _ in dismiss() }
+            write.run(store, .orderEpisodes(items.map(\.identifier), in: seriesID)) { _ in dismiss() }
           }.accessibilityIdentifier("series.orderSave")
         }
       }

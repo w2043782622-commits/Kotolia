@@ -1,5 +1,10 @@
 package com.siulyn.kotolia.browser
 
+import com.siulyn.kotolia.core.LibraryAccess
+import com.siulyn.kotolia.core.Settings
+import com.siulyn.kotolia.core.get
+import com.siulyn.kotolia.core.set
+import androidx.core.content.edit
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -18,7 +23,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
-import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.shared.PopMenu
 import com.siulyn.kotolia.shared.PopMenuItem
 import com.siulyn.kotolia.shared.SoftAlert
@@ -47,7 +51,7 @@ internal fun isSearchQuery(text: String): Boolean {
     return '.' !in host && '/' !in text && ':' !in text
 }
 
-internal fun LibraryStore.destination(input: String, engine: SearchEngine = defaultEngine()): String? {
+internal fun LibraryAccess.destination(input: String, engine: SearchEngine = defaultEngine()): String? {
     val text = input.trim()
     if (isSearchQuery(text)) return engine.prefix + Uri.encode(text)
     if (text.isEmpty() || text.any { it.isWhitespace() } || '\\' in text ||
@@ -56,8 +60,8 @@ internal fun LibraryStore.destination(input: String, engine: SearchEngine = defa
     return runCatching { address(text) }.getOrNull()
 }
 
-internal fun LibraryStore.defaultEngine() = SearchEngine.entries.firstOrNull {
-    it.name == prefs.getString("searchEngine", null)
+internal fun LibraryAccess.defaultEngine() = SearchEngine.entries.firstOrNull {
+    it.name == prefs[Settings.searchEngine]
 } ?: SearchEngine.Bing
 
 @Composable
@@ -79,7 +83,7 @@ internal fun EngineMenu(engine: SearchEngine, select: (SearchEngine) -> Unit) {
 }
 
 @Composable
-internal fun EngineSetting(store: LibraryStore) {
+internal fun EngineSetting(store: LibraryAccess) {
     var engine by remember { mutableStateOf(store.defaultEngine()) }
     var show by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().clickable { show = true }.padding(16.dp),
@@ -95,7 +99,7 @@ internal fun EngineSetting(store: LibraryStore) {
                 SearchEngine.entries.forEach { item ->
                     Row(Modifier.fillMaxWidth().selectable(engine == item, role = Role.RadioButton) {
                         engine = item
-                        store.prefs.edit().putString("searchEngine", item.name).apply()
+                        store.prefs.edit { this[Settings.searchEngine] = item.name }
                         show = false
                     }.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                         Image(painterResource(item.logo), null, Modifier.size(28.dp))

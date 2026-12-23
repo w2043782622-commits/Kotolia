@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-23
+
+### 字幕
+
+- 快速切换视频、字幕轨道或版本时，较晚加载的旧字幕不会再覆盖当前选择。
+- 重新生成重叠对话中的一句时，保留另一位说话人的字幕和译文。
+- 同一路径下的视频被替换后，重新检查文件大小和修改时间，避免误用旧字幕缓存。
+- 修复 iOS 滚动字幕列表后，较少的搜索结果可能留在屏幕外的问题。
+
+### 播放与下载
+
+- 改进 HLS 直播的启动和收尾，减少低码率直播的等待，并在直播结束时读完最后的片段。
+- 修复部分 HLS 视频保存后音画或字幕不同步的问题，保留预览时的字幕版本。
+- 修复 iOS 播放器在分屏窗口过窄时可能出现的布局异常。
+
+### 安装与升级
+
+- **Android 7.0+ · arm64-v8a** 签名安装包为 `Kotolia-v0.1.6-arm64-v8a.apk`，构建号为 9。
+- **iOS / iPadOS 16.4+** 安装 `Kotolia-v0.1.6-unsigned.ipa` 前需自行签名。
+
+**English** — Fixes stale subtitles after track changes, preserves the other speaker’s line when regenerating overlapping speech, and improves live HLS playback and subtitle timing in saved videos.
+
+**日本語** — 字幕トラックの切り替え後に古い字幕が表示される問題を修正しました。重なった会話の片方を再生成しても、もう一人の字幕と訳文は残ります。HLS ライブの再生と保存後の字幕の同期も改善しました。
+
 ## [0.1.5] - 2026-12-23
 
 本页列出 0.1.3-beta.2 之后的变化。从 0.1.2 升级还会获得两个测试版的内容，包括新版媒体库和统一的播放器操作，详见 [完整更新日志](https://github.com/QRICHQ/Kotolia/blob/main/CHANGELOG.md)。

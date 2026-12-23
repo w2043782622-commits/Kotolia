@@ -2,7 +2,7 @@ import SwiftUI
 
 /// One line of the script. The spoken one steps forward into the light, the rest wait in the dark.
 struct CueRow<Actions: View>: View, Equatable {
-  let row: Record
+  let row: SubtitleCue
   let start: Int
   let words: CueText
   let mode: String
@@ -19,15 +19,15 @@ struct CueRow<Actions: View>: View, Equatable {
   static func == (left: CueRow, right: CueRow) -> Bool {
     left.current == right.current && left.browsing == right.browsing && left.mode == right.mode && left.start == right.start &&
       left.named == right.named && left.options == right.options && left.words == right.words &&
-      (left.row as NSDictionary).isEqual(to: right.row)
+      left.row == right.row
   }
 
   private static var voices: [Color] { [0x8CCBFF, 0xFFB4A2, 0xB9E3B0, 0xE2C4FF].map { Color(hex: $0) } }
 
   var body: some View {
     let lines = words.lines(mode)
-    let speaker = CoreFailure.label(row.s("speaker"))
-    let overlap = row.n("overlap") == 1 ? AppLanguage.text(" · Overlap") : ""
+    let speaker = CoreFailure.label(row.speaker)
+    let overlap = row.overlap ? AppLanguage.text(" · Overlap") : ""
     // Plain subtitles often hold a whole sentence or two, and those read better a little smaller.
     let long = lines[0].text.unicodeScalars.reduce(0) { $0 + ($1.value > 0x2E7F ? 2 : 1) } > 64
     HStack(spacing: 0) {

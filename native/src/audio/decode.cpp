@@ -113,7 +113,9 @@ struct Demuxer {
         const bool transport = input.session.options.format == KT_AUDIO_MPEG_TS;
         format->probesize = transport ? 3 * 1024 * 1024 : input.session.options.seekable ? 512 * 1024 : 128 * 1024;
         format->max_analyze_duration = transport ? 5000000 : 450000;
-        format->max_probe_packets = transport ? 512 : 96;
+        // AAC in a low-bitrate live TS can take minutes to fill a 512-packet
+        // codec probe. Limit that per-stream wait, keeping the wider PMT scan.
+        format->max_probe_packets = transport ? (input.session.options.seekable ? 512 : 16) : 96;
         format->fps_probe_size = 0;
         format->max_streams = 32;
 

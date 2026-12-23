@@ -1,5 +1,8 @@
 package com.siulyn.kotolia.settings
 
+import com.siulyn.kotolia.app.LibraryStore
+import com.siulyn.kotolia.core.Settings
+import com.siulyn.kotolia.core.set
 import androidx.annotation.StringRes
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -13,9 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import com.siulyn.kotolia.R
-import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.downloads.VideoRequests
-import com.siulyn.kotolia.downloads.startQueuedDownloads
 import com.siulyn.kotolia.playback.ScreenDirection
 import com.siulyn.kotolia.shared.Group
 import com.siulyn.kotolia.shared.SpeedDialog
@@ -32,7 +33,7 @@ private fun HoldSpeedPreference(store: LibraryStore) {
         Icon(Icons.Rounded.UnfoldMore, null)
     }
     if (choosing) SpeedDialog(speed, hold = true, close = { choosing = false }) { rate ->
-        store.prefs.edit { putString("holdSpeed", rate.toString().removeSuffix(".0")) }
+        store.prefs.edit { this[Settings.holdSpeed] = rate.toString().removeSuffix(".0") }
         speed = rate
     }
 }
@@ -41,9 +42,9 @@ private fun HoldSpeedPreference(store: LibraryStore) {
 internal fun PlaybackSettings(store: LibraryStore) {
     SettingsColumn {
         Group {
-            BooleanPreference(store, "autoPlayNext", R.string.series_autoplay)
-            BooleanPreference(store, "swipeToSeek", R.string.swipe_to_seek)
-            Preference(store, stringResource(R.string.fullscreen_orientation), ScreenDirection.KEY, mapOf(
+            BooleanPreference(store, Settings.autoPlayNext, R.string.series_autoplay)
+            BooleanPreference(store, Settings.swipeToSeek, R.string.swipe_to_seek)
+            Preference(store, stringResource(R.string.fullscreen_orientation), Settings.fullscreenDirection, mapOf(
                 ScreenDirection.Video.id to stringResource(R.string.orientation_video),
                 ScreenDirection.System.id to stringResource(R.string.orientation_system),
                 ScreenDirection.Landscape.id to stringResource(R.string.orientation_landscape),
@@ -62,16 +63,10 @@ internal fun PlaybackSettings(store: LibraryStore) {
 internal fun DownloadSettings(store: LibraryStore) {
     SettingsColumn {
         Group {
-            DownloadLimit(R.string.video_limit, store.videoLimit, 1..6) {
-                store.videoLimit = it
-                store.startQueuedDownloads()
-                store.prefs.edit { putInt("videoLimit", it) }
-            }
-            DownloadLimit(R.string.segment_limit, store.segmentLimit, 1..16) {
-                store.segmentLimit = it
-                store.prefs.edit { putInt("segmentLimit", it) }
-            }
-            DownloadLimit(R.string.global_request_limit, store.globalRequestLimit, VideoRequests.choices, store::changeRequestLimit)
+            val downloads = store.downloads
+            DownloadLimit(R.string.video_limit, downloads.videoLimit, 1..6, downloads::changeVideoLimit)
+            DownloadLimit(R.string.segment_limit, downloads.segmentLimit, 1..16, downloads::changeSegmentLimit)
+            DownloadLimit(R.string.global_request_limit, downloads.requestLimit, VideoRequests.choices, downloads::changeRequestLimit)
             SettingsFootnote(stringResource(R.string.playback_reserve_hint))
         }
     }

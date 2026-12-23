@@ -1,4 +1,7 @@
-#include "bridge/command.hpp"
+#include "hash.hpp"
+#include "models/catalog.hpp"
+#include "inference/translation.hpp"
+#include "caption_task.hpp"
 #include "versions.hpp"
 
 namespace kt {

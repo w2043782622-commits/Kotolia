@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.cloud
 
+import com.siulyn.kotolia.core.SubtitleSnapshot
 import com.siulyn.kotolia.core.obj
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
@@ -202,18 +203,18 @@ class CloudQueueTest {
     @Test fun retryStateFollowsTheVisibleVersionAndActualMissingCount() {
         val paused = CloudPause(CloudIssue.Connection, 1, 4, version = "translation-1", target = "en")
         val view = obj("translation" to "translation-1", "required" to 100, "translated" to 88)
-        assertEquals(11, paused.reconciled(view, "en")?.pending)
-        assertNull(paused.reconciled(view, "ja"))
-        assertNull(paused.reconciled(view.put("translation", "translation-2"), "en"))
+        assertEquals(11, paused.reconciled(SubtitleSnapshot(view), "en")?.pending)
+        assertNull(paused.reconciled(SubtitleSnapshot(view), "ja"))
+        assertNull(paused.reconciled(SubtitleSnapshot(view.put("translation", "translation-2")), "en"))
         view.put("translation", "translation-1").put("translated", 100)
-        assertNull(paused.reconciled(view, "en"))
-        val line = obj("id" to 7, "translation" to "prior")
+        assertNull(paused.reconciled(SubtitleSnapshot(view), "en"))
+        val line = obj("id" to 7, "start" to 0, "end" to 1, "translation" to "prior")
         view.put("rows", JSONArray().put(line))
-        assertNull(paused.copy(cue = 7).reconciled(view, "en"))
-        assertNotNull(paused.copy(cue = 7, replacing = true).reconciled(view, "en"))
+        assertNull(paused.copy(cue = 7).reconciled(SubtitleSnapshot(view), "en"))
+        assertNotNull(paused.copy(cue = 7, replacing = true).reconciled(SubtitleSnapshot(view), "en"))
         line.put("translation", "")
-        assertEquals(0, paused.copy(allLanguages = true).reconciled(view, "en")?.pending)
-        assertNull(paused.copy(cue = 22).reconciled(view, "en"))
+        assertEquals(0, paused.copy(allLanguages = true).reconciled(SubtitleSnapshot(view), "en")?.pending)
+        assertNull(paused.copy(cue = 22).reconciled(SubtitleSnapshot(view), "en"))
         assertEquals(paused, CloudPause.decode(paused.encode()))
     }
 

@@ -1,4 +1,5 @@
 #include "text_tracks.hpp"
+#include "network/hls.hpp"
 #include <algorithm>
 #include <cctype>
 #include <regex>

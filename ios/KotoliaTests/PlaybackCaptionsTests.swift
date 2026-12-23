@@ -2,20 +2,64 @@ import XCTest
 @testable import Kotolia
 
 final class PlaybackCaptionsTests: XCTestCase {
-  func testDelayedFastPlaybackAndRealSeeks() {
-    XCTAssertFalse(CaptionScheduling.isSeek(from: 29400, to: 32400, elapsedMs: 1000))
-    XCTAssertTrue(CaptionScheduling.isSeek(from: 29400, to: 42400, elapsedMs: 200))
-    XCTAssertTrue(CaptionScheduling.isSeek(from: 32400, to: 29400, elapsedMs: 100))
-    XCTAssertFalse(CaptionScheduling.isSeek(from: 32400, to: 32100, elapsedMs: 100))
+  func testPollingKeepsSourceVisibleAndSkipsUnchangedCloudResults() {
+    var poll = CaptionPollPolicy(translating: true)
+    XCTAssertEqual(poll.delayMs, 60)
+    for _ in 1...7 { XCTAssertFalse(poll.shouldRead(listening: true, inferring: false, firstTranslation: false)) }
+    XCTAssertTrue(poll.shouldRead(listening: true, inferring: false, firstTranslation: false))
+    XCTAssertTrue(poll.shouldRead(listening: true, inferring: false, firstTranslation: true))
+    XCTAssertEqual(poll.delayMs, 500)
+    XCTAssertTrue(poll.changed(0))
+    XCTAssertFalse(poll.changed(0))
+    XCTAssertTrue(poll.changed(nil))
+    XCTAssertTrue(poll.changed(0))
   }
 
-  func testWindowsFollowThePlayheadBeforeBackfill() {
-    let windows: [Record] = [["anchor": 0, "end": 15000], ["anchor": 30000, "end": 45000],
-                             ["anchor": 45000, "end": 60000]]
-    XCTAssertEqual(CaptionScheduling.next(windows, at: 17000), 1)
-    XCTAssertEqual(CaptionScheduling.next(windows, at: 44999), 1)
-    XCTAssertEqual(CaptionScheduling.next(windows, at: 45000), 2)
-    XCTAssertEqual(CaptionScheduling.next(windows, at: 60000), 0)
+  func testPlaybackFiltersLanguagesButRegenerationKeepsTheSelectedLine() {
+    let cue = CueRequest(snapshot: SubtitleSnapshot(), row: SubtitleCue(record: ["start": 5, "end": 10, "id": 1]))
+    let start = CaptionStart(position: cue.start, bilingual: true, local: true, cue: cue)
+    XCTAssertFalse(start.foreignOnly)
+    XCTAssertEqual(start.operation, .regenerate)
+    XCTAssertTrue(CaptionStart(position: 0, bilingual: false).foreignOnly)
+    XCTAssertFalse(CaptionStart(position: 0, bilingual: true, includeAllLanguages: true).foreignOnly)
+  }
+
+  func testPlaybackOperationPreservesGenerationAndTranslationPolicy() {
+    let flags = [false, true]
+    for cue in flags {
+      for bilingual in flags {
+        for local in flags {
+          for automatic in flags {
+            let operation = CaptionOperation.playback(regenerating: cue, bilingual: bilingual,
+                                                      local: local, automatic: automatic)
+            XCTAssertEqual(operation.generatesTimeline, !cue)
+            XCTAssertEqual(operation.allowsAutoTranslation, !cue && !bilingual && (local || automatic))
+          }
+        }
+      }
+    }
+    XCTAssertFalse(CaptionOperation.translate.generatesTimeline)
+    XCTAssertFalse(CaptionOperation.translate.allowsAutoTranslation)
+  }
+
+  func testSharedPlaybackContract() throws {
+    let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "caption-scheduling", withExtension: "json"))
+    let cases = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? Record)
+    for sample in cases.list("seeks") {
+      XCTAssertEqual(CaptionScheduling.isSeek(from: sample.n("from"), to: sample.n("to"),
+                                              elapsedMs: sample.n("elapsed")), sample.n("seek") == 1)
+    }
+    let plan = try XCTUnwrap(CaptionPlan(cases))
+    let queue = try CaptionScheduler(plan.windows)
+    for sample in cases.list("choices") {
+      let choice = try XCTUnwrap(queue.next(at: sample.n("position"), interrupted: false))
+      XCTAssertEqual(Int(choice.index), sample.n("index"))
+    }
+    for sample in cases.list("progress") {
+      let heard = try XCTUnwrap(sample["completed"] as? [Int])
+      let coverage = plan.coverage(Set(heard))
+      XCTAssertEqual(coverage.heard(in: sample.list("rows").map(SubtitleCue.init)), sample.n("heard"))
+    }
   }
 
   func testCaptionRecoveryDoesNotRetryExplicitCancellationOrBadMedia() {
@@ -28,12 +72,12 @@ final class PlaybackCaptionsTests: XCTestCase {
 
   func testOpeningDoesNotStartRecognitionOrResumeAnUnfinishedRun() {
     let task = PlaybackCaptions.openingTask
-    XCTAssertNil(task(false, false, "watch", false))
-    XCTAssertNil(task(false, false, "translate", false))
-    XCTAssertEqual(task(false, false, "translate", true), "translate")
-    XCTAssertEqual(task(false, false, "watch", true), "translate")
-    XCTAssertEqual(task(false, true, "watch", false), "watch")
-    XCTAssertEqual(task(true, false, "none", false), "watch")
+    XCTAssertNil(task(false, false, .watch, false))
+    XCTAssertNil(task(false, false, .translate, false))
+    XCTAssertEqual(task(false, false, .translate, true), .translate)
+    XCTAssertEqual(task(false, false, .watch, true), .translate)
+    XCTAssertEqual(task(false, true, .watch, false), .watch)
+    XCTAssertEqual(task(true, false, .none, false), .watch)
   }
 
   func testReadinessAndSeriesSelection() {

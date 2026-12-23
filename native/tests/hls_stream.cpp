@@ -1,4 +1,6 @@
 #include "core.hpp"
+#include "network/stream.hpp"
+#include "job.hpp"
 #include "kotolia_core.h"
 
 

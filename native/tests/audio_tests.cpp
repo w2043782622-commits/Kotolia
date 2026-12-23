@@ -91,13 +91,39 @@ std::vector<uint8_t> load(const std::string &path) {
     return {std::istreambuf_iterator<char>(file), {}};
 }
 
+// Supply just the first two thirds of a low-bitrate 15s stream. The reader
+// must yield audio without waiting for EOF or a new live segment.
+static void check_live_audio_start(const std::vector<uint8_t> &data) {
+    TestSession session(KT_AUDIO_MPEG_TS, -1);
+    const auto limit = int64_t(data.size()) * 2 / 3;
+    int64_t position = 0;
+    while (true) {
+        const auto event = session.next();
+        if (event.kind == KT_AUDIO_OPENED) continue;
+        if (event.kind == KT_AUDIO_PCM) {
+            CHECK(event.first_frame == 0 && event.count > 0);
+            std::printf("Live TS first audio after %lld bytes\n", (long long)position);
+            return;
+        }
+        CHECK(event.kind == KT_AUDIO_READ && event.byte_offset == position);
+        const auto count = std::min<int64_t>(event.count, limit - position);
+        CHECK(count > 0);
+        CHECK(kt_audio_supply(session.handle, session.generation, event.request, KT_AUDIO_BYTES,
+                              data.data() + position, int(count)) == KT_AUDIO_OK);
+        position += count;
+    }
+}
+
 void check_subtitles();
+void check_schedule(const std::string &path);
 
 int main(int argc, char **argv) {
     CHECK(argc == 2);
     setbuf(stdout, nullptr);
     check_subtitles();
+    check_schedule(std::string(argv[1]) + "/caption-scheduling.json");
     const std::string dir = std::string(argv[1]) + "/";
+    check_live_audio_start(load(dir + "live-tone.ts"));
     for (auto [file, format] : {std::pair{"tone.mp4", KT_AUDIO_MP4}, {"clip.mp4", KT_AUDIO_MP4},
          {"tone.webm", KT_AUDIO_WEBM}, {"tone.flv", KT_AUDIO_FLV},
          {"tone.ts", KT_AUDIO_MPEG_TS}, {"late-audio.ts", KT_AUDIO_MPEG_TS}, {"fragmented.mp4", KT_AUDIO_MP4}}) {

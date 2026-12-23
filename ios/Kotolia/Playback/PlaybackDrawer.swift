@@ -3,10 +3,10 @@ import AVFoundation
 
 /// Keep temporary playback choices with the media session across layout changes.
 struct PlaybackOptions {
-  var mode = UserDefaults.standard.string(forKey: "subtitleMode") ?? "bilingual"
+  var mode = UserDefaults.standard[.subtitleMode]
   var lastMode = "bilingual"
   var fontSize: Double = {
-    let saved = UserDefaults.standard.double(forKey: "font")
+    let saved = UserDefaults.standard[.font]
     return saved.isFinite && saved > 0 ? saved : 18
   }()
   var speed = 1.0
@@ -26,18 +26,18 @@ struct PlaybackOptions {
 
 struct PlaybackDrawer: View {
   @Binding var options: PlaybackOptions
-  let media: Record
+  let media: MediaRecord
   let fullscreen: Bool
   let live: Bool
   let player: AVPlayer
   let openStudio: () -> Void
   @EnvironmentObject private var store: LibraryStore
-  @AppStorage("holdSpeed") private var holdSpeed = 3.0
+  @AppStorage(.holdSpeed) private var holdSpeed: Double
   var body: some View {
     PlaybackSettingsPanel(presented: options.drawer, close: { options.drawer = false }) {
       if fullscreen { PlaybackActions(media: media, live: live) }
     } content: {
-      if fullscreen && media.isEpisode { Section { PlaybackEpisodes(media: media) } }
+      if fullscreen && media.row.isEpisode { Section { PlaybackEpisodes(media: media) } }
       PlaybackPreferences(speed: $options.speed, hold: $holdSpeed, fit: $options.fit,
                           zoom: Binding(get: { options.zoom }, set: { options.setZoom($0) }))
       Section {
@@ -49,10 +49,10 @@ struct PlaybackDrawer: View {
         }
         subtitleSettings
       }
-      if !live && store.media.contains(where: { $0.identifier == media.identifier }) {
+      if !live && store.media.contains(where: { $0.identifier == media.id }) {
         Section {
           Button {
-            store.captureCover(media.identifier, player: player)
+            store.captureCover(media.id, player: player)
             options.drawer = false
           } label: { Label("Use current frame as cover", systemImage: "photo") }
         }

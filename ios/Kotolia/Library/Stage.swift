@@ -133,7 +133,7 @@ private struct StageTitle: View {
   let actions: LibraryActions
   @EnvironmentObject private var store: LibraryStore
   @Environment(\.dynamicTypeSize) private var typeSize
-  @AppStorage("target") private var target = "zh-CN"
+  @AppStorage(.target) private var target: String
   @State private var line: (translation: String, text: String)?
   @State private var pickingCover: String?
   @State private var rename: DisplayNameEdit?
@@ -170,7 +170,7 @@ private struct StageTitle: View {
             Button { actions.remote(video.serverID ?? "", title, false) } label: { circle("info") }.accessibilityLabel("About this film")
           }
         } else {
-        Button { store.change("favorite", ["id": video.identifier]) } label: {
+        Button { store.change(.toggleFavorite(video.identifier)) } label: {
           circle(starred ? "star.fill" : "star")
         }.accessibilityLabel(starred ? "Remove from favorites" : "Add to favorites")
         if video.isEpisode {
@@ -205,8 +205,8 @@ private struct StageTitle: View {
   /// The line that was on screen when playback stopped, in both languages.
   private func readLastLine() async {
     line = nil
-    guard video.n("tracks") > 0, video.n("position") > 0,
-          let view = try? await Core.call("studio", ["id": video.identifier, "target": target]), !Task.isCancelled else { return }
+    guard MediaRecord(row: video).hasSubtitleVersions, video.n("position") > 0,
+          let view = try? await Core.call(.studio(video.identifier, target: target)), !Task.isCancelled else { return }
     let time = video.n("position") - view.n("offset")
     guard let row = view.list("rows").last(where: { $0.n("start") <= time }),
           !row.s("translation").isEmpty || !row.s("text").isEmpty else { return }

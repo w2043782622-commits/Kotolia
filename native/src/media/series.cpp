@@ -1,4 +1,5 @@
 #include "series.hpp"
+#include "hash.hpp"
 #include <algorithm>
 #include <vector>
 #include <regex>

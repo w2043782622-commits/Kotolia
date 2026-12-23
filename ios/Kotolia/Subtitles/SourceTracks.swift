@@ -25,13 +25,13 @@ private struct CaptionReader {
 
 enum SourceTracks {
   @MainActor
-  static func discover(_ item: Record, target: String, transfer: PlaybackDownload? = nil) async throws -> [Record] {
-    if item.s("kind") != "online_stream" {
-      return try await Core.call("embeddedTracks", ["id":item.identifier,"target":target],
-                                 original: item["original"] as? OriginalVideo).list("tracks")
+  static func discover(_ item: MediaRecord, target: String, transfer: PlaybackDownload? = nil) async throws -> [SubtitleTrack] {
+    if !item.stream {
+      return try await Core.call(.embeddedTracks(item.id, target: target),
+                                 original: item.original).list("tracks").map(SubtitleTrack.init)
     }
-    let base = try webURL(item.s("url"))
-    var tracks = item.list("webTracks").filter { $0.n("associated") == 1 }
+    let base = try webURL(item.url)
+    var tracks = item.row.list("webTracks").filter { $0.n("associated") == 1 }
     var reader = CaptionReader()
     var master: String?
     if base.pathExtension.lowercased() == "m3u8" {
@@ -44,42 +44,56 @@ enum SourceTracks {
       } else { master = try? await reader.read(base) }
     }
     if let master, master.contains("TYPE=SUBTITLES"),
-       let plan = try? await Core.call("captionPlan", ["content":master,"target":target]) {
+       let plan = try? await Core.call(.playlistTracks(master, target: target)) {
       for var t in plan.list("tracks") {
         guard let url = try? webURL(t.s("url"), relativeTo:base) else { continue }
         t["url"] = url.absoluteString
         tracks.append(t)
       }
     }
-    return try await Core.call("captionPlan", ["tracks":tracks, "target":target]).list("tracks")
+    return try await Core.call(.rankTracks(tracks, target: target)).list("tracks").map(SubtitleTrack.init)
   }
 
-  static func load(_ item: Record, track: Record, manual: Bool) async throws -> Record {
-    var request: Record = ["id":item.identifier,"manualTrack":manual]
-    if let index = track["index"] {
-      request["index"] = index
-      return try await Core.call("embeddedTracks", request, original: item["original"] as? OriginalVideo)
+  private static func checkSelection(_ current: () -> Bool) throws {
+    try Task.checkCancellation()
+    guard current() else { throw CancellationError() }
+  }
+
+  @MainActor
+  static func load(_ item: MediaRecord, track: SubtitleTrack, generation: Int? = nil,
+                   current: () -> Bool) async throws -> Record {
+    try checkSelection(current)
+    let selection = TrackSelection(generation: generation)
+    if let index = track.index {
+      return try await Core.call(.useEmbeddedTrack(item.id, index: index, selection: selection), original: item.original)
     }
-    let url = try webURL(track.s("url"))
+    let url = try webURL(track.url)
     var reader = CaptionReader()
-    let text = try await reader.read(url)
+    let segments = try await textSegments(url, current: current) { try await reader.read($0) }
+    try checkSelection(current)
+    return try await Core.call(.useText(item.id, segments: segments, language: track.language, selection: selection))
+  }
+
+  @MainActor
+  static func textSegments(_ url: URL, current: () -> Bool,
+                           read: (URL) async throws -> String) async throws -> [Record] {
+    let text = try await read(url)
+    try checkSelection(current)
     var segments = [Record]()
     if text.hasPrefix("#EXTM3U") {
-      let plan = try await Core.call("captionPlan", ["content":text])
+      let plan = try await Core.call(.playlistParts(text))
       let deadline = Date().addingTimeInterval(18)
       for part in plan.list("parts") {
-        try Task.checkCancellation()
+        try checkSelection(current)
         let child = try webURL(part.s("url"), relativeTo:url)
         guard child.scheme == url.scheme, child.host == url.host, child.port == url.port,
               Date() < deadline else { throw URLError(.badURL) }
-        let content = try await reader.read(child)
+        let content = try await read(child)
         segments.append(["duration":part.n("duration"),"content":content])
       }
     } else { segments = [["content":text]] }
-    try Task.checkCancellation()
-    request["segments"] = segments
-    request["language"] = track.s("language")
-    return try await Core.call("reuseText", request)
+    try checkSelection(current)
+    return segments
   }
 }
 

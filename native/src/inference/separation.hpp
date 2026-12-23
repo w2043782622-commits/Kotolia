@@ -1,4 +1,5 @@
 #pragma once
+#include "job.hpp"
 #include "core.hpp"
 #include <array>
 #include <map>

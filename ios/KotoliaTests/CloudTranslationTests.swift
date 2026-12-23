@@ -391,7 +391,7 @@ final class CloudTranslationTests: XCTestCase {
   }
 
   func testSourceCompletionSurfacesRemainingTranslationProgress() {
-    let coverage = WindowCoverage(windows: [["anchor": 0, "end": 30000]], completed: [0])
+    let coverage = WindowCoverage(ranges: [0..<30000], completed: [0])
     var status = CaptionProgress(phase: "recognize", required: 50, translated: 10, coverage: coverage, streaming: true)
     XCTAssertEqual(status.fraction, 1)
     status.finishSource()
@@ -406,12 +406,12 @@ final class CloudTranslationTests: XCTestCase {
       "rows": [["edited": 1, "translation": "二"], ["edited": 1, "translation": ""],
                ["edited": 0, "translation": "三"]],
     ]
-    let same = CloudRebuildEstimate(studio: studio, target: "ja", profile: syntheticProfile())
+    let same = CloudRebuildEstimate(snapshot: SubtitleSnapshot(studio), target: "ja", profile: syntheticProfile())
     XCTAssertEqual(same.keepingEdits, 2)
     XCTAssertEqual(same.includingEdits, 3)
     XCTAssertEqual(same.retries, 2)
     XCTAssertTrue(same.provider.contains("Sample"))
-    let different = CloudRebuildEstimate(studio: studio, target: "en", profile: syntheticProfile())
+    let different = CloudRebuildEstimate(snapshot: SubtitleSnapshot(studio), target: "en", profile: syntheticProfile())
     XCTAssertEqual(different.keepingEdits, 3)
   }
 
@@ -426,12 +426,12 @@ final class CloudTranslationTests: XCTestCase {
     XCTAssertEqual(reopened.count(run: "run", target: "en"), 0)
     XCTAssertEqual(reopened.count(run: "other", target: "ja"), 0)
     var studio: Record = ["run": "run", "translation": "a", "required": 23, "translated": 22]
-    XCTAssertEqual(reopened.visibleCount(studio: studio, target: "ja"), 1)
+    XCTAssertEqual(reopened.visibleCount(studio: SubtitleSnapshot(studio), target: "ja"), 1)
     studio["translation"] = "b"
-    XCTAssertEqual(reopened.visibleCount(studio: studio, target: "ja"), 0)
+    XCTAssertEqual(reopened.visibleCount(studio: SubtitleSnapshot(studio), target: "ja"), 0)
     studio["translation"] = "a"
     studio["translated"] = 23
-    XCTAssertEqual(reopened.visibleCount(studio: studio, target: "ja"), 0)
+    XCTAssertEqual(reopened.visibleCount(studio: SubtitleSnapshot(studio), target: "ja"), 0)
     reopened.mark(0, run: "run", target: "ja")
     XCTAssertEqual(CloudFailures(defaults: defaults).count(run: "run", target: "ja"), 0)
   }

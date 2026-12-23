@@ -9,9 +9,12 @@ with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     (root / 'media').mkdir()
 
-    def call(op, **args):
+    def call(op, error=None, **args):
         result = json.loads(subprocess.check_output([cli, root], input=json.dumps(dict(op=op, **args)).encode()))
-        assert 'error' not in result, result
+        if error:
+            assert result.get('errorCode') == error, (op, result)
+        else:
+            assert 'error' not in result, result
         return result
 
     srt = '1\n00:00:01,000 --> 00:00:02,400\nHello 你好\n\n'
@@ -46,6 +49,31 @@ with tempfile.TemporaryDirectory() as tmp:
             chosen = next(run for run in back['runs'] if run['id']==back['run'])
             assert len(back['runs'])==2 and chosen['track']==str(tracks[0]['index']), chosen
         assert next(run for run in back['runs'] if run['id']==original)['track']==''
+        # After A -> B -> A a late cached track and a late new rendition must both be ignored.
+        manual = call('save', id=key, target='zh-CN', rows=[
+            dict(start=1000, end=2400, text='Manual line', translation='已校对译文')])
+        generation = manual['selectionGeneration']
+        call('studio', id=key, run=back['run'])
+        current = call('studio', id=key, run=manual['run'], translation=manual['translation'])
+        assert current['selectionGeneration'] > generation
+        assert current['rows'][0]['translation'] == '已校对译文'
+        call('embeddedTracks', id=key, index=tracks[0]['index'], manualTrack=True,
+             selectionGeneration=generation, error='invalid_version')
+        delayed = [dict(content=srt.replace('Hello 你好', 'Delayed track'))]
+        call('reuseText', id=key, language='en', segments=delayed, manualTrack=True,
+             selectionGeneration=generation, error='invalid_version')
+        unchanged = call('studio', id=key)
+        for field in ('run', 'translation', 'selectionGeneration', 'runs', 'rows'):
+            assert unchanged[field] == current[field], field
+        call('reuseText', id=key, language='en', segments=delayed, manualTrack=True,
+             selectionGeneration=current['selectionGeneration'])
+        fresh = call('studio', id=key)
+        assert len(fresh['runs']) == len(current['runs']) + 1 and fresh['rows'][0]['text'] == 'Delayed track'
+        call('embeddedTracks', id=key, index=tracks[0]['index'], manualTrack=True,
+             selectionGeneration=fresh['selectionGeneration'])
+        assert call('studio', id=key)['run'] == back['run']
+        recovered = call('studio', id=key, run=manual['run'], translation=manual['translation'])
+        assert recovered['rows'] == current['rows']
     master = '#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",LANGUAGE="ja",URI="ja.m3u8"\n'
     master += '#EXT-X-STREAM-INF:BANDWIDTH=123,SUBTITLES="s"\nvideo.m3u8\n'
     assert call('captionPlan',content=master)['tracks'][0]['url']=='ja.m3u8'
@@ -55,6 +83,11 @@ with tempfile.TemporaryDirectory() as tmp:
     view=call('studio',id=key,target='ja')
     assert view['runs'][0]['track']=='ja', view['runs']
     assert [row['start'] for row in view['rows']]==[1000,6000] and not view['needsTranslation'],view
+    first = call('add', url='https://video.example.org/first.m3u8', title='First manual track')['id']
+    assert call('studio', id=first)['selectionGeneration'] == 0
+    call('reuseText', id=first, language='ja', segments=segments, manualTrack=True, selectionGeneration=0)
+    assert call('studio', id=first)['selectionGeneration'] == 1
+    print('Stale and current manual track selections passed')
     print('MP4/MKV, ASS, language, source protection and WebVTT timestamps passed')
     # One 4x2 white rectangle at (100, 200), followed by a clear display.
     import struct

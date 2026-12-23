@@ -8,9 +8,8 @@ struct PackDownload: Codable {
   var verifying = false
   var automatic: Bool?
   var fraction: Double { min(1, Double(bytes) / Double(max(1, total))) }
-  static let key = "pausedModelPack"
-  static func restored() -> Self? {
-    guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+  static func restored(_ defaults: UserDefaults = .standard) -> Self? {
+    guard let data = defaults[.pausedModelPack] else { return nil }
     return try? JSONDecoder().decode(Self.self, from: data)
   }
 }
@@ -28,7 +27,7 @@ struct ModelSetup: Identifiable {
   let selection: Selection
   let resources: SubtitleResources
 
-  init?(id: String, catalog: [Record], packs: [Record]) {
+  init?(id: String, catalog: [ModelRecord], packs: [Record]) {
     let ids: [String]
     if id.hasPrefix("prepare:") {
       selection = .keepCurrent
@@ -42,7 +41,7 @@ struct ModelSetup: Identifiable {
       ids = pack.list("members").map(\.identifier)
     }
     let members = ids.compactMap { id in
-      catalog.first { $0.identifier == id && $0.n("unavailable") == 0 }
+      catalog.first { $0.identifier == id && !$0.unavailable }
     }
     guard !ids.isEmpty, members.count == ids.count, Set(ids).count == ids.count else { return nil }
     self.id = id
@@ -51,8 +50,8 @@ struct ModelSetup: Identifiable {
 
   func resuming(automatic: Bool, localTranslation: Bool) -> ModelSetup? {
     guard automatic, !localTranslation, selection == .keepCurrent else { return self }
-    let retained = resources.models.filter { $0.s("category") != "translation" }
-    guard retained.contains(where: { $0.n("ready") == 0 }) else { return nil }
+    let retained = resources.models.filter { $0.category != "translation" }
+    guard retained.contains(where: { !$0.ready }) else { return nil }
     return ModelSetup(id: "prepare:" + retained.map(\.identifier).joined(separator: ","),
                       catalog: retained, packs: [])
   }
@@ -66,12 +65,12 @@ struct ModelSetup: Identifiable {
   }
 }
 
-extension LibraryStore {
+extension ModelHost {
   func setup(_ id: String) -> ModelSetup? {
-    ModelSetup(id: id, catalog: models, packs: state.list("modelPacks"))
+    ModelSetup(id: id, catalog: models, packs: state.modelPacks)
   }
 
-  func preparationPlan(_ missing: [Record]) -> ModelSetup? {
+  func preparationPlan(_ missing: [ModelRecord]) -> ModelSetup? {
     if let paused = packDownload, paused.paused, let prior = setup(paused.id),
        prior.selection == .keepCurrent,
        Set(prior.resources.missing.map(\.identifier)) == Set(missing.map(\.identifier)) {
@@ -81,7 +80,7 @@ extension LibraryStore {
     return setup(key)
   }
 
-  func prepareResources(_ missing: [Record]) {
+  func prepareResources(_ missing: [ModelRecord]) {
     if let request = preparationPlan(missing) { useSetup(request) }
   }
 
@@ -102,51 +101,26 @@ extension LibraryStore {
 
   func useSetup(_ setup: ModelSetup, automatic: Bool = false, ready: @escaping () -> Void = {}) {
     guard !hasActiveTask else { return }
-    let remaining = setup.resources.downloadBytes
-    let previous = packDownload?.id == setup.id ? packDownload : nil
-    let suspended = previous == nil ? packDownload : nil
-    let total = max(remaining, previous?.total ?? 0)
-    let base = total - remaining
-    let prefs = UserDefaults.standard
-    var checkpoint = PackDownload(id: setup.id, total: total,
-                                  bytes: max(base, previous?.bytes ?? 0), paused: true)
-    checkpoint.automatic = automatic
-    if total > 0 { prefs.set(try? JSONEncoder().encode(checkpoint), forKey: PackDownload.key) }
-    checkpoint.paused = false
-    packDownload = checkpoint
-    perform(AppLanguage.text("Preparing download…")) {
+    let base = modelManager.begin(setup.id, remaining: setup.resources.downloadBytes, automatic: automatic)
+    perform(.models, AppLanguage.text("Preparing download…")) {
       var applied = false
-      defer {
-        if applied {
-          self.packDownload = suspended
-          if let suspended {
-            prefs.set(try? JSONEncoder().encode(suspended), forKey: PackDownload.key)
-          } else {
-            prefs.removeObject(forKey: PackDownload.key)
-          }
-        } else if var paused = self.packDownload {
-          paused.paused = true
-          paused.verifying = false
-          self.packDownload = paused
-          prefs.set(try? JSONEncoder().encode(paused), forKey: PackDownload.key)
-        }
-      }
+      defer { self.modelManager.finish(applied: applied) }
       var offset = base
       for model in setup.resources.missing {
         try Task.checkCancellation()
-        self.packDownload?.verifying = false
+        self.modelManager.verifying(false)
         try await self.install(model, packOffset: offset)
-        offset += model.n("size")
+        offset += model.transferBytes
       }
       if setup.selection != .keepCurrent, setup.resources.models.contains(where: {
-        $0.s("category") == "translation" && $0.identifier != self.modelID("translation")
+        $0.category == "translation" && $0.identifier != self.modelID("translation")
       }) {
-        _ = try await Core.call("releaseTranslation")
+        _ = try await Core.call(.releaseTranslation)
       }
       try Task.checkCancellation()
       setup.commit(to: SubtitlePreferences())
       SubtitlePreferences().finishSplitOverlap(setup.resources.models)
-      if setup.selection == .selectModel, setup.resources.models.first?.s("category") == "translation",
+      if setup.selection == .selectModel, setup.resources.models.first?.category == "translation",
          self.cloudEnabled {
         self.setCloudEnabled(false)
       }
@@ -158,9 +132,6 @@ extension LibraryStore {
   }
 
   func discardPausedSetup() {
-    guard packDownload?.paused == true else { return }
-    packDownload = nil
-    UserDefaults.standard.removeObject(forKey: "splitOverlapPending")
-    UserDefaults.standard.removeObject(forKey: PackDownload.key)
+    modelManager.discardPaused()
   }
 }

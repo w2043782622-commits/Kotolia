@@ -1,13 +1,17 @@
 #pragma once
+#include "hash.hpp"
+#include "hls.hpp"
 
 #include "core.hpp"
 #include <algorithm>
+#include <atomic>
 #include <unistd.h>
 #include <chrono>
 #include <condition_variable>
 #include <fstream>
 #include <iomanip>
 #include <map>
+#include <mutex>
 #include <sstream>
 
 namespace kt {

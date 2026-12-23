@@ -3,6 +3,85 @@ import XCTest
 
 @MainActor
 final class DownloadTests: XCTestCase {
+  func testLateTransferCleanupCannotRemoveTheNextWaitOrPreview() throws {
+    let url = try XCTUnwrap(URL(string: "https://example.org/movie.mp4"))
+    let store = LibraryStore()
+    let previous = PlaybackDownload(url, "Test", 0, "old")
+    previous.endpoint = "old"
+    let current = PlaybackDownload(url, "Test", 0, "new")
+    current.endpoint = "active"
+    store.select(["id": "movie", "waitingForCache": current.token, "position": 80])
+    store.pendingPlayback = current.token
+    store.attachPreview(previous)
+    store.detachPreview(previous)
+    XCTAssertEqual(store.selectedMedia?.cacheToken, current.token)
+    XCTAssertEqual(store.pendingPlayback, current.token)
+    store.attachPreview(current)
+    store.detachPreview(previous)
+    XCTAssertEqual(store.selectedMedia?.preview, current.endpoint)
+    XCTAssertNil(store.selectedMedia?.row["waitingForCache"])
+    store.detachPreview(current)
+    XCTAssertNil(store.selectedMedia?.row["preview"])
+    XCTAssertEqual(store.selectedMedia?.position, 80)
+    XCTAssertNil(store.pendingPlayback)
+  }
+
+  func testLivePreviewOverridesFinitePageDurationOnlyForInlineCaptions() throws {
+    let source = try XCTUnwrap(URL(string: "https://example.org/event.m3u8"))
+    let preview = PlaybackDownload(source, "Test", 0, "event")
+    preview.endpoint = "local-preview"
+    let page: Record = ["duration": 30_000, "webCaptionSource": source.absoluteString, "waitingForCache": preview.token]
+    XCTAssertEqual(MediaRecord(row: page).withPreview(preview.endpoint, live: preview.live).row.n("webLive"), 0)
+    preview.markLive()
+    let ready = MediaRecord(row: page).withPreview(preview.endpoint, live: preview.live).row
+    XCTAssertEqual(ready.n("webLive"), 1)
+    XCTAssertEqual(ready.s("preview"), preview.endpoint)
+    XCTAssertNil(ready["waitingForCache"])
+    XCTAssertEqual(page.s("waitingForCache"), preview.token)
+    XCTAssertNil(MediaRecord(row: ["url": source.absoluteString]).withPreview(preview.endpoint, live: preview.live).row["webLive"])
+  }
+
+  func testOnlyDisposablePreviewIsCancelledWhenPlayerCloses() async throws {
+    var downloads = DownloadManager()
+    let saved = PlaybackDownload(URL(string: "https://example.org/saved.mp4")!, "Test", 0, "saved")
+    saved.preparePreview()
+    saved.mediaID = "original"
+    saved.worker = Task { @MainActor in }
+    downloads.preview = saved
+    downloads.promote(saved)
+    downloads.discardPreview()
+    XCTAssertNil(downloads.preview)
+    XCTAssertTrue(saved.onDemand && saved.promoted)
+    XCTAssertFalse(saved.streaming)
+    XCTAssertFalse(try XCTUnwrap(saved.worker).isCancelled)
+    XCTAssertTrue(downloads.matching(source: nil, media: "original") === saved)
+    XCTAssertTrue(downloads.matching(source: saved.source.absoluteString, media: "") === saved)
+    let temporary = PlaybackDownload(URL(string: "https://example.org/other.mp4")!, "Test", 0, "temporary")
+    XCTAssertTrue(downloads.existing(key: saved.key, source: temporary.source, media: "") === saved)
+    temporary.worker = Task { @MainActor in }
+    downloads.preview = temporary
+    downloads.discardPreview()
+    XCTAssertTrue(try XCTUnwrap(temporary.worker).isCancelled)
+    XCTAssertEqual(downloads.transfers.count, 1)
+    XCTAssertTrue(downloads.remove(saved))
+    XCTAssertFalse(downloads.remove(saved))
+  }
+
+  func testCancelledTicketDoesNotConsumeCapacity() async {
+    var downloads = DownloadManager()
+    let cancelled = PlaybackDownload(URL(string: "https://example.org/1.mp4")!, "Test", 0, "cancelled")
+    cancelled.enqueue()
+    cancelled.worker = Task { @MainActor in }
+    cancelled.worker?.cancel()
+    let next = PlaybackDownload(URL(string: "https://example.org/2.mp4")!, "Test", 0, "next")
+    next.enqueue()
+    downloads.add(cancelled)
+    downloads.add(next)
+    downloads.admit()
+    XCTAssertTrue(cancelled.queued)
+    XCTAssertFalse(next.queued)
+  }
+
   func testQueueFillsVacanciesInOrder() async throws {
     let store = LibraryStore()
     let saved = UserDefaults.standard.object(forKey: "videoLimit")
@@ -11,19 +90,22 @@ final class DownloadTests: XCTestCase {
     let videos = (0..<6).map { index in
       PlaybackDownload(URL(string: "https://example.org/\(index).mp4")!, "Test", 0, UUID().uuidString)
     }
-    for video in videos { video.queued = true }
-    store.transfers = videos
-    store.startQueuedDownloads()
+    for video in videos { video.enqueue() }
+    for video in videos { store.downloads.add(video) }
+    store.downloads.admit()
     XCTAssertEqual(videos.map(\.queued), [false, false, false, true, true, true])
-    videos[1].completed = true
-    store.startQueuedDownloads()
+    videos[1].beginFinalization()
+    XCTAssertFalse(store.downloads.hasRoom)
+    videos[1].complete()
+    XCTAssertTrue(videos[1].finalizing)
+    store.downloads.admit()
     XCTAssertFalse(videos[3].queued)
     XCTAssertTrue(videos[4].queued)
     UserDefaults.standard.set(1, forKey: "videoLimit")
-    store.startQueuedDownloads()
+    store.downloads.admit()
     XCTAssertTrue(videos[4].queued)
     UserDefaults.standard.set(6, forKey: "videoLimit")
-    store.startQueuedDownloads()
+    store.downloads.admit()
     XCTAssertFalse(videos.contains(where: { $0.queued }))
   }
 

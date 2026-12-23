@@ -1,5 +1,9 @@
 package com.siulyn.kotolia.browser
 
+import com.siulyn.kotolia.core.Settings
+import com.siulyn.kotolia.core.get
+import com.siulyn.kotolia.core.set
+import androidx.core.content.edit
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -39,19 +43,19 @@ internal class WebTab(url: String, title: String = "") {
 }
 
 internal class BrowserTabs(private val prefs: SharedPreferences) {
-    var showOnHome by mutableStateOf(prefs.getBoolean("exploreTabs", true))
+    var showOnHome by mutableStateOf(prefs[Settings.exploreTabs])
         private set
-    var hidden by mutableStateOf(prefs.getStringSet("hiddenBookmarks", null).orEmpty().toSet())
+    var hidden by mutableStateOf(prefs[Settings.hiddenBookmarks])
         private set
 
     fun displayTabs(show: Boolean) {
         showOnHome = show
-        prefs.edit().putBoolean("exploreTabs", show).apply()
+        prefs.edit { this[Settings.exploreTabs] = show }
     }
 
     fun hideShortcut(id: String, hide: Boolean) {
         hidden = if (hide) hidden + id else hidden - id
-        prefs.edit().putStringSet("hiddenBookmarks", hidden).apply()
+        prefs.edit { this[Settings.hiddenBookmarks] = hidden }
     }
 
     val pages = mutableStateListOf<WebTab>()
@@ -60,7 +64,7 @@ internal class BrowserTabs(private val prefs: SharedPreferences) {
     private val previews = mutableListOf<WebTab>()
 
     init {
-        val data = runCatching { JSONArray(prefs.getString("browserTabs", "[]")) }.getOrNull() ?: JSONArray()
+        val data = runCatching { JSONArray(prefs[Settings.browserTabs]) }.getOrNull() ?: JSONArray()
         for (i in 0 until data.length()) {
             val item = data.optJSONObject(i) ?: continue
             val link = item.optString("url")
@@ -76,7 +80,7 @@ internal class BrowserTabs(private val prefs: SharedPreferences) {
     private fun save() {
         val data = JSONArray()
         pages.forEach { data.put(JSONObject().put("url", it.url).put("title", it.title)) }
-        prefs.edit().putString("browserTabs", data.toString()).apply()
+        prefs.edit { this[Settings.browserTabs] = data.toString() }
     }
 
     fun update(tab: WebTab, url: String, title: String) {

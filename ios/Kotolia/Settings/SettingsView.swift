@@ -5,9 +5,9 @@ struct SettingsView: View {
     case appearance, playback, subtitles, models, browser, servers, downloads, about
   }
 
-  @AppStorage("target") private var target = "zh-CN"
-  @AppStorage("autoTranslate") private var autoTranslate = true
-  @AppStorage("subtitleMode") private var mode = "bilingual"
+  @AppStorage(.target) private var target: String
+  @AppStorage(.autoTranslate) private var autoTranslate: Bool
+  @AppStorage(.subtitleMode) private var mode: String
   /// Shows one server in the library.
   let openServer: (String) -> Void
   @EnvironmentObject private var store: LibraryStore
@@ -143,8 +143,8 @@ struct SettingsRowLabel: View {
 }
 
 private struct AppearanceSettings: View {
-  @AppStorage(AppLanguage.key) private var appLanguage = AppLanguage.system
-  @AppStorage("theme") private var theme = "system"
+  @AppStorage(.appLanguage) private var appLanguage: AppLanguage
+  @AppStorage(.theme) private var theme: String
 
   var body: some View {
     PageForm {

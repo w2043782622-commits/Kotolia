@@ -45,16 +45,28 @@ const script = name => fs.readFileSync(__dirname + "/../resources/web/" + name +
     assert.ok(key);
     const start=kind=>page.evaluate(script("capture")+"("+JSON.stringify(key)+",'"+kind+"','test')");
     const session="document[Symbol.for('kotolia.webPlayer')].sessions.get('test')";
-    async function drain() {
+    async function drain(recording = false) {
       const parts=[];
+      let bytes=0, stopped=false;
       for(let i=0;i<250;i++){
         const row=await page.evaluate(session+".read()");
         assert.ok(!row.error);
         if(row.done) {
           await page.evaluate(session+".cancel()");
+          if(recording) assert.ok(stopped, "Recording ended before the stop request");
           return Buffer.concat(parts);
         }
-        if(row.data) parts.push(Buffer.from(row.data,"base64"));
+        if(row.data) {
+          const chunk=Buffer.from(row.data,"base64");
+          parts.push(chunk);
+          bytes+=chunk.length;
+        }
+        // Pull while recording just like the clients. Some encoders only flush
+        // on stop, so reserve the last 100 polls for the final recording data.
+        if(recording && !stopped && (bytes>500 || i===149)) {
+          await page.evaluate(session+".stop()");
+          stopped=true;
+        }
         await page.waitForTimeout(20);
       }
       assert.fail("Session did not finish");
@@ -65,9 +77,8 @@ const script = name => fs.readFileSync(__dirname + "/../resources/web/" + name +
     assert.match((await drain()).toString(),/00:00:00.000 --> 00:00:01.000\nExample/);
     for (const mode of ["audio","record"]) {
       assert.equal(await start(mode),true);
-      await page.waitForTimeout(1250);
-      await page.evaluate(session+".stop()");
-      assert.ok((await drain()).length>500);
+      const captured=await drain(true);
+      assert.ok(captured.length>500, mode+" capture returned "+captured.length+" bytes");
     }
     assert.equal(await start("record"),true);
     await page.evaluate(()=>Object.defineProperty(document.querySelector("video"),"mediaKeys",{value:{}}));

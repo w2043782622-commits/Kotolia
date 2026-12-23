@@ -72,7 +72,7 @@ struct EngineList: View {
 }
 
 struct EngineSetting: View {
-  @AppStorage("searchEngine") private var engine = SearchEngine.Bing
+  @AppStorage(.searchEngine) private var engine: SearchEngine
   @State private var showing = false
   var body: some View {
     Button { showing = true } label: {

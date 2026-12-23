@@ -1,6 +1,6 @@
 import Foundation
 
-extension LibraryStore {
+extension DownloadHost {
   @discardableResult
   func transfer(_ link: URL, to file: URL, expected: Int = 0, limit: Int = .max, video: PlaybackDownload? = nil,
                 packOffset: Int? = nil, playback: Bool = false) async throws -> URL
@@ -11,7 +11,9 @@ extension LibraryStore {
     if video != nil && !forPlayer { try await playbackTraffic.yieldToPlayer(download: true) }
     try Task.checkCancellation()
     func perform() async throws -> URL {
-      try await Transfer(file, expected, limit) { [weak self] delta, bytes, total in
+      let artifact = packOffset.map { _ in modelManager.beginTransfer() }
+      let owner = tasks.owner
+      return try await Transfer(file, expected, limit) { [weak self] delta, bytes, total in
         Task { @MainActor in
           guard let self else { return }
           if let video {
@@ -21,11 +23,13 @@ extension LibraryStore {
               video.bytes = bytes
               video.total = total
             }
-          } else if let packOffset {
-            guard self.downloadingPack, self.packDownload?.verifying == false else { return }
-            self.packDownload?.bytes = packOffset + bytes
-            self.progress = self.packDownload?.fraction ?? 0
-          } else if total > 0 { self.progress = Double(bytes) / Double(total) }
+          } else if self.tasks.owner === owner, let packOffset, let artifact {
+            if let fraction = self.modelManager.received(packOffset + bytes, for: artifact) {
+              self.progress = fraction
+            }
+          } else if self.tasks.owner === owner, total > 0 {
+            self.progress = Double(bytes) / Double(total)
+          }
         }
       }.run(link, lowPriority: !forPlayer && video?.endpoint.isEmpty == true, reportThrottle: video != nil)
     }

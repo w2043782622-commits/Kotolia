@@ -1,5 +1,9 @@
 package com.siulyn.kotolia.library
 
+import com.siulyn.kotolia.core.Settings
+import com.siulyn.kotolia.core.get
+import com.siulyn.kotolia.core.set
+import com.siulyn.kotolia.core.remove
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -32,8 +36,6 @@ import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.shared.clock
 import org.json.JSONArray
 
-private const val recentKey = "libraryRecentQueries"
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LibrarySearch(store: LibraryStore, media: List<RowData>, servers: List<MediaServer>, close: () -> Unit,
@@ -41,14 +43,14 @@ internal fun LibrarySearch(store: LibraryStore, media: List<RowData>, servers: L
     var query by rememberSaveable { mutableStateOf("") }
     var recent by remember {
         mutableStateOf(runCatching {
-            val values = JSONArray(store.prefs.getString(recentKey, "[]"))
+            val values = JSONArray(store.prefs[Settings.recentQueries])
             List(values.length()) { values.getString(it) }
         }.getOrDefault(emptyList()))
     }
     fun update(values: List<String>) {
         recent = values
         store.prefs.edit {
-            if (values.isEmpty()) remove(recentKey) else putString(recentKey, JSONArray(values).toString())
+            if (values.isEmpty()) remove(Settings.recentQueries) else this[Settings.recentQueries] = JSONArray(values).toString()
         }
     }
     fun commit() {

@@ -1,5 +1,8 @@
 package com.siulyn.kotolia.downloads
 
+import com.siulyn.kotolia.core.CoreCommand
+import com.siulyn.kotolia.core.DownloadRecord
+import com.siulyn.kotolia.core.MediaRecord
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,7 +27,6 @@ import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.RowData
-import com.siulyn.kotolia.core.list
 import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.library.AssignSeries
 import com.siulyn.kotolia.library.CoverOrigin
@@ -56,24 +58,24 @@ private fun amount(bytes: Long) = when {
 }
 
 /** A transfer sits at the time it began, a saved film at the time it finished. */
-private class DownloadEntry(val record: RowData, val isTask: Boolean) {
-    val id = record.s("id")
-    val time = record.optLong(if (isTask) "created_at" else "downloadedAt")
+private sealed class DownloadEntry(val id: String, val time: Long) {
+    class Transfer(val task: DownloadRecord) : DownloadEntry(task.id, task.createdAt)
+    class Saved(val video: MediaRecord) : DownloadEntry(video.id, video.downloadedAt)
 }
 
 /** Everything downloaded or on its way, newest first, under the day it belongs to. */
 @Composable
 internal fun Downloads(store: LibraryStore) {
-    val tasks = store.state.list("tasks")
+    val tasks = store.state.downloads
     val media = store.media
-    val finished = remember(media) { media.filter { it.s("kind") == "downloaded" } }
+    val finished = remember(media) { media.map(::MediaRecord).filter { it.downloaded } }
     val days = remember(tasks, finished) {
-        (tasks.map { DownloadEntry(it, true) } + finished.map { DownloadEntry(it, false) })
+        (tasks.map { DownloadEntry.Transfer(it) } + finished.map { DownloadEntry.Saved(it) })
             .sortedByDescending { it.time }.groupBy { localDay(it.time) }
     }
     val space by produceState<SavedSize?>(null, finished) {
         value = withContext(Dispatchers.IO) {
-            SavedSize(finished.associate { it.s("id") to File(store.root, it.s("path")).length() }, store.root.usableSpace)
+            SavedSize(finished.associate { it.id to File(store.root, it.path).length() }, store.root.usableSpace)
         }
     }
     var removing by remember { mutableStateOf<RowData?>(null) }
@@ -90,9 +92,11 @@ internal fun Downloads(store: LibraryStore) {
                     style = MaterialTheme.typography.titleLarge)
             }
             items(entries, key = { it.id }) { entry ->
-                if (entry.isTask) DownloadRow(store, entry.record, Modifier.animateItem())
-                else SavedFilm(store, entry.record, space?.files?.get(entry.id) ?: 0, Modifier.animateItem()) {
-                    removing = entry.record
+                when (entry) {
+                    is DownloadEntry.Transfer -> DownloadRow(store, entry.task, Modifier.animateItem())
+                    is DownloadEntry.Saved -> SavedFilm(store, entry.video, space?.files?.get(entry.id) ?: 0, Modifier.animateItem()) {
+                        removing = entry.video.row
+                    }
                 }
             }
         }
@@ -124,28 +128,28 @@ private fun SavedSpace(space: SavedSize?) {
 }
 
 @Composable
-private fun SavedFilm(store: LibraryStore, video: RowData, size: Long, modifier: Modifier, remove: () -> Unit) {
+private fun SavedFilm(store: LibraryStore, video: MediaRecord, size: Long, modifier: Modifier, remove: () -> Unit) {
     val press = remember { MutableInteractionSource() }
-    val origin = remember(video.s("id")) { CoverOrigin() }
-    val length = video.optLong("duration")
-    val watched = if (length > 0) (video.optLong("position").toFloat() / length).coerceIn(0f, 1f) else 0f
+    val origin = remember(video.id) { CoverOrigin() }
+    val length = video.duration
+    val watched = if (length > 0) (video.position.toFloat() / length).coerceIn(0f, 1f) else 0f
     Surface(modifier.fillMaxWidth().pressScale(press), shape = MaterialTheme.shapes.large) {
-        Row(Modifier.clickable(press, null, onClickLabel = stringResource(R.string.play)) { store.openMedia(video, origin) }
+        Row(Modifier.clickable(press, null, onClickLabel = stringResource(R.string.play)) { store.openMedia(video.row, origin) }
             .padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(112.dp, 70.dp)) {
-                VideoCover(store, video, Modifier.matchParentSize(), origin = origin)
+                VideoCover(store, video.row, Modifier.matchParentSize(), origin = origin)
                 if (watched > 0f) WatchedBar(watched, Modifier.align(Alignment.BottomCenter).padding(7.dp))
             }
             Column(Modifier.weight(1f).padding(start = 14.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(video.displayTitle, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                Text(video.row.displayTitle, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall)
                 val detail = listOfNotNull(
-                    if (video.isEpisode) stringResource(R.string.library_episode, video.optInt("episode")) else null,
+                    if (video.row.isEpisode) stringResource(R.string.library_episode, video.episode) else null,
                     sizeText(size).takeIf { size > 0 }).joinToString(" · ")
                 if (detail.isNotEmpty()) Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            SavedFilmMenu(store, video, remove)
+            SavedFilmMenu(store, video.row, remove)
         }
     }
 }
@@ -170,19 +174,19 @@ private fun SavedFilmMenu(store: LibraryStore, video: RowData, remove: () -> Uni
 }
 
 @Composable
-private fun DownloadRow(store: LibraryStore, task: RowData, modifier: Modifier) {
-    val key = task.s("id")
+private fun DownloadRow(store: LibraryStore, task: DownloadRecord, modifier: Modifier) {
+    val key = task.id
     val active = store.transfers.find { it.key == key }
-    val bytes = active?.bytes ?: task.optLong("downloaded_bytes")
-    val total = active?.total ?: task.optLong("total_bytes")
-    val done = active?.segments ?: task.optInt("completed_segments")
-    val count = active?.count ?: task.optInt("total_segments")
+    val bytes = active?.bytes ?: task.bytes
+    val total = active?.total ?: task.total
+    val done = active?.segments ?: task.segments
+    val count = active?.count ?: task.count
     val percent = when {
         count > 0 -> done * 100 / count
         total > 0 -> (bytes * 100 / total).toInt().coerceIn(0, 100)
         else -> null
     }
-    val failed = active == null && task.s("status") == "failed"
+    val failed = active == null && task.failed
     val status = when {
         active?.queued == true -> stringResource(R.string.download_queued)
         active?.finalizing == true -> stringResource(R.string.saving)
@@ -201,14 +205,14 @@ private fun DownloadRow(store: LibraryStore, task: RowData, modifier: Modifier) 
     val colors = MaterialTheme.colorScheme
     // The title being saved lends its artwork to the download.
     val film = remember(store.state, task) {
-        JSONObject((store.playableMedia.find { it.s("url").isNotEmpty() && it.s("url") == task.s("url") } ?: JSONObject().put("id", key)).toString())
-            .apply { if (task.s("title").isNotEmpty()) put("title", task.s("title")) }
+        JSONObject((store.playableMedia.find { it.s("url").isNotEmpty() && it.s("url") == task.url } ?: JSONObject().put("id", key)).toString())
+            .apply { if (task.title.isNotEmpty()) put("title", task.title) }
     }
     Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
         Row(Modifier.padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(112.dp, 70.dp).clip(RoundedCornerShape(14.dp))
                 .clickable(playable, stringResource(R.string.play)) {
-                    store.downloadVideo(task.s("url"), task.s("title"), key = key, play = true)
+                    store.downloadVideo(task.url, task.title, key = key, play = true)
                 }.testTag("downloads.play"), contentAlignment = Alignment.Center) {
                 VideoCover(store, film, Modifier.matchParentSize())
                 if (playable) Box(Modifier.size(32.dp).background(Color.Black.copy(.5f), CircleShape), contentAlignment = Alignment.Center) {
@@ -236,7 +240,7 @@ private fun DownloadRow(store: LibraryStore, task: RowData, modifier: Modifier) 
                             { options = false; removing = true })
                     }
                 }
-                FilledTonalIconButton({ store.downloadVideo(task.s("url"), task.s("title"), key = key) }) {
+                FilledTonalIconButton({ store.downloadVideo(task.url, task.title, key = key) }) {
                     Icon(if (failed) Icons.Rounded.Refresh else Icons.Rounded.ArrowDownward,
                         stringResource(if (failed) R.string.cloud_retry else R.string.resume))
                 }
@@ -249,7 +253,7 @@ private fun DownloadRow(store: LibraryStore, task: RowData, modifier: Modifier) 
         if (runCatching { UUID.fromString(key).toString() }.getOrNull() == key && store.transfers.none { it.key == key }) {
             File(store.root, "incoming").listFiles()?.filter { it.name == key || it.name.startsWith("$key.") }
                 ?.forEach { it.deleteRecursively() }
-            store.change("task", "id" to key, "url" to task.s("url"), "status" to "canceled")
+            store.change(CoreCommand.cancelDownload(key, task.url))
         }
     }
 }

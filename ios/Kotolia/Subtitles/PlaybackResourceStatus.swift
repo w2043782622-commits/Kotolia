@@ -23,7 +23,7 @@ struct PlaybackResourceStatus: View {
         Button("Resume") { store.resumePlaybackResources() }
           .buttonStyle(.bordered).disabled(store.hasActiveTask)
           .accessibilityIdentifier("subtitles.resumeResources")
-        Button { store.playbackPreparation = nil } label: {
+        Button { store.forgetPlaybackPreparation() } label: {
           Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel("Keep paused in Models and services")

@@ -1,4 +1,7 @@
-#include "bridge/command.hpp"
+#include "models/catalog.hpp"
+#include "models/install.hpp"
+#include "media/links.hpp"
+#include "caption_task.hpp"
 #include "speaker_session.hpp"
 
 namespace kt {

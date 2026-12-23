@@ -1,4 +1,5 @@
 #include "versions.hpp"
+#include "hash.hpp"
 #include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
@@ -68,6 +69,13 @@ void save_source(Database &db, const J &q, J rows, J *regenerated) {
     const auto trackConfig = J{{"track", trackSource}}.dump();
     db.exec("BEGIN IMMEDIATE");
     if (automaticTrack && q.value("manualTrack",false)) {
+        // Extraction can outlive a later selection, even when it returns to the same run.
+        if (q.contains("selectionGeneration")) {
+            const auto current = db.query("SELECT coalesce((SELECT generation FROM native_selection_generations "
+                                          "WHERE media_id=?),0) AS generation", {media});
+            require(q["selectionGeneration"] == current.at(0).at("generation"),
+                    "Select a subtitle version", "invalid_version");
+        }
         auto cached = db.query("SELECT id FROM transcription_runs WHERE media_id=? AND asr_model_id='Video subtitles' "
                                "AND asr_model_revision=? LIMIT 1", {media, trackHash});
         if (!cached.empty()) {

@@ -1,7 +1,6 @@
 package com.siulyn.kotolia.library
 
 import androidx.compose.runtime.*
-import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.RowData
 import com.siulyn.kotolia.core.list
 import com.siulyn.kotolia.core.s
@@ -31,7 +30,7 @@ internal class RemoteShelf(val server: MediaServer) {
     val categories = androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState()
 }
 
-internal class RemoteShelves(private val store: LibraryStore) {
+internal class RemoteShelves(private val store: ServerHost) {
     var shelves by mutableStateOf(emptyList<RemoteShelf>())
         private set
     private var work: Job? = null

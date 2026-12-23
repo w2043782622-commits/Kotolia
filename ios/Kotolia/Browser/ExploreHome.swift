@@ -85,23 +85,23 @@ struct SiteTile: View {
 
 extension LibraryStore {
   /// Bookmarks and visited pages stay on the device and are matched there.
-  func suggestions(_ query: String, limit: Int = 8) -> [Record] {
+  func suggestions(_ query: String, limit: Int = 8) -> [BookmarkRecord] {
     let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
     var seen = Set<String>()
-    return Array((state.list("bookmarks") + state.list("history")).filter { row in
-      (term.isEmpty || row.s("title").localizedCaseInsensitiveContains(term) || row.s("url").localizedCaseInsensitiveContains(term))
-        && seen.insert(row.s("url")).inserted
+    return Array((state.bookmarks + state.history).filter { row in
+      (term.isEmpty || row.title.localizedCaseInsensitiveContains(term) || row.url.localizedCaseInsensitiveContains(term))
+        && seen.insert(row.url).inserted
     }.prefix(limit))
   }
 }
 
 struct SuggestionRow: View {
-  let row: Record
+  let row: BookmarkRecord
   let open: (URL) -> Void
   var body: some View {
-    if let url = URL(string: row.s("url")) {
+    if let url = URL(string: row.url) {
       let host = url.host ?? ""
-      let title = row.s("title").isEmpty ? host : row.s("title")
+      let title = row.title.isEmpty ? host : row.title
       Button { open(url) } label: {
         HStack(spacing: 14) {
           SiteTile(url: url, name: title, size: 38)
@@ -119,7 +119,7 @@ struct SuggestionRow: View {
 /// Everything kept in the browser, behind one button.
 struct ExploreMenu: View {
   @EnvironmentObject private var store: LibraryStore
-  @AppStorage("exploreTabs") private var exploreTabs = true
+  @AppStorage(.exploreTabs) private var exploreTabs: Bool
   let showsTabs: Bool
   let tabs: () -> Void
   let open: (ExploreRoute) -> Void

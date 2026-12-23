@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.settings
 
+import com.siulyn.kotolia.core.LibraryAccess
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
@@ -28,9 +29,10 @@ import com.siulyn.kotolia.R
 import com.siulyn.kotolia.shared.FullDialog
 import com.siulyn.kotolia.core.UserFailure
 import com.siulyn.kotolia.core.checkForUser
-import com.siulyn.kotolia.app.LibraryStore
-import com.siulyn.kotolia.core.codePrefix
-import com.siulyn.kotolia.core.enabledPrefix
+import com.siulyn.kotolia.core.siteScripts
+import com.siulyn.kotolia.core.get
+import com.siulyn.kotolia.core.set
+import com.siulyn.kotolia.core.remove
 import com.siulyn.kotolia.shared.Confirm
 import com.siulyn.kotolia.shared.Group
 import kotlinx.coroutines.Dispatchers
@@ -47,17 +49,17 @@ private enum class Source(@param:androidx.annotation.StringRes val title: Int) {
 }
 
 @Composable
-internal fun WebAdapters(store: LibraryStore) {
+internal fun WebAdapters(store: LibraryAccess) {
     val prefs = store.prefs
     val context = LocalContext.current
-    fun hosts() = prefs.all.keys.filter { it.startsWith(codePrefix) }.map { it.removePrefix(codePrefix) }.sorted()
+    fun hosts() = siteScripts.installed(prefs)
     var list by remember { mutableStateOf(hosts()) }
     var pending by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf("") }
     val enabled = remember { mutableStateMapOf<String, Boolean>() }
 
     fun setEnabled(host: String, value: Boolean) {
-        prefs.edit { putBoolean(enabledPrefix + host, value) }
+        prefs.edit { this[siteScripts.enabled(host)] = value }
         enabled[host] = value
     }
     var source by rememberSaveable { mutableStateOf<Source?>(null) }
@@ -118,12 +120,12 @@ internal fun WebAdapters(store: LibraryStore) {
             Group {
                 Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f).clickable {
-                        open(prefs.getString(codePrefix + host, "").orEmpty(), Source.Installed)
+                        open(prefs[siteScripts.code(host)], Source.Installed)
                     }.padding(horizontal = 8.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(host, Modifier.weight(1f))
                         Icon(Icons.Rounded.Edit, stringResource(R.string.edit_script), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                     }
-                    SoftSwitch(enabled[host] ?: prefs.getBoolean(enabledPrefix + host, false), {
+                    SoftSwitch(enabled[host] ?: prefs[siteScripts.enabled(host)], {
                         if (it) pending = host
                         else setEnabled(host, false)
                     }, Modifier.semantics { contentDescription = host })
@@ -142,14 +144,14 @@ internal fun WebAdapters(store: LibraryStore) {
     if (deleting.isNotEmpty()) {
         val host = deleting
         Confirm(stringResource(R.string.confirm_delete_script), host, stringResource(R.string.delete), { deleting = "" }) {
-            prefs.edit { remove(codePrefix + host).remove(enabledPrefix + host) }
+            prefs.edit { remove(siteScripts.code(host)); remove(siteScripts.enabled(host)) }
             enabled.remove(host)
             list = hosts()
         }
     }
     source?.let { from ->
         ScriptEditor(from, originalHost, originalCode, list, { source = null }) { host, script ->
-            prefs.edit { putString(codePrefix + host, script).putBoolean(enabledPrefix + host, false) }
+            prefs.edit { this[siteScripts.code(host)] = script; this[siteScripts.enabled(host)] = false }
             enabled[host] = false
             list = hosts()
             source = null

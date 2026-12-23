@@ -10,7 +10,7 @@
             let data = Data(base64Encoded: input), data.count <= 65_536 else { return }
       let path = "media/sample.mp4"
       try data.write(to: Core.root.appending(path: path))
-      let media = try await Core.call("add", ["path": path, "title": "Harbor"])
+      let media = try await Core.call(.addFile(title: "Harbor", path: path))
       if ProcessInfo.processInfo.arguments.contains("-movieWithoutSubtitles") {
         _ = try await Core.call("captionPolicy", ["id": media.identifier, "mode": "on"])
         return

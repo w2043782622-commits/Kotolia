@@ -1,9 +1,6 @@
 package com.siulyn.kotolia.models
 
-import com.siulyn.kotolia.app.LibraryStore
-import com.siulyn.kotolia.core.RowData
-import com.siulyn.kotolia.core.list
-import com.siulyn.kotolia.core.s
+import com.siulyn.kotolia.core.ModelRecord
 
 /** The same capability selection drives the first-play prompt and offline resources. */
 internal data class SubtitleResources(
@@ -26,38 +23,34 @@ internal data class SubtitleResources(
 // Only seekable playback windows support detecting overlapping voices.
 internal fun overlapMode(enabled: Boolean, seekable: Boolean = true) = if (enabled && seekable) 2 else 0
 
-internal val LibraryStore.supportsLocalTranslation: Boolean
-    get() = models.any { it.s("category") == "translation" && !it.optBoolean("unavailable") }
+internal val ModelHost.supportsLocalTranslation: Boolean
+    get() = models.any { it.category == "translation" && !it.unavailable }
 
-internal val LibraryStore.supportsTranslation: Boolean
+internal val ModelHost.supportsTranslation: Boolean
     get() = cloud.enabled || supportsLocalTranslation
 
-internal val LibraryStore.translateOnOpen: Boolean
-    get() = autoTranslate && prefs.getString("subtitleMode", "bilingual") != "original" &&
-        supportsTranslation
+internal val ModelHost.translateOnOpen: Boolean
+    get() = preferences.translateOnOpen && supportsTranslation
 
-internal val LibraryStore.autoTranslateCurrent: Boolean
-    get() = translateOnOpen && !studio.optBoolean("translationPaused") && cloud.paused(studio, target) == null
+internal val ModelHost.autoTranslateCurrent: Boolean
+    get() = translateOnOpen && !subtitleVersion.translationPaused && cloud.paused(subtitleSnapshot, target) == null
 
-internal val LibraryStore.preferredStyle: String
-    get() = prefs.getString("style", null)?.takeIf { it in setOf("natural", "literal", "compact") } ?: "natural"
+internal val ModelHost.preferredStyle: String
+    get() = preferences.style
 
-internal fun LibraryStore.automaticResources(watch: Boolean) =
+internal fun ModelHost.automaticResources(watch: Boolean) =
     SubtitleResources(watch, !cloud.enabled && autoTranslateCurrent, overlapMode(captionSplit(watch), watch && playbackDuration > 0))
 
-internal fun LibraryStore.localResources() =
+internal fun ModelHost.localResources() =
     SubtitleResources(true, !cloud.enabled && translateOnOpen, overlapMode(splitOverlap))
 
-internal fun LibraryStore.selectedModels(resources: SubtitleResources): List<RowData> {
-    val catalog = models.associateBy { it.s("id") }
+internal fun ModelHost.selectedModels(resources: SubtitleResources): List<ModelRecord> {
+    val catalog = models.associateBy { it.id }
     return resources.categories.mapNotNull { catalog[modelId(it)] }
 }
 
-internal val RowData.installBytes: Long
-    get() = list("artifacts").sumOf { it.optLong("installedSizeBytes") }
+internal val List<ModelRecord>.missing: List<ModelRecord>
+    get() = filterNot { it.ready }
 
-internal val List<RowData>.missing: List<RowData>
-    get() = filterNot { it.optBoolean("ready") }
-
-internal val List<RowData>.downloadBytes: Long
-    get() = missing.sumOf { it.optLong("size") }
+internal val List<ModelRecord>.downloadBytes: Long
+    get() = missing.sumOf { it.transferBytes }

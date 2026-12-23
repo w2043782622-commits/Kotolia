@@ -24,11 +24,14 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.util.UUID
 import com.siulyn.kotolia.shared.SoftField
+import com.siulyn.kotolia.core.ScriptSettings
+import com.siulyn.kotolia.core.get
+import com.siulyn.kotolia.core.remove
+import com.siulyn.kotolia.core.set
 import com.siulyn.kotolia.shared.SoftSwitch
 
 private const val limit = 1024 * 1024
-private const val prefix = "userscript.source."
-private const val enabled = "userscript.enabled."
+private val scripts = ScriptSettings("userscript.source.", "userscript.enabled.")
 private val header = Regex("""(?ms)^\s*//\s*==UserScript==\s*$(.*?)^\s*//\s*==/UserScript==\s*$""")
 private fun titleOf(text: String): String? {
     val body = header.find(text)?.groupValues?.get(1) ?: return null
@@ -37,8 +40,7 @@ private fun titleOf(text: String): String? {
 }
 
 internal suspend fun LibraryStore.userScriptSource(): String? = withContext(Dispatchers.IO) {
-    val sources = prefs.all.keys.filter { it.startsWith(prefix) && prefs.getBoolean(enabled + it.removePrefix(prefix), false) }
-        .sorted().mapNotNull { prefs.getString(it, null) }
+    val sources = scripts.installed(prefs).filter { prefs[scripts.enabled(it)] }.map { prefs[scripts.code(it)] }
     if (sources.isEmpty()) return@withContext null
     val loader = app.assets.open("userscripts.js").bufferedReader().use { it.readText() }
     "$loader(${JSONArray(sources)})"
@@ -47,7 +49,7 @@ internal suspend fun LibraryStore.userScriptSource(): String? = withContext(Disp
 @Composable
 internal fun UserScripts(store: LibraryStore) {
     val prefs = store.prefs
-    fun installed() = prefs.all.keys.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }.sorted()
+    fun installed() = scripts.installed(prefs)
     var keys by remember { mutableStateOf(installed()) }
     var draft by remember { mutableStateOf<String?>(null) }
     var text by remember { mutableStateOf("") }
@@ -88,15 +90,15 @@ internal fun UserScripts(store: LibraryStore) {
             Text(stringResource(R.string.user_script_notice), style = MaterialTheme.typography.bodySmall)
         }
         items(keys,key = { it }) { id ->
-            var on by remember(id, trust, draft) { mutableStateOf(prefs.getBoolean(enabled + id, false)) }
+            var on by remember(id, trust, draft) { mutableStateOf(prefs[scripts.enabled(id)]) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val code = prefs.getString(prefix + id,"").orEmpty()
+                val code = prefs[scripts.code(id)]
                 val label = remember(code) { titleOf(code).orEmpty() }
                 TextButton({ issue = false; text = code; draft = id }, Modifier.weight(1f)) {
                     Text(label, maxLines = 2)
                 }
                 SoftSwitch(on, {
-                    if (it) trust = id else { prefs.edit { putBoolean(enabled + id,false) }; on = false }
+                    if (it) trust = id else { prefs.edit { this[scripts.enabled(id)] = false }; on = false }
                 }, modifier = Modifier.semantics { contentDescription = label })
                 TextButton({ delete = id }) { Text(stringResource(R.string.delete)) }
             }
@@ -116,7 +118,7 @@ internal fun UserScripts(store: LibraryStore) {
                         TextButton({
                             if (text.toByteArray().size > limit || titleOf(text) == null) issue = true
                             else {
-                                prefs.edit { putBoolean(enabled + id,false); putString(prefix + id,text) }
+                                prefs.edit { this[scripts.enabled(id)] = false; this[scripts.code(id)] = text }
                                 keys = installed()
                                 draft = null
                             }
@@ -127,13 +129,13 @@ internal fun UserScripts(store: LibraryStore) {
         }
     }
     trust?.let { id ->
-        Confirm(titleOf(prefs.getString(prefix+id,"").orEmpty()).orEmpty(), stringResource(R.string.script_trust_warning),
-            stringResource(R.string.trust_and_enable), { trust = null }) { prefs.edit { putBoolean(enabled + id,true) } }
+        Confirm(titleOf(prefs[scripts.code(id)]).orEmpty(), stringResource(R.string.script_trust_warning),
+            stringResource(R.string.trust_and_enable), { trust = null }) { prefs.edit { this[scripts.enabled(id)] = true } }
     }
     delete?.let { id ->
-        Confirm(stringResource(R.string.confirm_delete_script),titleOf(prefs.getString(prefix+id,"").orEmpty()).orEmpty(),
+        Confirm(stringResource(R.string.confirm_delete_script),titleOf(prefs[scripts.code(id)]).orEmpty(),
             stringResource(R.string.delete), { delete = null }) {
-            prefs.edit { remove(prefix + id); remove(enabled + id) }
+            prefs.edit { remove(scripts.code(id)); remove(scripts.enabled(id)) }
             keys = installed()
         }
     }

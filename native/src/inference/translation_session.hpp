@@ -1,4 +1,5 @@
 #pragma once
+#include "job.hpp"
 #include "diagnostics/log.hpp"
 #include "core.hpp"
 #include <algorithm>

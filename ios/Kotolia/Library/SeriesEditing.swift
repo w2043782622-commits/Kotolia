@@ -6,14 +6,14 @@ final class SeriesWrite: ObservableObject {
   @Published private(set) var busy = false
   @Published var failure: String?
 
-  func run(_ store: LibraryStore, _ operation: String, _ request: Record,
+  func run(_ store: LibraryStore, _ command: CoreCommand,
            success: @escaping (Record) -> Void = { _ in }) {
     guard !busy else { return }
     busy = true
     Task {
       defer { busy = false }
       do {
-        let result = try await Core.call(operation, request)
+        let result = try await Core.call(command)
         try await store.reload()
         success(result)
       } catch {
@@ -89,7 +89,7 @@ struct SeriesEditor: View {
         if trimmed.utf8.count > 180 {
           Text("Shorten the series title.").font(.footnote).foregroundStyle(.red)
         }
-        let folders = store.state.list("folders")
+        let folders = store.state.folders
         if !folders.isEmpty {
           Picker("Folder", selection: $folder) {
             Text("Unfiled").tag("")
@@ -104,7 +104,7 @@ struct SeriesEditor: View {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
         ToolbarItem(placement: .confirmationAction) {
           Button("Save") {
-            write.run(store, "series", ["id":editing.identifier, "title":trimmed, "folder":folder]) { _ in dismiss() }
+            write.run(store, .editSeries(editing.identifier, title: trimmed, folder: folder)) { _ in dismiss() }
           }.disabled(trimmed.isEmpty || trimmed.utf8.count > 180)
         }
       }
@@ -127,7 +127,7 @@ struct SeriesPicker: View {
           Button { creating = true } label: {
             Label("New series", systemImage: "plus")
           }.accessibilityIdentifier("series.createInstead")
-          ForEach(store.state.list("series"), id: \.identifier) { show in
+          ForEach(store.state.series.map(\.row), id: \.identifier) { show in
             NavigationLink {
               AssignEpisode(video: video, show: show) { dismiss() }
             } label: {
@@ -186,7 +186,7 @@ private struct AssignEpisode: View {
       ToolbarItem(placement: .confirmationAction) {
         Button(current ? AppLanguage.text("Save") : AppLanguage.text("Add")) {
           guard let value = Int(number) else { return }
-          write.run(store, "seriesAdd", ["id":show.identifier, "mediaIds":[video.identifier], "episode":value]) { _ in
+          write.run(store, .addEpisodes([video.identifier], to: show.identifier, from: value)) { _ in
             finish()
             if !current { store.note = AppLanguage.text("Added to series") }
           }

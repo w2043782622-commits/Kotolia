@@ -1,6 +1,6 @@
 import SwiftUI
 
-extension LibraryStore {
+extension CaptionHost {
   /// Finished lines stay and the rest can go on later, so stopping is only a pause. Live sound cannot be heard again.
   var captionsCanRest: Bool { !generating || captionProgress.coverage != nil }
 }

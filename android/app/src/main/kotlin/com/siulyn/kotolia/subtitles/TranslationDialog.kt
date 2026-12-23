@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.subtitles
 
+import com.siulyn.kotolia.core.SubtitleCue
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -11,9 +12,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.app.LibraryStore
-import com.siulyn.kotolia.core.RowData
-import com.siulyn.kotolia.core.list
-import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.models.captionSplit
 import com.siulyn.kotolia.models.preferredStyle
 import com.siulyn.kotolia.models.missing
@@ -25,34 +23,31 @@ import java.util.Locale
 import com.siulyn.kotolia.shared.SoftAlert
 import com.siulyn.kotolia.shared.SoftField
 
-internal val RowData.currentVersion: RowData?
-    get() = list("versions").firstOrNull { it.s("id") == s("translation") }
-
 @Composable
 internal fun TranslationDialog(
     store: LibraryStore,
     mode: TranslationMode,
-    row: RowData? = null,
+    row: SubtitleCue? = null,
     close: () -> Unit,
 ) {
-    val current = store.studio.currentVersion
-    val resume = store.cloud.paused(store.studio, store.target)
+    val current = store.subtitleVersion.selectedTranslation
+    val resume = store.cloud.paused(store.subtitleSnapshot, store.target)
     var preserveEdits by remember { mutableStateOf(true) }
     var instructions by remember { mutableStateOf("") }
     val intent = TranslationIntent(
-        mode, row?.getLong("id"), preserveEdits, instructions,
+        mode, row?.id, preserveEdits, instructions,
         includeAllLanguages = resume?.allLanguages == true && resume.cue == null,
     )
     val split = store.captionSplit(intent.foreignOnly)
     val resources = store.translationResources(intent, split)
     val missing = store.selectedModels(resources).missing
-    val count = remember(store.studio, store.target, preserveEdits) {
+    val count = remember(store.subtitleSnapshot, store.target, preserveEdits) {
         if (mode == TranslationMode.All)
-            fullTranslationCount(store.studio.list("rows"), current?.s("target_lang") == store.target, preserveEdits)
+            fullTranslationCount(store.timeline.rows, current?.target == store.target, preserveEdits)
         else 0
     }
     var style by remember { mutableStateOf(
-        if (mode == TranslationMode.Continue) current?.s("prompt_style")?.ifBlank { null } ?: store.preferredStyle
+        if (mode == TranslationMode.Continue) current?.style?.ifBlank { null } ?: store.preferredStyle
         else store.preferredStyle
     ) }
     if (mode == TranslationMode.Continue && missing.isEmpty()) {
@@ -84,7 +79,7 @@ internal fun TranslationDialog(
                     Text(stringResource(resume.issue.label), style = MaterialTheme.typography.bodySmall)
                 when (mode) {
                     TranslationMode.Line -> {
-                        Text(row!!.s("text"))
+                        Text(row!!.text)
                         SoftField(instructions, { instructions = it }, Modifier.fillMaxWidth(),
                             label = { Text(stringResource(R.string.single_prompt)) }, maxLines = 5)
                         Text(stringResource(R.string.single_prompt_hint), style = MaterialTheme.typography.bodySmall)

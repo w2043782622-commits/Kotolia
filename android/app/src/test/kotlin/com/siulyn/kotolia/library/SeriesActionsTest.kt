@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.library
 
+import com.siulyn.kotolia.core.SeriesRecord
 import com.siulyn.kotolia.core.obj
 import org.junit.Assert.*
 import org.junit.Test
@@ -37,13 +38,13 @@ class SeriesActionsTest {
 
     @Test fun emptySeriesIsReachableWithoutAddingFakeMediaToThePlaylist() {
         val show = obj("id" to "empty", "title" to "Drama", "favorite" to 1, "folder" to "x")
-        val contents = LibraryContents(emptyList(), "favorites", "", listOf(show))
+        val contents = LibraryContents(emptyList(), "favorites", "", listOf(SeriesRecord(show)))
         assertFalse(contents.isEmpty)
         assertTrue(contents.episodes.isEmpty())
         assertEquals(listOf(show), contents.emptySeries)
         assertEquals(1, contents.counts["favorites"])
-        assertTrue(LibraryContents(emptyList(), "", "", listOf(show)).isEmpty)
-        val populated = LibraryContents(videos, "all", "", listOf(obj("id" to "show")))
+        assertTrue(LibraryContents(emptyList(), "", "", listOf(SeriesRecord(show))).isEmpty)
+        val populated = LibraryContents(videos, "all", "", listOf(SeriesRecord(obj("id" to "show"))))
         assertTrue(populated.emptySeries.isEmpty())
     }
 }

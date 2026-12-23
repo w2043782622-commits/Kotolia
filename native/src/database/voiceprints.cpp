@@ -1,4 +1,5 @@
 #include "voiceprints.hpp"
+#include "models/catalog.hpp"
 #include <algorithm>
 #include <cerrno>
 #include <cmath>

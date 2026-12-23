@@ -10,7 +10,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.app.LibraryStore
-import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.models.*
 import com.siulyn.kotolia.shared.sizeText
 import com.siulyn.kotolia.shared.SoftAlert
@@ -28,9 +27,9 @@ internal fun GenerationDialog(
         close()
         onStart()
         if (resume || online) {
-            val style = store.studio.currentVersion?.s("prompt_style")?.ifBlank { null } ?: store.preferredStyle
-            store.listen(store.playbackMs, bilingual, missing, local = !online, foreignOnly = true, style = style,
-                fresh = !resume && store.studio.s("run").isNotEmpty())
+            val style = store.subtitleVersion.selectedTranslation?.style?.ifBlank { null } ?: store.preferredStyle
+            store.listen(CaptionStart(store.playbackMs, bilingual, local = !online), missing,
+                RecognitionOptions(style = style, fresh = !resume && store.subtitleVersion.run.isNotEmpty()))
         } else store.infer(false)
     }
     if (missing.isEmpty() && importFile == null) {
@@ -50,7 +49,7 @@ internal fun GenerationDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (importFile != null) Text(stringResource(
-                    if (store.studio.heardNothing) R.string.silent_video_hint else R.string.generate_missing_subtitles))
+                    if (store.subtitleSnapshot.heardNothing) R.string.silent_video_hint else R.string.generate_missing_subtitles))
                 if (online) Text(stringResource(R.string.online_data_hint))
                 if (missing.isNotEmpty()) Text(stringResource(R.string.first_download_size, sizeText(missing.downloadBytes)))
                 if (bilingual && store.cloud.enabled)

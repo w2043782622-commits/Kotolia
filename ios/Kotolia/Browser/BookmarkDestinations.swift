@@ -37,11 +37,11 @@ enum BookmarkDestination: Identifiable {
   @MainActor func apply(_ folder: String, in store: LibraryStore) {
     switch self {
     case let .save(entry):
-      store.change("saveBookmark", ["url": entry.urlKey, "title": entry.s("title"), "folder": folder])
+      store.change(.saveBookmark(url: entry.urlKey, title: entry.s("title"), folder: folder))
     case let .moveBookmark(entry):
-      store.change("moveBookmark", ["id": entry.identifier, "folder": folder])
+      store.change(.moveBookmark(entry.identifier, folder: folder))
     case let .moveFolder(entry):
-      store.change("moveBookmarkFolder", ["id": entry.identifier, "parent": folder])
+      store.change(.moveBookmarkFolder(entry.identifier, parent: folder))
     }
   }
 }
@@ -59,7 +59,7 @@ struct BookmarkDestinations: View {
 
   var body: some View {
     let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
-    let folders = destination.availableFolders(store.state.list("bookmarkFolders"))
+    let folders = destination.availableFolders(store.state.bookmarkFolders)
       .filter { query.isEmpty || $0.s("path").localizedCaseInsensitiveContains(query) }
       .sorted { $0.s("path").localizedStandardCompare($1.s("path")) == .orderedAscending }
     NavigationStack {

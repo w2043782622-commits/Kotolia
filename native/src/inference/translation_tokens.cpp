@@ -1,4 +1,7 @@
 #include "translation_tokens.hpp"
+#include "hash.hpp"
+#include "models/catalog.hpp"
+#include "job.hpp"
 #ifdef KT_LLAMA
 #include "translation_session.hpp"
 #include "resources.hpp"

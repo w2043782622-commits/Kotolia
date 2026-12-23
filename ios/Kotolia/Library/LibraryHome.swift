@@ -26,7 +26,7 @@ struct LibraryHome<Welcome: View, FolderMenu: View>: View {
   @EnvironmentObject private var remote: RemoteShelves
   @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.horizontalSizeClass) private var widthClass
-  @AppStorage("librarySort") private var sort = LibrarySort.added
+  @AppStorage(.librarySort) private var sort: LibrarySort
   @State private var selection: String?
   @State private var tone = Ambient()
 

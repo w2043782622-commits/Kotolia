@@ -10,7 +10,7 @@ struct WebCaptions: View {
   @State private var recent = ""
   @State private var expires = Date.distantPast
   @State private var frame: Record = [:]
-  @AppStorage("subtitleMode") private var mode = "bilingual"
+  @AppStorage(.subtitleMode) private var mode: String
 
   private var shareLive: Bool {
     page.captionPrompt?.pathExtension.lowercased() == "m3u8" && page.info.n("liveStream") == 1
@@ -32,11 +32,11 @@ struct WebCaptions: View {
     let address = page.current
     let title = page.web.title ?? address.host ?? AppLanguage.text("Web video")
     store.launch {
-      let key = try await Core.call("add", ["title":title, "url":url.absoluteString, "playOnly":true,
-          "page":address.absoluteString, "videoKey":page.info.s("videoKey")]).identifier
+      let key = try await Core.call(.addPlayable(
+          url: url.absoluteString, title: title, page: address.absoluteString, videoKey: page.info.s("videoKey"))).identifier
       try await store.reload()
       guard store.browser === page, page.current == address, page.activeVideo == url,
-            store.selected == nil, page.info.n("inlineControls") == 1,
+            store.selectedMedia == nil, page.info.n("inlineControls") == 1,
             var item = store.playableMedia.first(where: { $0.identifier == key }) else { return }
       item["webLive"] = live ? 1 : 0
       if !inPlayer { item["webCaptionSource"] = url.absoluteString }
@@ -50,14 +50,14 @@ struct WebCaptions: View {
     recent = ""
     expires = .distantPast
     guard !source.isEmpty else { return }
-    let player = store.selected?.n("browserMedia") == 1 ? "webPlayer" : "inline"
+    let player = store.selectedMedia?.browserMedia == true ? "webPlayer" : "inline"
     while !Task.isCancelled {
       let result = try? await page.web.evaluateJavaScript("document[Symbol.for('kotolia.\(player)')]?.frame()")
       guard !Task.isCancelled, store.webCaptionSource == source else { return }
       guard let row = result as? Record, row.s("source") == source else { store.close(); return }
-      if store.webLive, let previous = store.previousWebRun, previous != store.studio.s("run"),
+      if store.webLive, let previous = store.previousWebRun, previous != store.subtitleVersion.run,
          let last = store.timeline.rows.last {
-        let key = String(last.n("start")) + last.s("translation")
+        let key = String(last.startMs) + last.translation
         if recent != key { recent = key; expires = Date().addingTimeInterval(5.5) }
       }
       store.playbackTraffic.update(row.n("needsBuffer") == 1)
@@ -75,7 +75,7 @@ struct WebCaptions: View {
       guard frame.n("playing") == 1, expires > Date(), !store.timeline.rows.isEmpty else { return [] }
       return store.timeline.captions([store.timeline.rows.count - 1], mode: mode == "hidden" ? "bilingual" : mode)
     }
-    let cursor = store.timeline.selection(at: frame.n("time") - store.studio.n("offset"))
+    let cursor = store.timeline.selection(at: frame.n("time") - store.subtitleSnapshot.offsetMs)
     return store.timeline.captions(cursor.active, mode: mode == "hidden" ? "bilingual" : mode)
   }
 
@@ -116,7 +116,7 @@ struct WebCaptions: View {
       Button("Download and start") { store.resolveOffer(true) }
       Button("Not now", role: .cancel) { store.resolveOffer(false) }
     } message: {
-      let size = sizeLabel(store.autoOffer.reduce(0) { $0 + $1.n("size") })
+      let size = sizeLabel(store.autoOffer.reduce(0) { $0 + $1.transferBytes })
       if store.cloudEnabled {
         Text(String(format: AppLanguage.text("Download %@ for on-device speech recognition. Cloud translation sends only subtitle text and instructions."), size))
       } else {

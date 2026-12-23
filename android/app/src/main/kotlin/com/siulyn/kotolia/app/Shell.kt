@@ -17,7 +17,6 @@ import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.browser.Browser
 import com.siulyn.kotolia.browser.Explore
-import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.library.Library
 import com.siulyn.kotolia.library.copyVideo
 import com.siulyn.kotolia.library.importVideo
@@ -44,7 +43,7 @@ internal fun Shell(store: LibraryStore) {
     val colors = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxSize(), color = colors.background) {
         Box(Modifier.fillMaxSize()) {
-            val media = store.selected
+            val media = store.selectedMedia
             val page = store.tabs.current
             val playing = media != null && store.webCaptionSource.isEmpty()
             if (!playing && page != null) key(page) {
@@ -80,13 +79,13 @@ internal fun Shell(store: LibraryStore) {
                     NavigationDock(store.tab, { store.tab = it }, { inset = it }, Modifier.align(Alignment.BottomCenter))
                 }
             }
-            if (playing && media != null) {
+            if (playing) {
                 val options = rememberPlayerOptions(store)
-                key(media.s("id")) {
+                key(media.id) {
                     PlaybackScreen(store, media, options)
                 }
             }
-            store.copyOffer?.takeIf { store.busy.isEmpty() }?.let { uri ->
+            store.copyOffer?.takeIf { !store.taskRunning }?.let { uri ->
                 Confirm(stringResource(R.string.confirm_copy_video), stringResource(R.string.copy_video_reason), stringResource(R.string.copy),
                     { store.copyOffer = null }) { store.copyVideo(uri) }
             }

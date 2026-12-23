@@ -1,8 +1,8 @@
 package com.siulyn.kotolia.settings
 
+import com.siulyn.kotolia.cloud.CloudHost
 import androidx.compose.runtime.*
 import com.siulyn.kotolia.R
-import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.cloud.*
 import kotlinx.coroutines.*
 
@@ -10,7 +10,7 @@ internal enum class CloudAction { Enable, Save, Test, ListModels, Delete }
 
 /** Ephemeral form state. In particular the password never enters a saved-state Bundle. */
 @Stable
-internal class CloudEditor(private val store: LibraryStore, private val scope: CoroutineScope, initialId: String?) {
+internal class CloudEditor(private val store: CloudHost, private val scope: CoroutineScope, initialId: String?) {
     private val service = store.cloud
     private var worker: Job? = null
     var id by mutableStateOf(initialId)

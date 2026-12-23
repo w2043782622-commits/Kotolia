@@ -3,6 +3,40 @@ import XCTest
 @testable import Kotolia
 
 final class PlayerInteractionTests: XCTestCase {
+  func testPlayerPanesKeepTheSameGeometryInPortraitLandscapeAndAcrossFolds() {
+    let portrait = PlaybackPaneLayout(page: CGSize(width: 408, height: 840), spread: nil, crease: nil)
+    XCTAssertFalse(portrait.wide)
+    XCTAssertEqual(portrait.picture, CGSize(width: 384, height: 216))
+    XCTAssertNil(portrait.paneWidth)
+    XCTAssertNil(portrait.paneHeight)
+
+    let page = CGSize(width: 800, height: 240)
+    let landscape = PlaybackPaneLayout(page: page, spread: nil, crease: nil)
+    XCTAssertTrue(landscape.wide)
+    XCTAssertEqual(landscape.picture.width, 448, accuracy: 0.001)
+    XCTAssertEqual(landscape.picture.height, 240)
+    let book = PlaybackPaneLayout(page: page, spread: Spread(seam: 400, margin: 8), crease: nil)
+    XCTAssertTrue(book.wide)
+    XCTAssertEqual(book.paneWidth, 400)
+    XCTAssertEqual(book.picture, CGSize(width: 368, height: 207))
+    let folded = PlaybackPaneLayout(page: page, spread: nil, crease: CGRect(x: 0, y: 120, width: 800, height: 6))
+    XCTAssertFalse(folded.wide)
+    XCTAssertEqual(folded.paneHeight, 120)
+    XCTAssertEqual(folded.picture, CGSize(width: 776, height: 112))
+  }
+
+  func testPlayerPanesAcceptTransientBoundsSmallerThanTheMargins() {
+    for size in [CGSize.zero, CGSize(width: 12, height: 100), CGSize(width: CGFloat.infinity, height: 120)] {
+      XCTAssertEqual(PlaybackPaneLayout(page: size, spread: nil, crease: nil).picture, .zero)
+    }
+    let page = CGSize(width: 400, height: 800)
+    let book = PlaybackPaneLayout(page: page, spread: Spread(seam: 24, margin: 8), crease: nil)
+    XCTAssertEqual(book.picture, .zero)
+    let folded = PlaybackPaneLayout(page: page, spread: nil, crease: CGRect(x: 0, y: -2, width: 400, height: 6))
+    XCTAssertEqual(folded.paneHeight, 0)
+    XCTAssertEqual(folded.picture, CGSize(width: 376, height: 0))
+  }
+
   @MainActor
   func testAllServerSymbolsResolve() {
     for kind in ServerKind.allCases {
@@ -115,7 +149,7 @@ final class PlayerInteractionTests: XCTestCase {
     defaults.set(false, forKey: "autoRotateFullscreen")
     XCTAssertEqual(ScreenDirection.saved(in: defaults), .system)
     for choice in ScreenDirection.allCases {
-      defaults.set(choice.rawValue, forKey: ScreenDirection.key)
+      defaults.set(choice.rawValue, forKey: "fullscreenDirection")
       XCTAssertEqual(ScreenDirection.saved(in: defaults), choice)
     }
     XCTAssertEqual(ScreenDirection.rotated(from: .portrait), .landscape)

@@ -1,5 +1,8 @@
 package com.siulyn.kotolia.playback
 
+import com.siulyn.kotolia.core.Settings
+import com.siulyn.kotolia.core.get
+import com.siulyn.kotolia.core.set
 import android.content.SharedPreferences
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
@@ -13,12 +16,10 @@ internal enum class ScreenDirection(val id: String) {
     Video("video"), System("system"), Landscape("landscape"), Portrait("portrait");
 
     companion object {
-        const val KEY = "fullscreenDirection"
-
         fun fromId(id: String?) = entries.firstOrNull { it.id == id }
 
         fun saved(prefs: SharedPreferences) =
-            fromId(prefs.getString(KEY, null)) ?: if (prefs.getBoolean("autoRotateFullscreen", true)) Video else System
+            fromId(prefs[Settings.fullscreenDirection]) ?: if (prefs[Settings.autoRotateFullscreen]) Video else System
 
         fun rotated(isLandscape: Boolean) = if (isLandscape) Portrait else Landscape
     }
@@ -62,21 +63,19 @@ internal class PlayerOptions(private val prefs: SharedPreferences, hold: Float, 
     var direction by mutableStateOf(ScreenDirection.saved(prefs))
     var priorOrientation: Int? = null
     var rotationAvailable by mutableStateOf(false)
-    val swipeToSeek = prefs.getBoolean("swipeToSeek", true)
-    var mode by mutableStateOf(prefs.getString("subtitleMode", "bilingual") ?: "bilingual")
+    val swipeToSeek = prefs[Settings.swipeToSeek]
+    var mode by mutableStateOf(prefs[Settings.subtitleMode])
         private set
     var lastMode by mutableStateOf(mode)
         private set
-    var font by mutableIntStateOf(prefs.getString("font", null)?.toIntOrNull()?.coerceIn(12, 32) ?: 16)
+    var font by mutableIntStateOf(prefs[Settings.font].toIntOrNull()?.coerceIn(12, 32) ?: 16)
         private set
     var holdSpeed by mutableFloatStateOf(hold)
         private set
-    var box by mutableStateOf(SubtitleBox().let {
-        SubtitleBox(
-            prefs.getFloat("captionX", it.x), prefs.getFloat("captionY", it.y),
-            prefs.getFloat("captionWidth", it.width), prefs.getFloat("captionHeight", it.height),
-        ).constrained(0f, 0f)
-    })
+    var box by mutableStateOf(SubtitleBox(
+        prefs[Settings.captionX], prefs[Settings.captionY],
+        prefs[Settings.captionWidth], prefs[Settings.captionHeight],
+    ).constrained(0f, 0f))
 
     fun display(value: String) {
         if (mode != "hidden") lastMode = mode
@@ -87,12 +86,12 @@ internal class PlayerOptions(private val prefs: SharedPreferences, hold: Float, 
 
     fun chooseHoldSpeed(value: Float) {
         holdSpeed = value
-        prefs.edit { putString("holdSpeed", value.toString()) }
+        prefs.edit { this[Settings.holdSpeed] = value.toString() }
     }
 
     fun chooseFont(value: Int) {
         font = value
-        prefs.edit { putString("font", value.toString()) }
+        prefs.edit { this[Settings.font] = value.toString() }
     }
 
     fun adjustBox() {
@@ -104,10 +103,10 @@ internal class PlayerOptions(private val prefs: SharedPreferences, hold: Float, 
 
     fun saveBox() {
         prefs.edit {
-            putFloat("captionX", box.x)
-            putFloat("captionY", box.y)
-            putFloat("captionWidth", box.width)
-            putFloat("captionHeight", box.height)
+            this[Settings.captionX] = box.x
+            this[Settings.captionY] = box.y
+            this[Settings.captionWidth] = box.width
+            this[Settings.captionHeight] = box.height
         }
     }
 
@@ -145,4 +144,4 @@ internal fun rememberPlayerOptions(store: LibraryStore): PlayerOptions =
                 saved.getOrNull(8)?.let { direction = ScreenDirection.valueOf(it as String) }
             }
         },
-    )) { PlayerOptions(store.prefs, store.holdSpeed, store.selected?.optInt("tracks") == 0) }
+    )) { PlayerOptions(store.prefs, store.holdSpeed, store.selectedMedia?.subtitleVersionCount == 0) }

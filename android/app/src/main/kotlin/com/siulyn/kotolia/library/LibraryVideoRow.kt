@@ -1,5 +1,7 @@
 package com.siulyn.kotolia.library
 
+import com.siulyn.kotolia.core.CoreCommand
+import com.siulyn.kotolia.core.MediaRecord
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -53,7 +55,7 @@ internal fun LibraryVideoRow(store: LibraryStore, video: RowData, remove: () -> 
                 val soft = MaterialTheme.colorScheme.onSurfaceVariant
                 Text(stringResource(R.string.library_episode, video.optInt("episode", 1)), style = MaterialTheme.typography.bodySmall, color = soft)
                 if (time != null) Text(time, style = MaterialTheme.typography.bodySmall, color = soft)
-                if (video.optInt("tracks") > 0) Icon(Icons.Rounded.ClosedCaption, stringResource(R.string.subtitles), Modifier.size(15.dp), tint = soft)
+                if (MediaRecord(video).hasSubtitleVersions) Icon(Icons.Rounded.ClosedCaption, stringResource(R.string.subtitles), Modifier.size(15.dp), tint = soft)
                 if (favorite) Icon(Icons.Rounded.Star, stringResource(R.string.in_favorites), Modifier.size(15.dp), tint = Color(0xFFE8A317))
             }
             if (!video.onDevice || video.s("kind") == "downloaded") SourceLabel(store, video, MaterialTheme.colorScheme.onSurfaceVariant)
@@ -92,7 +94,7 @@ internal fun VideoMenu(
                 text = { Text(favoriteLabel(video)) },
                 onClick = {
                     menu = false
-                    store.change("favorite", "id" to video.s("id"))
+                    store.change(CoreCommand.toggleFavorite(video.s("id")))
                 },
                 leadingIcon = { Icon(if (favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, null) },
             )
@@ -114,7 +116,7 @@ internal fun VideoMenu(
                     onClick = {
                         menu = false
                         store.launch {
-                            store.request("series", "id" to video.collectionId, "coverId" to id)
+                            store.request(CoreCommand.Series.cover(video.collectionId, id))
                             if (photo) store.updateCover(video.collectionId, null)
                             store.reload()
                         }
@@ -124,7 +126,7 @@ internal fun VideoMenu(
                 )
                 PopMenuItem(
                     text = { Text(stringResource(R.string.series_detach)) },
-                    onClick = { menu = false; store.change("seriesDetach", "id" to id) },
+                    onClick = { menu = false; store.change(CoreCommand.Series.detach(id)) },
                     leadingIcon = { Icon(Icons.Rounded.RemoveCircleOutline, null) },
                 )
             }
@@ -156,7 +158,8 @@ private fun favoriteLabel(video: RowData, series: Boolean = video.isEpisode): St
 @Composable
 internal fun FavoriteButton(store: LibraryStore, video: RowData, overlay: Boolean = false, series: Boolean = false) {
     val saved = video.optInt("favorite") == 1
-    IconButton({ store.change(if (series) "seriesFavorite" else "favorite", "id" to video.s("id")) }) {
+    val id = video.s("id")
+    IconButton({ store.change(if (series) CoreCommand.Series.toggleFavorite(id) else CoreCommand.toggleFavorite(id)) }) {
         Icon(if (saved) Icons.Rounded.Star else Icons.Rounded.StarBorder, favoriteLabel(video, series || video.isEpisode),
             modifier = if (overlay) Modifier.background(Color.Black.copy(.54f), RoundedCornerShape(20.dp))
                 .padding(6.dp).size(20.dp) else Modifier,

@@ -25,7 +25,7 @@ struct ExploreView: View {
 
   /// One row of sites. The rest stay with the bookmarks.
   @ViewBuilder private var shortcuts: some View {
-    let favorites = store.state.list("bookmarks").filter { !store.hiddenBookmarks.contains($0.identifier) }.prefix(4)
+    let favorites = store.state.bookmarks.map(\.row).filter { !store.hiddenBookmarks.contains($0.identifier) }.prefix(4)
     if !favorites.isEmpty {
       LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .top), count: 4)) {
         ForEach(Array(favorites), id: \.identifier) { entry in
@@ -69,7 +69,7 @@ struct ExploreView: View {
           }
           if typing {
             VStack(spacing: 0) {
-              ForEach(store.suggestions(input), id: \.urlKey) { SuggestionRow(row: $0, open: visit) }
+              ForEach(store.suggestions(input), id: \.url) { SuggestionRow(row: $0, open: visit) }
             }.padding(.horizontal, 10).padding(.top, 14)
           } else if shortcutsVisible { shortcuts.padding(.top, 30) }
         }
@@ -134,9 +134,9 @@ struct ExploreCollection: View {
   @State private var name = ""
   @State private var deleting = false
   @State private var destination: BookmarkDestination?
-  private var folders: [Record] { store.state.list("bookmarkFolders") }
-  private var bookmarks: [Record] { store.state.list("bookmarks") }
-  private var recent: [Record] { store.state.list("history") }
+  private var folders: [Record] { store.state.bookmarkFolders }
+  private var bookmarks: [Record] { store.state.bookmarks.map(\.row) }
+  private var recent: [Record] { store.state.history.map(\.row) }
   private var folder: String {
     if case let .folder(id) = route { return id }
     return ""
@@ -215,7 +215,7 @@ struct ExploreCollection: View {
       if !recent.isEmpty {
         Button { confirm = true } label: { Label("Clear history", systemImage: "trash") }
           .confirmationDialog("clear_browsing_history", isPresented: $confirm, titleVisibility: .visible) {
-            Button("Clear", role: .destructive) { store.change("clearHistory") }
+            Button("Clear", role: .destructive) { store.change(.clearVisits) }
           }
       }
     case .bookmarks, .folder:
@@ -258,14 +258,13 @@ struct ExploreCollection: View {
            presenting: editingFolder) { id in
       TextField("Folder name", text: $name)
       Button("Save") {
-        var args: Record = ["id": id, "title": name.trimmingCharacters(in: .whitespacesAndNewlines)]
-        if id.isEmpty { args["parent"] = folder }
-        store.change("bookmarkFolder", args)
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        store.change(id.isEmpty ? .createBookmarkFolder(title: title, parent: folder) : .renameBookmarkFolder(id, title: title))
       }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.count > 40)
       Button("Cancel", role: .cancel) {}
     }
     .alert("Delete folder?", isPresented: $deleting) {
-      Button("Delete", role: .destructive) { store.change("removeBookmarkFolder", ["id": folder]) }
+      Button("Delete", role: .destructive) { store.change(.removeBookmarkFolder(folder)) }
       Button("Cancel", role: .cancel) {}
     } message: { Text("Bookmarks and subfolders will move up one level.") }
   }
@@ -301,7 +300,7 @@ struct ExploreCollection: View {
             if !folders.isEmpty {
               Button("Move to folder") { destination = .moveBookmark(saved) }
             }
-            Button(AppLanguage.text("Remove bookmark"), role: .destructive) { store.change("removeBookmark", ["id":saved.identifier]) }
+            Button(AppLanguage.text("Remove bookmark"), role: .destructive) { store.change(.removeBookmark(saved.identifier)) }
           } label: {
             Label("Manage bookmark", systemImage: row.identifier.isEmpty ? "bookmark.fill" : "ellipsis")
               .labelStyle(.iconOnly).frame(width: 44, height: 44)

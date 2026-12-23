@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.library
 
+import com.siulyn.kotolia.core.CoreCommand
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -17,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.RowData
-import com.siulyn.kotolia.core.list
 import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.shared.*
 import kotlinx.coroutines.Job
@@ -41,8 +41,8 @@ internal fun Library(store: LibraryStore, open: () -> Unit) {
     var removeId by rememberSaveable { mutableStateOf<String?>(null) }
     var inspecting by remember { mutableStateOf<Pair<MediaServer, RowData>?>(null) }
     val media = remember(store.state) { store.media }
-    val folders = remember(store.state) { store.state.list("folders") }
-    val series = remember(store.state) { store.state.list("series") }
+    val folders = remember(store.state) { store.state.folders }
+    val series = store.state.series
     val shelves = store.remote.shelves
     val scope = store.libraryFolder
     val current = folders.find { it.s("id") == scope }
@@ -100,7 +100,7 @@ internal fun Library(store: LibraryStore, open: () -> Unit) {
     BackHandler(scope != "all" && pages.stack.isEmpty()) { choose("all") }
     BackHandler(pages.stack.isNotEmpty()) { pages.back() }
     // Something removed meanwhile takes its page with it.
-    LaunchedEffect(series, pages.stack) { pages.remove { page -> page is LibraryPage.Series && series.none { it.s("id") == page.id } } }
+    LaunchedEffect(series, pages.stack) { pages.remove { page -> page is LibraryPage.Series && series.none { it.id == page.id } } }
     if (network) AddServer(store, { network = false }) {
         network = false
         store.libraryFolder = it.scope
@@ -135,7 +135,7 @@ internal fun Library(store: LibraryStore, open: () -> Unit) {
     )
     PageSlide(pages.stack, forward = { from, to -> to.size > from.size }, key = { it.lastOrNull() }) { way ->
         when (val page = way.lastOrNull()) {
-            is LibraryPage.Series -> series.find { it.s("id") == page.id }?.let { SeriesDetail(store, it, pages::back) { id -> removeId = id } }
+            is LibraryPage.Series -> series.find { it.id == page.id }?.let { SeriesDetail(store, it.row, pages::back) { id -> removeId = id } }
             is LibraryPage.Show -> ShowPage(store, page.show, pages::back)
             is LibraryPage.Categories -> CategoryGallery(store, page.shelf, pages::back) { visit(page.shelf.server, it.folder) }
             is LibraryPage.Folder -> FolderPage(store, page.level, pages::back, up = { depth ->
@@ -157,20 +157,20 @@ internal fun Library(store: LibraryStore, open: () -> Unit) {
     editId?.let { key ->
         val folderItem = if (key.isEmpty()) RowData() else folders.find { it.s("id") == key }
         if (folderItem != null) EditFolder(folderItem, stringResource(R.string.new_folder), { editId = null }) {
-            store.change("folder", "id" to key, "title" to it)
+            store.change(CoreCommand.saveFolder(key, it))
         }
     }
     if (deleteFolder && current != null) {
         Confirm(stringResource(R.string.confirm_delete_folder), stringResource(R.string.keep_folder_videos),
             stringResource(R.string.delete), { deleteFolder = false }) {
-            store.change("removeFolder", "id" to current.s("id"))
+            store.change(CoreCommand.removeFolder(current.s("id")))
             store.libraryFolder = "all"
         }
     }
     moveId?.let { key ->
         media.find { it.s("id") == key }?.let { video ->
             FolderPicker(folders, video.s("folder"), { moveId = null }) { id ->
-                store.change("moveMedia", "id" to key, "folder" to id)
+                store.change(CoreCommand.moveMedia(key, id))
                 moveId = null
             }
         }

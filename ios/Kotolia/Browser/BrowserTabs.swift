@@ -13,7 +13,7 @@ struct WebTab: Identifiable {
 
 extension LibraryStore {
   static func restoredTabs() -> [WebTab] {
-    let saved = UserDefaults.standard.array(forKey: "browserTabs") as? [[String:String]] ?? []
+    let saved = UserDefaults.standard[.browserTabs]
     return saved.compactMap {
       guard let link = try? webURL($0["url"] ?? "") else { return nil }
       return WebTab(url: link, title: $0["title"] ?? "")
@@ -21,7 +21,7 @@ extension LibraryStore {
   }
 
   private func saveTabs() {
-    UserDefaults.standard.set(webTabs.map { ["url": $0.url.absoluteString, "title": $0.title] }, forKey: "browserTabs")
+    UserDefaults.standard[.browserTabs] = webTabs.map { ["url": $0.url.absoluteString, "title": $0.title] }
   }
 
   func updateTab(_ page: BrowserPage) {

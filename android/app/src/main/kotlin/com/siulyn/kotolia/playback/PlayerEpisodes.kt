@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.playback
 
+import com.siulyn.kotolia.core.MediaRecord
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -28,12 +29,12 @@ import com.siulyn.kotolia.library.openMedia
 import com.siulyn.kotolia.shared.PopMenu
 
 @Composable
-internal fun PlayerEpisodes(store: LibraryStore, media: RowData, options: PlayerOptions) {
-    if (!media.isEpisode) return
+internal fun PlayerEpisodes(store: LibraryStore, media: MediaRecord, options: PlayerOptions) {
+    if (!media.row.isEpisode) return
     val episodes = remember(store.state, media) {
-        episodesFor(store.media, media.collectionId)
+        episodesFor(store.media, media.row.collectionId)
     }
-    val index = episodes.indexOfFirst { it.s("id") == media.s("id") }
+    val index = episodes.indexOfFirst { it.s("id") == media.id }
     if (episodes.size < 2 || index < 0) return
     var choosing by remember { mutableStateOf(false) }
     fun play(item: RowData) {
@@ -47,14 +48,14 @@ internal fun PlayerEpisodes(store: LibraryStore, media: RowData, options: Player
         }
         Box {
             TextButton({ choosing = true }, Modifier.testTag("player.episodes")) {
-                Text(stringResource(R.string.library_episode, media.optInt("episode")))
+                Text(stringResource(R.string.library_episode, media.episode))
                 Icon(Icons.Rounded.GridView, stringResource(R.string.library_episodes))
             }
             val columns = episodes.size.coerceAtMost(5)
             PopMenu(choosing, { choosing = false },
                 Modifier.width((columns * 52 + 12).dp).heightIn(max = 296.dp)) {
                 if (choosing) EpisodeGrid(episodes, index, columns) { item ->
-                    if (item.s("id") == media.s("id")) choosing = false else play(item)
+                    if (item.s("id") == media.id) choosing = false else play(item)
                 }
             }
         }
@@ -65,9 +66,9 @@ internal fun PlayerEpisodes(store: LibraryStore, media: RowData, options: Player
 }
 
 @Composable
-internal fun PlayerFavorite(store: LibraryStore, media: RowData) {
+internal fun PlayerFavorite(store: LibraryStore, media: MediaRecord) {
     val current = remember(store.state, media) {
-        store.media.firstOrNull { it.s("id") == media.s("id") } ?: media
+        store.media.firstOrNull { it.s("id") == media.id } ?: media.row
     }
     FavoriteButton(store, current)
 }

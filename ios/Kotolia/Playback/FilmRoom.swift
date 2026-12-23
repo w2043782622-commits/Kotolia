@@ -39,7 +39,7 @@ private extension Color {
 
 /// Light spilling from the screen onto the wall behind it.
 struct FilmGlow: View {
-  let media: Record
+  let media: MediaRecord
   let room: FilmRoom
   let fullscreen: Bool
   @EnvironmentObject private var store: LibraryStore
@@ -63,8 +63,8 @@ struct FilmGlow: View {
     }
     .clipped().ignoresSafeArea().accessibilityHidden(true).allowsHitTesting(false)
     .animation(.easeInOut(duration: 0.32), value: fullscreen)
-    .task(id: media.identifier) {
-      let next = await VideoCover.light(media, revision: store.coverRevision)
+    .task(id: media.id) {
+      let next = await VideoCover.light(media.row, revision: store.coverRevision)
       if !Task.isCancelled { withAnimation(.easeOut(duration: 0.7)) { light = next } }
     }
   }

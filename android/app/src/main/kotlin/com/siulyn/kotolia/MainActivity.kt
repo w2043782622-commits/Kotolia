@@ -1,5 +1,6 @@
 package com.siulyn.kotolia
 
+import com.siulyn.kotolia.core.CoreCommand
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -34,7 +35,7 @@ class MainActivity : AppCompatActivity() {
             level != android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
         ) {
             Diagnostics.event("app.memory_pressure", level)
-            store.launch { store.request("releaseTranslation") }
+            store.launch { store.request(CoreCommand.Models.releaseTranslation) }
         }
     }
 

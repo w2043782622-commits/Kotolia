@@ -1,4 +1,5 @@
 #include "inference/speaker_matches.hpp"
+#include "job.hpp"
 #include <algorithm>
 #include <cmath>
 #include <iostream>

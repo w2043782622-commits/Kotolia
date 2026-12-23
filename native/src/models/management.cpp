@@ -1,4 +1,10 @@
 #include "bridge/command.hpp"
+#include "hash.hpp"
+#include "catalog.hpp"
+#include "install.hpp"
+#include "retirement.hpp"
+#include "inference/translation.hpp"
+#include "bridge/work.hpp"
 #include <regex>
 #include <sys/stat.h>
 #include <unistd.h>

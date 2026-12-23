@@ -5,7 +5,7 @@ struct ModelLicensesView: View {
 
   var body: some View {
     PageList {
-      let notices = store.models.flatMap { $0.list("notices") }
+      let notices = store.models.flatMap { $0.notices }
       ForEach(notices.indices, id: \.self) { index in
         let notice = notices[index]
         Section {
@@ -42,10 +42,10 @@ struct ModelLicensesView: View {
 
 struct ModelCatalogView: View {
   @EnvironmentObject private var store: LibraryStore
-  @State private var removing: Record?
+  @State private var removing: ModelRecord?
 
-  private func selected(_ model: Record) -> Bool {
-    !(store.cloudEnabled && model.s("category") == "translation") && store.modelID(model.s("category")) == model.identifier
+  private func selected(_ model: ModelRecord) -> Bool {
+    !(store.cloudEnabled && model.category == "translation") && store.modelID(model.category) == model.identifier
   }
 
   var body: some View {
@@ -53,7 +53,7 @@ struct ModelCatalogView: View {
       if let download = store.packDownload {
         Section { SubtitleDownloadStatus(download: download) }
       }
-      if !store.models.contains(where: { $0.n("ready") == 1 }) {
+      if !store.models.contains(where: { $0.ready }) {
         Text("No models downloaded").foregroundStyle(.secondary)
       } else {
         category("asr", title: "Speech recognition")
@@ -72,11 +72,11 @@ struct ModelCatalogView: View {
     ) { model in
       Button("Delete", role: .destructive) {
         if SubtitlePreferences.splitsOverlap([model]) { SubtitlePreferences().setSplitOverlap(false) }
-        store.change("removeModel", ["id": model.identifier])
+        store.change(.removeModel(model.identifier))
       }
       Button("Cancel", role: .cancel) {}
     } message: { model in
-      Text(model.s("name") + (selected(model)
+      Text(model.name + (selected(model)
         ? "\n" + AppLanguage.text("You’ll need to download this model again to use it. Saved subtitles will stay available.")
         : ""))
     }
@@ -84,7 +84,7 @@ struct ModelCatalogView: View {
 
   @ViewBuilder
   private func category(_ key: String, title: LocalizedStringKey) -> some View {
-    let items = store.models.filter { $0.s("category") == key && $0.n("ready") == 1 }
+    let items = store.models.filter { $0.category == key && $0.ready }
     if !items.isEmpty {
       Section {
         ForEach(items, id: \.identifier) { model in
@@ -94,11 +94,11 @@ struct ModelCatalogView: View {
     }
   }
 
-  private func row(_ model: Record) -> some View {
+  private func row(_ model: ModelRecord) -> some View {
     let active = selected(model)
     return HStack {
       VStack(alignment: .leading, spacing: 4) {
-        Text(model.s("name")).fixedSize(horizontal: false, vertical: true)
+        Text(model.name).fixedSize(horizontal: false, vertical: true)
         Text((active ? AppLanguage.text("Selected · ") : AppLanguage.text("Downloaded") + " · ")
              + sizeLabel(model.installationSize))
           .font(.footnote).foregroundStyle(active ? Color.accentColor : .secondary)
@@ -109,7 +109,7 @@ struct ModelCatalogView: View {
           .frame(width: 44, height: 44)
       }
       .buttonStyle(.borderless)
-      .accessibilityLabel(AppLanguage.text("Delete") + " " + model.s("name"))
+      .accessibilityLabel(AppLanguage.text("Delete") + " " + model.name)
       .disabled(store.hasActiveTask || store.packDownload != nil)
     }
   }

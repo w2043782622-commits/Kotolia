@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.library
 
+import com.siulyn.kotolia.core.CoreCommand
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -147,14 +148,14 @@ internal fun SeriesDetail(store: LibraryStore, series: RowData, close: () -> Uni
         SeriesEdit.Add -> BatchEpisodes(store, series, episodes, dismiss)
         SeriesEdit.Rename -> SeriesNameDialog(store, dismiss, editing = series)
         SeriesEdit.Reorder -> ReorderEpisodes(store, id, episodes, dismiss)
-        SeriesEdit.Move -> FolderPicker(store.state.list("folders"), series.s("folder"), dismiss) { folder ->
+        SeriesEdit.Move -> FolderPicker(store.state.folders, series.s("folder"), dismiss) { folder ->
             dismiss()
-            store.change("series", "id" to id, "folder" to folder)
+            store.change(CoreCommand.Series.move(id, folder))
         }
         SeriesEdit.Dissolve -> Confirm(
             stringResource(R.string.series_dissolve_title), stringResource(R.string.series_dissolve_hint),
             stringResource(R.string.series_dissolve), dismiss,
-        ) { store.change("seriesDissolve", "id" to id) }
+        ) { store.change(CoreCommand.Series.dissolve(id)) }
         null -> Unit
     }
 }

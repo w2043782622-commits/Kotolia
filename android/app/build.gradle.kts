@@ -14,7 +14,7 @@ android {
         applicationId = "com.siulyn.kotolia"
         minSdk = 24
         targetSdk = 36
-        versionCode = 8
+        versionCode = 9
         versionName = rootProject.file("../VERSION.txt").readText().trim()
         ndk { abiFilters += audioAbis }
     }
@@ -26,6 +26,7 @@ android {
         }
     }
     buildFeatures { compose = true }
+    sourceSets["test"].resources.srcDir("../../native/tests/contracts")
     sourceSets["main"].assets.directories.add("../../native/resources/web")
     sourceSets["main"].assets.directories.add("../../native/licenses/remote")
     sourceSets["main"].jniLibs.directories.add("../../native/build/jniLibs")

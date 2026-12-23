@@ -1,14 +1,11 @@
 package com.siulyn.kotolia.browser
 
-import android.annotation.SuppressLint
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
+import com.siulyn.kotolia.core.CoreCommand
+import com.siulyn.kotolia.core.Settings
+import com.siulyn.kotolia.core.get
+import com.siulyn.kotolia.core.set
+import androidx.core.content.edit
 import com.siulyn.kotolia.settings.userScriptSource
-import android.graphics.Bitmap
-import android.view.MotionEvent
-import android.view.View
-import android.view.ViewGroup.LayoutParams
-import android.webkit.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.animation.core.animateFloatAsState
@@ -37,195 +34,39 @@ import com.siulyn.kotolia.playback.rememberScreenLevels
 import com.siulyn.kotolia.settings.DownloadSettings
 import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.*
-import com.siulyn.kotolia.diagnostics.Diagnostics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import com.siulyn.kotolia.shared.SoftAlert
 import com.siulyn.kotolia.shared.keyboardOpen
 
-@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun Browser(store: LibraryStore, tab: WebTab, openTab: (Int) -> Unit) {
     val context = LocalContext.current
     val tabs = store.tabs
     val page = remember(tab) { tab.url }
-    val history = tab.history
     var switcher by remember { mutableStateOf(false) }
-    var linkMenu by remember { mutableStateOf<String?>(null) }
     val media = remember(page) { WebMedia(store) }
     val density = LocalDensity.current.density
-    val scroll by rememberUpdatedState(remember(density) { BrowserScroll(density) })
-    val folders = remember(store.state) { BookmarkTree(store.state.list("bookmarkFolders")).destinations(null) }
+    val scroll = rememberUpdatedState(remember(density) { BrowserScroll(density) })
+    val state = remember(page) { BrowserPageState(tab, tabs, page, scroll) }
+    val folders = remember(store.state) { BookmarkTree(store.state.bookmarkFolders).destinations(null) }
     var saving by remember { mutableStateOf<RowData?>(null) }
-    var url by remember(page) { mutableStateOf(page) }
-    var title by remember(page) { mutableStateOf("") }
-    var compact by remember(page) { mutableStateOf(false) }
-    var progress by remember { mutableIntStateOf(0) }
-    var forward by remember { mutableStateOf(false) }
-    var showVideo by remember { mutableStateOf(false) }
-    var fullscreen by remember { mutableStateOf<View?>(null) }
-    var fullCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
     var toolbarHeight by remember { mutableIntStateOf(0) }
 
     var recent by remember { mutableStateOf(false) }
     var downloads by remember { mutableStateOf(false) }
-    var inlinePlayer by remember { mutableStateOf(store.prefs.getBoolean("inlinePlayer", true)) }
-    var blockAds by remember { mutableStateOf(store.prefs.getBoolean("blockAds", false)) }
-    val web = remember(page, context) {
-        WebView(context).apply {
-            // WRAP_CONTENT can make Chromium resolve viewport-height units to zero.
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-            settings.setSupportMultipleWindows(blockAds)
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.allowFileAccess = false
-            settings.allowContentAccess = false
-        }
-    }
-    fun expand() {
-        scroll.expand()
-        compact = false
-    }
-    fun updateHistory(view: WebView) {
-        forward = view.canGoForward()
-    }
-    val adHosts = remember(context) {
-        context.assets.open("ad-hosts.txt").bufferedReader().useLines { lines ->
-            lines.filter { it.isNotBlank() }.toSet()
-        }
-    }
+    var inlinePlayer by remember { mutableStateOf(store.prefs[Settings.inlinePlayer]) }
+    var blockAds by remember { mutableStateOf(store.prefs[Settings.blockAds]) }
+    val session = remember(page, context) { BrowserSession(context, blockAds, store.prefs, state, media) }
+    val web = session.web
     DisposableEffect(web) {
-        web.setOnLongClickListener {
-            val hit = web.hitTestResult
-            val href = hit.extra
-            if (hit.type != WebView.HitTestResult.SRC_ANCHOR_TYPE || href == null ||
-                android.net.Uri.parse(href).scheme !in listOf("https", "http")) false
-            else { linkMenu = href; true }
-        }
-        var restoreY = 0
-        var disposed = false
-        var fallback: String? = null
-        web.webChromeClient = object : WebChromeClient() {
-            override fun onShowCustomView(view: View, callback: CustomViewCallback) {
-                fullscreen = view
-                fullCallback = callback
-            }
-
-            override fun onHideCustomView() {
-                fullscreen = null
-                fullCallback = null
-            }
-
-            override fun onReceivedIcon(view: WebView, icon: Bitmap) {
-                val link = view.url ?: return
-                if (!disposed && link == url) store.launch { cacheSiteIcon(store.app, link, icon) }
-            }
-
-            override fun onProgressChanged(view: WebView, newProgress: Int) {
-                progress = newProgress
-            }
-        }
-        web.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                if (request.isForMainFrame || !store.prefs.getBoolean("blockAds", false)) return null
-                val host = request.url.host?.lowercase() ?: return null
-                if (adHosts.none { host == it || host.endsWith(".$it") }) return null
-                return WebResourceResponse("text/plain", "UTF-8", 204, "No Content", emptyMap(), null)
-            }
-
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
-                request.url.scheme !in listOf("http", "https") || request.url.userInfo != null
-
-            override fun onPageStarted(view: WebView, newUrl: String, favicon: Bitmap?) {
-                Diagnostics.event("browser.started")
-                url = newUrl
-                title = newUrl
-                media.reset()
-                expand()
-                updateHistory(view)
-                showVideo = false
-            }
-
-            override fun doUpdateVisitedHistory(view: WebView, link: String, isReload: Boolean) {
-                url = link
-                tabs.update(tab, link, view.title.orEmpty())
-                updateHistory(view)
-            }
-
-            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame) Diagnostics.event("browser.failed", error.errorCode)
-                super.onReceivedError(view, request, error)
-            }
-
-            override fun onPageCommitVisible(view: WebView, url: String) {
-                if (!disposed && view.url == url) media.scan(view)
-            }
-
-            override fun onPageFinished(view: WebView, link: String) {
-                if (disposed || view.url != link) return
-                fallback?.let { view.evaluateJavascript(it, null) }
-                Diagnostics.event("browser.loaded")
-                url = link
-                title = view.title ?: link
-                tabs.update(tab, link, title)
-                updateHistory(view)
-                if (restoreY > 0) view.post {
-                    if (!disposed && view.url == link && restoreY > 0) {
-                        view.scrollTo(0, restoreY)
-                        restoreY = 0
-                    }
-                }
-                if (link.startsWith("https://") || link.startsWith("http://"))
-                    store.change("visit", "url" to link, "title" to title)
-            }
-        }
-        var edgeStart: Pair<Float, Float>? = null
-        web.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    edgeStart = if (event.x <= 20 * density && !web.canGoBack() &&
-                        fullscreen == null && media.info.optInt("expanded") != 1) event.x to event.y else null
-                    restoreY = 0
-                    scroll.endDrag()
-                }
-                MotionEvent.ACTION_MOVE -> if (event.pointerCount == 1) scroll.beginDrag()
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
-                    scroll.endDrag()
-                    val start = edgeStart
-                    edgeStart = null
-                    if (start != null && event.actionMasked == MotionEvent.ACTION_UP && !web.canGoBack() &&
-                        event.x - start.first > maxOf(64 * density, 1.5f * kotlin.math.abs(event.y - start.second))) {
-                        tabs.select(null)
-                        return@setOnTouchListener true
-                    }
-                }
-            }
-            false
-        }
-        web.setOnScrollChangeListener { _, _, y, _, old -> compact = scroll.moved(y, old) }
-        val setup = store.launch {
-            val loader = store.userScriptSource()
-            if (disposed) return@launch
-            if (loader != null) {
-                if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
-                    WebViewCompat.addDocumentStartJavaScript(web, loader, setOf("*"))
-                else fallback = loader
-            }
-            restoreY = history.restore(page, web)
-        }
-        onDispose {
-            disposed = true
-            setup.cancel()
-            media.reset()
-            fullCallback?.onCustomViewHidden()
-            if (tab in tabs.pages) {
-                tabs.capture(tab, web)
-                history.capture(tab.url, web)
-            }
-            web.stopLoading()
-            web.destroy()
-        }
+        session.attach(density,
+            onIcon = { link, icon -> store.launch { cacheSiteIcon(store.app, link, icon) } },
+            onVisit = { link, title -> store.change(CoreCommand.History.visit(link, title)) },
+        )
+        val setup = store.launch { session.restore(store.userScriptSource()) }
+        onDispose { session.dispose(setup) }
     }
     LaunchedEffect(media.generation) {
         var attempts = 0
@@ -234,8 +75,8 @@ internal fun Browser(store: LibraryStore, tab: WebTab, openTab: (Int) -> Unit) {
             media.scan(web)
         }
     }
-    LaunchedEffect(web, url, progress == 100, toolbarHeight, fullscreen) {
-        if (progress == 100 && toolbarHeight > 0 && fullscreen == null) {
+    LaunchedEffect(web, state.url, state.progress == 100, toolbarHeight, state.fullscreen) {
+        if (state.progress == 100 && toolbarHeight > 0 && state.fullscreen == null) {
             // Wait for the bar's collapse animation to settle before adjusting scroll range.
             delay(100)
             web.updateToolbarInset(toolbarHeight)
@@ -248,19 +89,19 @@ internal fun Browser(store: LibraryStore, tab: WebTab, openTab: (Int) -> Unit) {
         if (media.info.optInt("expanded") == 1) {
             web.evaluateJavascript("document[Symbol.for('kotolia.inline')]?.collapse()", null)
             media.scan(web)
-        } else if (fullscreen == null) goBack()
+        } else if (state.fullscreen == null) goBack()
         else {
-            fullCallback?.onCustomViewHidden()
-            fullscreen = null
-            fullCallback = null
+            state.fullCallback?.onCustomViewHidden()
+            state.fullscreen = null
+            state.fullCallback = null
         }
     }
-    val saved = store.state.list("bookmarks").any { it.s("url") == url }
+    val saved = store.state.bookmarks.any { it.url == state.url }
     Box(Modifier.fillMaxSize()) {
         val expanded = media.info.optInt("expanded") == 1
-        if (expanded || fullscreen != null) com.siulyn.kotolia.playback.ImmersiveSystemBars()
+        if (expanded || state.fullscreen != null) com.siulyn.kotolia.playback.ImmersiveSystemBars()
         val layer = media.info.optInt("layerID")
-        val pinch = if (expanded && layer > 0 && media.settings == null && fullscreen == null) {
+        val pinch = if (expanded && layer > 0 && media.settings == null && state.fullscreen == null) {
             val levels = rememberScreenLevels(layer)
             DisposableEffect(layer) { onDispose { media.adjustment = null } }
             Modifier.then(if (levels == null) Modifier
@@ -292,43 +133,43 @@ internal fun Browser(store: LibraryStore, tab: WebTab, openTab: (Int) -> Unit) {
         if (!expanded) BrowserChrome(
             store, Modifier.align(Alignment.BottomCenter).onSizeChanged { toolbarHeight = it.height }
                 .graphicsLayer { translationY = away * size.height },
-            url, compact, progress, saved, forward, media.found,
+            state.url, state.compact, state.progress, saved, state.forward, media.found,
             history = { recent = true },
             find = { web.showFindDialog(null, true) },
             share = {
                 val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(android.content.Intent.EXTRA_TEXT, url)
+                    putExtra(android.content.Intent.EXTRA_TEXT, state.url)
                 }
                 context.startActivity(android.content.Intent.createChooser(intent, null))
             },
-            downloadCount = store.state.list("tasks").size,
+            downloadCount = store.state.downloads.size,
             openTab = openTab,
             downloads = { downloads = true }, tabCount = tabs.pages.size,
             overview = { tabs.capture(tab, web); switcher = true },
             inlinePlayer = inlinePlayer, togglePlayer = {
                 inlinePlayer = !inlinePlayer
-                store.prefs.edit().putBoolean("inlinePlayer", inlinePlayer).apply()
+                store.prefs.edit { this[Settings.inlinePlayer] = inlinePlayer }
                 media.scan(web)
             },
             blockAds = blockAds, toggleAds = {
                 blockAds = !blockAds
-                store.prefs.edit().putBoolean("blockAds", blockAds).apply()
+                store.prefs.edit { this[Settings.blockAds] = blockAds }
                 web.settings.setSupportMultipleWindows(blockAds)
                 media.scan(web)
             },
-            expand = ::expand, back = ::goBack, forward = web::goForward,
+            expand = state::expand, back = ::goBack, forward = web::goForward,
             bookmark = {
-                if (!saved && folders.isNotEmpty()) saving = obj("url" to url, "title" to title)
-                else store.change("bookmark", "url" to url, "title" to title)
+                if (!saved && folders.isNotEmpty()) saving = obj("url" to state.url, "title" to state.title)
+                else store.change(CoreCommand.Bookmarks.toggle(state.url, state.title))
             },
             refresh = {
-                if (progress in 1..99) {
+                if (state.progress in 1..99) {
                     web.stopLoading()
-                    progress = 0
+                    state.progress = 0
                 } else web.reload()
             },
-            showVideo = { media.scan(web); showVideo = true },
+            showVideo = { media.scan(web); state.showVideo = true },
             engine = store.defaultEngine(), address = { text, engine ->
                 val link = store.destination(text, engine)
                 if (link != null) {
@@ -340,7 +181,7 @@ internal fun Browser(store: LibraryStore, tab: WebTab, openTab: (Int) -> Unit) {
                 link != null
             },
         )
-        fullscreen?.let { view -> AndroidView({ view }, Modifier.fillMaxSize().background(Color.Black)) }
+        state.fullscreen?.let { view -> AndroidView({ view }, Modifier.fillMaxSize().background(Color.Black)) }
     }
     media.settings?.let { settings ->
         key(settings.optInt("id")) {
@@ -348,13 +189,13 @@ internal fun Browser(store: LibraryStore, tab: WebTab, openTab: (Int) -> Unit) {
         }
     }
     if (switcher) TabSwitcher(tabs) { switcher = false }
-    linkMenu?.let { href ->
-        SoftAlert({ linkMenu = null }, text = {
+    state.linkMenu?.let { href ->
+        SoftAlert({ state.linkMenu = null }, text = {
             Column {
-                TextButton({ linkMenu = null; tabs.open(href) }) { Text(stringResource(R.string.open_tab)) }
-                TextButton({ linkMenu = null; tabs.open(href, true) }) { Text(stringResource(R.string.background_tab)) }
+                TextButton({ state.linkMenu = null; tabs.open(href) }) { Text(stringResource(R.string.open_tab)) }
+                TextButton({ state.linkMenu = null; tabs.open(href, true) }) { Text(stringResource(R.string.background_tab)) }
             }
-        }, confirmButton = { TextButton({ linkMenu = null }) { Text(stringResource(R.string.cancel)) } })
+        }, confirmButton = { TextButton({ state.linkMenu = null }) { Text(stringResource(R.string.cancel)) } })
     }
     if (recent) Surface(Modifier.fillMaxSize()) {
         Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.Center) {
@@ -381,18 +222,18 @@ internal fun Browser(store: LibraryStore, tab: WebTab, openTab: (Int) -> Unit) {
             }
         }
     }
-    if (showVideo) WebVideoDialog(
-        media, web, title, store.transfers.map { it.source }.toSet(),
+    if (state.showVideo) WebVideoDialog(
+        media, web, state.title, store.transfers.map { it.source }.toSet(),
         open = { link, play ->
-            showVideo = false
-            media.open(web, link, title, play)
+            state.showVideo = false
+            media.open(web, link, state.title, play)
         },
-        capture = { media.savePlayback(store, web); showVideo = false },
-        close = { showVideo = false },
+        capture = { media.savePlayback(store, web); state.showVideo = false },
+        close = { state.showVideo = false },
     )
     saving?.let { entry ->
         BookmarkDestinationPicker(folders, null, { saving = null }) { folder ->
-            store.change("saveBookmark", "url" to entry.s("url"), "title" to entry.s("title"), "folder" to folder)
+            store.change(CoreCommand.Bookmarks.save(entry.s("url"), entry.s("title"), folder))
             saving = null
         }
     }

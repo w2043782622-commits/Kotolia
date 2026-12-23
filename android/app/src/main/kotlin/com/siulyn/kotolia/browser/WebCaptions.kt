@@ -1,5 +1,8 @@
 package com.siulyn.kotolia.browser
 
+import com.siulyn.kotolia.core.CoreCommand
+import com.siulyn.kotolia.core.Settings
+import com.siulyn.kotolia.core.get
 import android.webkit.WebView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -26,7 +29,7 @@ private fun WebMedia.startCaptions(store: LibraryStore, web: WebView, inPlayer: 
     val source = prompt
     prompt = ""
     if (source.isEmpty() || source != info.s("source") || blocked) return
-    if (store.busy.isNotEmpty()) {
+    if (store.taskRunning) {
         store.note = store.message(R.string.wait_for_the_current_task_to_finish)
         return
     }
@@ -40,11 +43,10 @@ private fun WebMedia.startCaptions(store: LibraryStore, web: WebView, inPlayer: 
     val page = web.url.orEmpty()
     val title = web.title ?: store.message(R.string.web_video)
     store.launch {
-        val id = store.request("add", "title" to title, "url" to source, "playOnly" to true,
-            "page" to page, "videoKey" to info.s("videoKey")).s("id")
+        val id = store.request(CoreCommand.addPlayable(source, title, page, info.s("videoKey"))).s("id")
         store.reload()
-        if (epoch != generation || blocked || source != info.s("source") || store.selected != null ||
-            !store.prefs.getBoolean("inlinePlayer", true)) return@launch
+        if (epoch != generation || blocked || source != info.s("source") || store.selectedMedia != null ||
+            !store.prefs[Settings.inlinePlayer]) return@launch
         val item = store.playableMedia.firstOrNull { it.s("id") == id } ?: return@launch
         store.select(JSONObject(item.toString()).put("webCaptionSource", if (inPlayer) "" else source).put("webLive", live)
             .put("webTracks", info.optJSONArray("subtitles")))
@@ -75,7 +77,7 @@ internal fun WebCaptions(store: LibraryStore, media: WebMedia, web: WebView) {
     if (store.autoOffer.isNotEmpty()) SubtitleOffer(store)
     var frame by remember(source) { mutableStateOf(JSONObject()) }
     LaunchedEffect(source, web) {
-        val player = if (store.selected?.optBoolean("browserMedia") == true) "webPlayer" else "inline"
+        val player = if (store.selectedMedia?.browserMedia == true) "webPlayer" else "inline"
         while (isActive) {
             web.evaluateJavascript("document[Symbol.for('kotolia.$player')]?.frame()") { raw ->
                 if (!isActive || store.webCaptionSource != source) return@evaluateJavascript
@@ -94,14 +96,14 @@ internal fun WebCaptions(store: LibraryStore, media: WebMedia, web: WebView) {
         }
     }
     if (frame.optInt("hide") == 1 || !frame.has("time")) return
-    val cursor = store.timeline.index.at(frame.optLong("time"), store.studio.optLong("offset"))
-    val mode = store.prefs.getString("subtitleMode", "bilingual")?.takeUnless { it == "hidden" } ?: "bilingual"
+    val cursor = store.timeline.index.at(frame.optLong("time"), store.subtitleSnapshot.offsetMs)
+    val mode = store.prefs[Settings.subtitleMode].takeUnless { it == "hidden" } ?: "bilingual"
     // Recognition may finish after the spoken interval has passed on live streams.
     val rows = store.timeline.rows
     val liveRow = if (store.webLive && store.previousWebRun != null &&
-        store.previousWebRun != store.studio.s("run")) rows.lastOrNull() else null
+        store.previousWebRun != store.subtitleVersion.run) rows.lastOrNull() else null
     var recent by remember(source) { mutableStateOf(false) }
-    LaunchedEffect(liveRow?.optLong("start"), liveRow?.s("translation")) {
+    LaunchedEffect(liveRow?.startMs, liveRow?.translation) {
         recent = liveRow != null
         delay(5500)
         recent = false

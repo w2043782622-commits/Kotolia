@@ -8,25 +8,13 @@ final class BrowserPage: NSObject, ObservableObject, WKNavigationDelegate, WKUID
   @Published var videos = [URL]()
   @Published var failed = false
   @Published var info: Record = [:]
-  let web: WKWebView = {
-    let config = WKWebViewConfiguration()
-    config.allowsInlineMediaPlayback = true
-    if let script = BrowserPage.fastHLS {
-      config.userContentController.addUserScript(
-        WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-    }
-    return WKWebView(frame: .zero, configuration: config)
-  }()
-  private static let fastHLS: String? = {
-    func script(_ name: String) -> String? {
-      Bundle.main.url(forResource: name, withExtension: "js")
-        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
-    }
-    guard let engine = script("hls.min"), let setup = script("fast-hls") else { return nil }
-    // Lazy CommonJS module. Leave the site's own Hls constructor untouched.
-    return setup + "(() => {const module={exports:{}}, exports=module.exports;\n" +
-      engine + "\nreturn module.exports;})"
-  }()
+  private let session = BrowserSession()
+  var web: WKWebView { session.web }
+  private var suspended: Bool { session.suspended }
+  var restoredHistory: Any? {
+    get { session.restoredHistory }
+    set { session.restoredHistory = newValue }
+  }
   private let scanner = Bundle.main.url(forResource: "media", withExtension: "js")
     .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
   private let inlinePlayer = Bundle.main.url(forResource: "inline", withExtension: "js")
@@ -54,8 +42,6 @@ final class BrowserPage: NSObject, ObservableObject, WKNavigationDelegate, WKUID
 
   var scanDelay: Duration { info.n("expanded") == 1 || earlyScans > 0 ? .milliseconds(350) : .milliseconds(1200) }
   private var protected = false
-  private var suspended = false
-  var restoredHistory: Any?
 
   init(initial: URL) {
     current = initial
@@ -74,71 +60,21 @@ final class BrowserPage: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     web.load(URLRequest(url: url))
   }
 
-  private var adRules: WKContentRuleList?
-
-  func updateAdRules() async {
-    let controller = web.configuration.userContentController
-    guard UserDefaults.standard.bool(forKey: "blockAds") else {
-      if let adRules { controller.remove(adRules) }
-      adRules = nil
-      return
-    }
-    guard adRules == nil, let file = Bundle.main.url(forResource: "ad-hosts", withExtension: "txt"),
-          let hosts = try? String(contentsOf: file, encoding: .utf8) else { return }
-    let rules = hosts.split(separator: "\n").flatMap { host in
-      ["^https?://", "^https?://[a-z0-9.-]+[.]"].map { prefix -> Record in
-        let pattern = prefix + host.replacingOccurrences(of: ".", with: "[.]") + "/"
-        return ["trigger": ["url-filter": pattern, "resource-type": ["script", "image", "media", "raw", "style-sheet"]] as Record,
-                "action": ["type": "block"]]
-      }
-    }
-    guard let data = try? JSONSerialization.data(withJSONObject: rules),
-          let compiled = try? await WKContentRuleListStore.default().compileContentRuleList(
-            forIdentifier: "KotoliaAdHosts", encodedContentRuleList: String(decoding: data, as: UTF8.self)),
-          UserDefaults.standard.bool(forKey: "blockAds"), adRules == nil else { return }
-    controller.add(compiled)
-    adRules = compiled
-  }
+  func updateAdRules() async { await session.updateAdRules() }
 
   func start(_ store: LibraryStore) {
-    if suspended {
-      web.setAllMediaPlaybackSuspended(false, completionHandler: nil)
-      suspended = false
-    }
+    session.resume()
     guard self.store == nil else { Task { await updateAdRules() }; return }
     self.store = store
-    web.isFindInteractionEnabled = true
-    web.navigationDelegate = self
-    web.uiDelegate = self
-    web.scrollView.delegate = self
-    web.allowsBackForwardNavigationGestures = true
     let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(exitFirstPage))
     edge.edges = .left
     edge.delegate = self
-    web.addGestureRecognizer(edge)
-    Task {
-      await updateAdRules()
-      let loader = await Task.detached { UserScript.loader() }.value
-      guard self.store != nil else { return }
-      if let loader {
-        web.configuration.userContentController.addUserScript(
-          WKUserScript(source: loader, injectionTime: .atDocumentStart, forMainFrameOnly: false))
-      }
-      if let restoredHistory {
-        web.interactionState = restoredHistory
-        self.restoredHistory = nil
-        if let item = web.backForwardList.currentItem { web.go(to: item); return }
-      }
-      web.load(URLRequest(url: current))
+    session.attach(delegate: self, edge: edge) {
+      self.store == nil ? nil : self.current
     }
   }
 
-  func suspendForPlayer() {
-    guard !suspended else { return }
-    suspended = true
-    web.pauseAllMediaPlayback(completionHandler: nil)
-    web.setAllMediaPlaybackSuspended(true, completionHandler: nil)
-  }
+  func suspendForPlayer() { session.suspendForPlayer() }
 
   func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
     guard let edge = gesture as? UIScreenEdgePanGestureRecognizer,
@@ -173,11 +109,7 @@ final class BrowserPage: NSObject, ObservableObject, WKNavigationDelegate, WKUID
   func releaseWebView() {
     captureTask?.cancel()
     generation += 1
-    web.uiDelegate = nil
-    web.navigationDelegate = nil
-    web.scrollView.delegate = nil
-    web.stopLoading()
-    web.pauseAllMediaPlayback(completionHandler: nil)
+    session.releaseWebView()
     store = nil
   }
   func webView(_ webView: WKWebView, contextMenuConfigurationFor element: WKContextMenuElementInfo,
@@ -206,7 +138,7 @@ final class BrowserPage: NSObject, ObservableObject, WKNavigationDelegate, WKUID
       return
     }
     if action.targetFrame == nil {
-      if !UserDefaults.standard.bool(forKey: "blockAds") { web.load(action.request) }
+      if !UserDefaults.standard[.blockAds] { web.load(action.request) }
       decisionHandler(.cancel)
     } else {
       decisionHandler(.allow)
@@ -239,7 +171,7 @@ final class BrowserPage: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     current = link
     store?.updateTab(self)
     Task { await SiteIcons.capture(webView, link) }
-    store?.change("visit", ["url": link.absoluteString, "title": web.title ?? link.host ?? AppLanguage.text("Web page")])
+    store?.change(.visit(url: link.absoluteString, title: web.title ?? link.host ?? AppLanguage.text("Web page")))
   }
   func webView(
     _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
@@ -282,18 +214,18 @@ final class BrowserPage: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     guard !suspended, !(awaitingCommit && web.isLoading), let host = web.url?.host?.lowercased(), !scanner.isEmpty else { return }
     if action.isEmpty && earlyScans > 0 { earlyScans -= 1 }
     let script = action.isEmpty ? AdapterScripts.script(for: host) : ""
-    var args: Record = ["apple": true, "blockAds": UserDefaults.standard.bool(forKey: "blockAds"), "host": host, "script": script, "action": action,
+    var args: Record = ["apple": true, "blockAds": UserDefaults.standard[.blockAds], "host": host, "script": script, "action": action,
                         "fastLabel": AppLanguage.text("Fast-forwarding"),
                         "playLabel": AppLanguage.text("Playing"),
                         "limitLabel": AppLanguage.text("This video supports up to 2×."),
-                        "holdSpeed": PlaybackSpeed.hold(UserDefaults.standard.double(forKey: "holdSpeed"))]
-    if action.isEmpty && UserDefaults.standard.object(forKey: "inlinePlayer") as? Bool != false {
+                        "holdSpeed": PlaybackSpeed.hold(UserDefaults.standard[.holdSpeed])]
+    if action.isEmpty && UserDefaults.standard[.inlinePlayer] {
       let saved = store?.media.contains {
         (!$0.s("url").isEmpty && $0.s("url") == info.s("source")) ||
           (addedSource == activeVideo && $0.identifier == addedID)
       } ?? false
       let source = info.s("source")
-      let ranges = store.flatMap { !source.isEmpty && $0.webCaptionSource == source ? $0.studio.list("captionRanges") : nil } ?? []
+      let ranges = store.flatMap { !source.isEmpty && $0.webCaptionSource == source ? $0.subtitleSnapshot.captionRanges : nil } ?? []
       let cached = store?.transfers.first(where: { $0.source.absoluteString == source })?.downloaded ?? []
       args["ui"] = ["captionRanges": ranges, "downloaded": cached, "ticket": ticket, "controlKey": controlKey, "hold": args["holdSpeed"] ?? 3,
         "apple": true, "nativePinch": true, "rotationAvailable": rotationAvailable,
@@ -303,7 +235,7 @@ final class BrowserPage: NSObject, ObservableObject, WKNavigationDelegate, WKUID
         "saved": saved,
         "active": !(store?.webCaptionSource.isEmpty ?? true),
         "stop": AppLanguage.text("Stop"), "exit": AppLanguage.text("Exit full screen"),
-        "swipe": UserDefaults.standard.object(forKey: "swipeToSeek") as? Bool ?? true,
+        "swipe": UserDefaults.standard[.swipeToSeek],
         "play": AppLanguage.text("Play or pause"), "sound": AppLanguage.text("Mute"),
         "unmute": AppLanguage.text("Unmute"), "download": AppLanguage.text("Download"),
         "position": AppLanguage.text("Playback position"), "rate": AppLanguage.text("Playback speed"),
@@ -319,19 +251,23 @@ final class BrowserPage: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     if result.n("rateError") == 1 { store?.note = AppLanguage.text("This player doesn’t support that speed.") }
     if action == "speed" && result.n("rateLimited") == 1 { store?.note = AppLanguage.text("This video supports up to 2×.") }
     guard action.isEmpty else { return }
+    applyScan(result, host: host, keepPrevious: script.isEmpty)
+  }
+
+  private func applyScan(_ result: Record, host: String, keepPrevious: Bool) {
     if store?.browser === self, !suspended {
       store?.playbackTraffic.update(result.n("needsBuffer") == 1)
     }
     protected = protected || result.n("blocked") == 1
     if protected || result.n("inlineControls") != 1 || result.s("source") != captionPrompt?.absoluteString { captionPrompt = nil }
     if let store, store.browser === self, !store.webCaptionSource.isEmpty,
-       protected || (store.selected?.n("browserMedia") == 1
+       protected || (store.selectedMedia?.browserMedia == true
         ? store.webCaptionSource != result.s("webSource")
         : result.n("inlineControls") != 1 || store.webCaptionSource != result.s("source")) { store.close() }
     if let menu = playbackMenu, protected || result.n("settingsID") != menu.id { playbackMenu = nil }
     if !protected, result.n("inlineControls") == 1, let settings = result["inlineSettings"] as? Record,
        settings.s("ticket") == ticket, settings.n("id") > 0, settings.n("id") == result.n("settingsID"),
-       store?.browser === self, !suspended, UserDefaults.standard.object(forKey: "inlinePlayer") as? Bool != false {
+       store?.browser === self, !suspended, UserDefaults.standard[.inlinePlayer] {
       playbackMenu = WebPlaybackMenu(settings)
     }
     if protected { videos = []; info = result; info["subtitles"] = []; info["blocked"] = 1; return }
@@ -341,38 +277,35 @@ final class BrowserPage: NSObject, ObservableObject, WKNavigationDelegate, WKUID
       return url
     }
     var seen = Set<URL>()
-    videos = Array((found + (script.isEmpty ? videos : [])).filter { seen.insert($0).inserted }.prefix(32))
-    if let intent = result["inlineIntent"] as? Record, intent.s("ticket") == ticket,
-       let video = activeVideo, intent.s("source") == video.absoluteString,
-       UserDefaults.standard.object(forKey: "inlinePlayer") as? Bool != false {
-      let name = intent.s("name")
-      if name == "generate", store?.selected == nil { captionPrompt = video }
-      if name == "stop", store?.webCaptionSource == video.absoluteString { store?.close() }
-      if name == "save", let store, result.n("duration") > 0, result.n("liveStream") == 0 {
-        let title = web.title ?? host
-        let page = current.absoluteString
-        store.launch {
-          let id = try await Core.call("add", ["url":video.absoluteString, "title":title, "page":page,
-              "videoKey":result.s("videoKey"), "playOnly":true]).identifier
-          _ = try await Core.call("saveMedia", ["id":id])
-          let encoded = intent.s("cover")
-          let data = !encoded.isEmpty && encoded.utf8.count <= 256000 ? Data(base64Encoded: encoded) : nil
-          _ = await CoverFiles.save(id, data: data, time: intent.n("time"))
-          store.coverRevision += 1
-          if result.n("time") > 0 {
-            _ = try await Core.call("position", ["id":id, "position":result.n("time"), "duration":result.n("duration")])
-          }
-          try await store.reload()
-          self.addedSource = video
-          self.addedID = id
-          store.note = AppLanguage.text("Saved to library")
-        }
-      }
-      if name == "download" && result.n("liveStream") == 0 && store?.transfers.contains(where: { $0.source == video }) != true {
-        openVideo(video, play: false)
+    videos = Array((found + (keepPrevious ? videos : [])).filter { seen.insert($0).inserted }.prefix(32))
+    if result["inlineIntent"] != nil, let video = activeVideo,
+       UserDefaults.standard[.inlinePlayer],
+       let intent = InlineVideoAction(result, ticket: ticket, source: video) {
+      handleInlineAction(intent, video: video, host: host)
+    }
+  }
+
+  private func handleInlineAction(_ action: InlineVideoAction, video: URL, host: String) {
+    switch action {
+    case .generate:
+      if store?.selectedMedia == nil { captionPrompt = video }
+    case .stop:
+      if store?.webCaptionSource == video.absoluteString { store?.close() }
+    case .download:
+      if store?.transfers.contains(where: { $0.source == video }) != true { openVideo(video, play: false) }
+    case .save(let save):
+      guard let store else { return }
+      let title = web.title ?? host
+      let page = current.absoluteString
+      store.launch {
+        let id = try await store.saveInlineVideo(video, title: title, page: page, save: save)
+        self.addedSource = video
+        self.addedID = id
+        store.note = AppLanguage.text("Saved to library")
       }
     }
   }
+
   var activeVideo: URL? { videos.first { $0.absoluteString == info.s("source") } }
 
   func openVideo(_ video: URL, play: Bool) {
@@ -383,8 +316,8 @@ final class BrowserPage: NSObject, ObservableObject, WKNavigationDelegate, WKUID
     if !play && activeVideo == video {
       let page = current.absoluteString, videoKey = info.s("videoKey")
       store.launch {
-        let id = try await Core.call("add", ["title": title, "url": video.absoluteString,
-          "playOnly": true, "page": page, "videoKey": videoKey]).identifier
+        let id = try await Core.call(.addPlayable(
+          url: video.absoluteString, title: title, page: page, videoKey: videoKey)).identifier
         if store.media.contains(where: { $0.identifier == id && $0.s("kind") == "downloaded" }) {
           store.note = AppLanguage.text("Video already downloaded")
         } else { store.downloadVideo(video, title: title, position: at, streamID: id) }

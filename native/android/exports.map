@@ -3,5 +3,9 @@
             Java_com_siulyn_kotolia_AudioCore_call;
             Java_com_siulyn_kotolia_AudioCore_push;
             Java_com_siulyn_kotolia_AudioCore_remote;
+            Java_com_siulyn_kotolia_AudioCore_createSchedule;
+            Java_com_siulyn_kotolia_AudioCore_destroySchedule;
+            Java_com_siulyn_kotolia_AudioCore_pickWindow;
+            Java_com_siulyn_kotolia_AudioCore_commitWindow;
     local: *;
 };

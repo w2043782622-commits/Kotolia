@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.browser
 
+import com.siulyn.kotolia.core.BookmarkRecord
 import android.net.Uri
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -42,9 +43,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.app.LibraryStore
-import com.siulyn.kotolia.core.RowData
-import com.siulyn.kotolia.core.list
-import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.shared.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -103,7 +101,7 @@ internal fun ExploreHome(store: LibraryStore, draft: MutableState<String>, inlin
             if (invalid) Text(stringResource(R.string.browser_address_error), Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
                 color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             if (typing) Column(Modifier.padding(horizontal = 12.dp, vertical = 14.dp)) {
-                rememberSuggestions(store, input).forEach { SuggestionRow(it) { store.tabs.open(it.s("url")) } }
+                rememberSuggestions(store, input).forEach { SuggestionRow(it) { store.tabs.open(it.url) } }
             } else if (inline) HomeLinks(store)
         }
         Box(Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 4.dp)) { Collections(store, open) { switching = true } }
@@ -177,22 +175,22 @@ internal fun HomeLinks(store: LibraryStore) {
         }
     }
     val bookmarks = remember(store.state, store.tabs.hidden) {
-        store.state.list("bookmarks").filterNot { it.s("id") in store.tabs.hidden }.take(4)
+        store.state.bookmarks.filterNot { it.id in store.tabs.hidden }.take(4)
     }
     if (bookmarks.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 26.dp)) {
-        bookmarks.forEach { Shortcut(it, Modifier.weight(1f), { store.tabs.open(it.s("url")) }) { removing = it.s("id") } }
+        bookmarks.forEach { Shortcut(it, Modifier.weight(1f), { store.tabs.open(it.url) }) { removing = it.id } }
         repeat(4 - bookmarks.size) { Spacer(Modifier.weight(1f)) }
     }
 }
 
 @Composable
-private fun Shortcut(row: RowData, modifier: Modifier, open: () -> Unit, hold: () -> Unit) {
+private fun Shortcut(row: BookmarkRecord, modifier: Modifier, open: () -> Unit, hold: () -> Unit) {
     val press = remember { MutableInteractionSource() }
-    val name = row.s("title").ifBlank { Uri.parse(row.s("url")).host.orEmpty() }
+    val name = row.title.ifBlank { Uri.parse(row.url).host.orEmpty() }
     Column(modifier.pressScale(press, .92f).combinedClickable(press, null, onClick = open,
         onLongClickLabel = stringResource(R.string.hide_shortcut), onLongClick = hold).padding(vertical = 6.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        SiteTile(row.s("url"), name, 54.dp)
+        SiteTile(row.url, name, 54.dp)
         Text(name, Modifier.padding(top = 7.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

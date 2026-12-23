@@ -27,6 +27,7 @@ test-core:
 	python3 native/tests/preview.py
 	python3 native/tests/text_tracks.py
 	python3 native/tests/translation_actions.py
+	python3 native/tests/playback_windows.py
 	python3 native/tests/cloud_translation.py
 	python3 native/tests/diagnostics.py
 

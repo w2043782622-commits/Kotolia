@@ -13,7 +13,7 @@ final class LoopbackPage {
     listener = try NWListener(using: params)
   }
 
-  func start(centerMarker: Bool = false, movie: Data? = nil) async throws -> String {
+  func start(centerMarker: Bool = false, movie: Data? = nil, withHistory: Bool = false) async throws -> String {
     let body = """
       <!doctype html><meta name="viewport" content="width=device-width">
       <title>Field notes</title>
@@ -28,8 +28,16 @@ final class LoopbackPage {
       </video>
       \((1...12).map { "<section>Ferry stop \($0)</section>" }.joined())
       """
-    let response = Data(("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n" +
-                         "Connection: close\r\nContent-Length: \(body.utf8.count)\r\n\r\n" + body).utf8)
+    func html(_ content: String) -> Data {
+      Data(("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n" +
+            "Connection: close\r\nContent-Length: \(content.utf8.count)\r\n\r\n" + content).utf8)
+    }
+    let response = html(body)
+    let index = html("""
+      <!doctype html><meta name="viewport" content="width=device-width">
+      <title>Trip log</title><body style="font:20px system-ui;margin:5em 1em">
+      <h1>Trip log</h1><a href="/notes">Read the notes</a>
+      """)
     listener.newConnectionHandler = { [queue] connection in
       connection.start(queue: queue)
       connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, _, _ in
@@ -37,6 +45,10 @@ final class LoopbackPage {
         if let movie {
           let data = Self.mediaResponse(request, movie)
           connection.send(content: data, completion: .contentProcessed { _ in connection.cancel() })
+          return
+        }
+        if withHistory && request.hasPrefix("GET / ") {
+          connection.send(content: index, completion: .contentProcessed { _ in connection.cancel() })
           return
         }
         let vtt = "WEBVTT\n\n00:00.000 --> 00:15.000\nKotolia source cue\n"

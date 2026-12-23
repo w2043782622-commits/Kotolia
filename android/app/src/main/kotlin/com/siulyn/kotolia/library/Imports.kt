@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.library
 
+import com.siulyn.kotolia.core.CoreCommand
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -7,6 +8,7 @@ import androidx.core.net.toUri
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.core.UserFailure
 import com.siulyn.kotolia.app.LibraryStore
+import com.siulyn.kotolia.core.LibraryTask
 import com.siulyn.kotolia.core.RowData
 import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.diagnostics.Diagnostics
@@ -22,21 +24,21 @@ private fun LibraryStore.releaseUnused(reference: String) {
 }
 
 internal fun LibraryStore.removeMedia(item: RowData) = launch {
-    request("delete", "id" to item.s("id"))
+    request(CoreCommand.deleteMedia(item.s("id")))
     reload()
     releaseUnused(item.s("reference"))
 }
 
 internal fun LibraryStore.openMedia(item: RowData, origin: CoverOrigin? = null) {
     fun open() {
-        openingCover = origin?.takeIf { selected == null && it.bitmap != null && !it.bounds.isEmpty }
+        openingCover = origin?.takeIf { selectedMedia == null && it.bitmap != null && !it.bounds.isEmpty }
         select(item)
     }
     if (item.s("reference").isEmpty()) return open()
     val previous = id
     launch {
         try {
-            request("checkReference", "id" to item.s("id"))
+            request(CoreCommand.checkOriginal(item.s("id")))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -52,7 +54,7 @@ private fun LibraryStore.videoName(uri: Uri): String = runCatching {
         ?.use { if (it.moveToFirst()) it.getString(0) else null }
 }.getOrNull()?.takeIf { it.isNotBlank() } ?: message(R.string.video_mp4)
 
-internal fun LibraryStore.importVideo(uri: Uri) = perform(message(R.string.opening_video)) {
+internal fun LibraryStore.importVideo(uri: Uri) = perform(LibraryTask.Import, message(R.string.opening_video)) {
     val ref = uri.toString()
     val linked = try {
         withContext(Dispatchers.IO) {
@@ -65,7 +67,7 @@ internal fun LibraryStore.importVideo(uri: Uri) = perform(message(R.string.openi
                 resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 check(resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission })
             }
-            request("linkMedia", "title" to videoName(uri), "reference" to ref)
+            request(CoreCommand.linkOriginal(videoName(uri), ref))
         }
     } catch (e: CancellationException) {
         throw e
@@ -81,7 +83,7 @@ internal fun LibraryStore.importVideo(uri: Uri) = perform(message(R.string.openi
 }
 
 internal fun LibraryStore.copyVideo(uri: Uri) =
-    perform(message(R.string.copying_video)) {
+    perform(LibraryTask.Copy, message(R.string.copying_video)) {
         val info =
             withContext(Dispatchers.IO) {
                 val resolver = app.contentResolver
@@ -113,7 +115,7 @@ internal fun LibraryStore.copyVideo(uri: Uri) =
         val result =
             withContext(NonCancellable) {
                 try {
-                    request("add", "title" to info.first, "path" to info.second)
+                    request(CoreCommand.addFile(info.first, info.second))
                 } catch (e: Exception) {
                     File(root, info.second).delete()
                     throw e

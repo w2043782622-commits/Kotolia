@@ -1,32 +1,28 @@
 package com.siulyn.kotolia.playback
 
+import com.siulyn.kotolia.core.SubtitleCue
 import org.json.JSONObject
-import com.siulyn.kotolia.subtitles.twoLanguages
-import com.siulyn.kotolia.subtitles.cueText
-import com.siulyn.kotolia.subtitles.CueTimeline
-import android.content.SharedPreferences
+import com.siulyn.kotolia.core.twoLanguages
+import com.siulyn.kotolia.core.cueText
+import com.siulyn.kotolia.core.CueTimeline
+import com.siulyn.kotolia.MemorySettings
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import com.siulyn.kotolia.core.obj
 import com.siulyn.kotolia.downloads.downloadableExtension
-import java.lang.reflect.Proxy
 import org.junit.Assert.*
 import org.junit.Test
 
 class PlayerGeometryTest {
     @Test fun rotationIsTemporaryAndOnlySettingsChooseTheNextFullscreenDirection() {
-        val values = mutableMapOf<String, Any>()
-        val prefs = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SharedPreferences::class.java)) { _, method, args ->
-            when (method.name) {
-                "getBoolean", "getString", "getFloat" -> values[args[0]] ?: args[1]
-                else -> error("Unexpected preference access: " + method.name)
-            }
-        } as SharedPreferences
+        val settings = MemorySettings()
+        val prefs = settings.prefs
+        val values = settings.data
         assertEquals(ScreenDirection.Video, ScreenDirection.saved(prefs))
         values["autoRotateFullscreen"] = false
         assertEquals(ScreenDirection.System, ScreenDirection.saved(prefs))
         for (setting in ScreenDirection.entries) {
-            values[ScreenDirection.KEY] = setting.id
+            values["fullscreenDirection"] = setting.id
             val options = PlayerOptions(prefs, 3f, initialFullscreen = true)
             assertEquals(setting, options.direction)
             options.direction = ScreenDirection.rotated(isLandscape = false)
@@ -56,7 +52,7 @@ class PlayerGeometryTest {
         val first = obj("speaker" to "甲", "text" to "今日は駅まで歩きましょう。".repeat(4),
             "translation" to "今天一起走到车站吧。".repeat(4))
         val second = obj("speaker" to "乙", "text" to "今すぐ行くよ。", "translation" to "我马上就去。")
-        val lines = captionLines(listOf(first, second), "bilingual") { it }
+        val lines = captionLines(listOf(first, second).map(::SubtitleCue), "bilingual") { it }
         assertEquals(4, lines.size)
         assertTrue(lines[0].startsWith("甲"))
         assertTrue(lines[2].startsWith("乙"))
@@ -66,8 +62,8 @@ class PlayerGeometryTest {
             assertTrue(budget.all { it >= 14 })
             assertTrue(budget[0] >= budget[3])
         }
-        assertEquals(2, captionLines(listOf(first, second), "original") { it }.size)
-        assertTrue(captionLines(listOf(first), "hidden") { it }.isEmpty())
+        assertEquals(2, captionLines(listOf(first, second).map(::SubtitleCue), "original") { it }.size)
+        assertTrue(captionLines(listOf(first).map(::SubtitleCue), "hidden") { it }.isEmpty())
     }
 
     @Test fun dragStartsAtTouchDownAndLargeDurationsAreBounded() {
@@ -128,7 +124,7 @@ class PlayerGeometryTest {
     fun oneLanguageStaysOneLine() {
         val plain = JSONObject().put("start", 0L).put("end", 900L).put("text", "Nobody is coming.").put("translation", "")
         for (mode in listOf("bilingual", "translation", "original"))
-            assertEquals(listOf("Nobody is coming."), captionLines(listOf(plain), mode) { it })
+            assertEquals(listOf("Nobody is coming."), captionLines(listOf(plain).map(::SubtitleCue), mode) { it })
         assertTrue(!CueTimeline(listOf(plain)).bilingual)
     }
 
@@ -138,10 +134,10 @@ class PlayerGeometryTest {
             .map { JSONObject().put("start", 0L).put("end", 900L).put("text", it).put("translation", "") }
         val timeline = CueTimeline(rows)
         assertTrue(timeline.dual)
-        assertEquals("\u706F\u5854\u4EAE\u4E86", rows[0].cueText(true).lead)
-        assertEquals(listOf("The light is on."), captionLines(rows.take(1), "original", timeline.dual) { it })
-        assertEquals(2, captionParts(rows.take(1), "bilingual", timeline.dual) { it }.size)
-        assertEquals(1, captionParts(rows.takeLast(1), "bilingual", timeline.dual) { it }.size)
+        assertEquals("\u706F\u5854\u4EAE\u4E86", timeline.rows[0].cueText(true).lead)
+        assertEquals(listOf("The light is on."), captionLines(rows.take(1).map(::SubtitleCue), "original", timeline.dual) { it })
+        assertEquals(2, captionParts(rows.take(1).map(::SubtitleCue), "bilingual", timeline.dual) { it }.size)
+        assertEquals(1, captionParts(rows.takeLast(1).map(::SubtitleCue), "bilingual", timeline.dual) { it }.size)
     }
 
     @Test

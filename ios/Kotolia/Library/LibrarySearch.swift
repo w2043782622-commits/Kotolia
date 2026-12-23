@@ -40,15 +40,14 @@ private struct LibrarySearch: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @FocusState private var focused: Bool
   @State private var query = ""
-  @State private var recent = UserDefaults.standard.stringArray(forKey: historyKey) ?? []
-  private static let historyKey = "libraryRecentQueries"
+  @State private var recent = UserDefaults.standard[.recentQueries]
 
   private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
   private func commit() {
     guard !term.isEmpty else { return }
     recent = recent.recordingQuery(term)
-    UserDefaults.standard.set(recent, forKey: Self.historyKey)
+    UserDefaults.standard[.recentQueries] = recent
   }
 
   var body: some View {
@@ -116,7 +115,7 @@ private struct LibrarySearch: View {
         Spacer()
         Button("Clear") {
           recent = []
-          UserDefaults.standard.removeObject(forKey: Self.historyKey)
+          UserDefaults.standard.remove(.recentQueries)
         }.buttonStyle(.borderless).accessibilityIdentifier("library.clearRecent")
       }.listRowBackground(Color.clear).listRowSeparator(.hidden)
       ForEach(recent, id: \.self) { value in

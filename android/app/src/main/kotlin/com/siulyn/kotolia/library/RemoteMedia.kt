@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.library
 
+import com.siulyn.kotolia.core.CoreCommand
 import android.net.wifi.WifiManager
 import com.siulyn.kotolia.AudioCore
 import com.siulyn.kotolia.R
@@ -28,7 +29,7 @@ internal class MediaServer(
         "User" to user, "Secret" to secret, "Pin" to pin)
 }
 
-internal class MediaAccounts(private val store: LibraryStore) {
+internal class MediaAccounts(private val store: ServerHost) {
     private val vault = CredentialVault("kotolia-media-servers-v1")
     private val prefs = store.app.getSharedPreferences("media-servers", 0)
     private fun decode(id: String): MediaServer {
@@ -63,7 +64,7 @@ internal object RemoteMedia {
         if (row.has("error")) throw ServerFailure(row.s("error"), row.s("pin"))
         return row
     }
-    suspend fun discover(store: LibraryStore) = withContext(Dispatchers.IO) {
+    suspend fun discover(store: ServerHost) = withContext(Dispatchers.IO) {
         val lock = store.app.getSystemService(WifiManager::class.java)?.createMulticastLock("Kotolia DLNA")
         try { lock?.acquire(); call(obj("Op" to "discover")).list("items") }
         finally { if (lock?.isHeld == true) lock.release() }
@@ -114,10 +115,12 @@ internal object RemoteMedia {
         throw error
     }
 
-    suspend fun transfer(store: LibraryStore, server: MediaServer, session: PlaybackDownload, file: File, ext: String) {
+    suspend fun transfer(store: ServerHost, session: PlaybackDownload, file: File, ext: String) {
+        val runtime = store.downloadRuntime
+        val server = MediaAccounts(store).find(session.source.removePrefix("nas://").substringBefore('/'))
         // Always pair a successful open with close, even when the user dismisses the player mid-dial.
         val opened = withContext(Dispatchers.IO + NonCancellable) {
-            session.budget.run(playback = session.startingPlayback(store)) {
+            session.budget.run(playback = session.startingPlayback(runtime)) {
                 downloadCall(obj("Op" to "open", "Server" to server.payload(), "Source" to session.source))
             }
         }
@@ -127,9 +130,9 @@ internal object RemoteMedia {
             val length = opened.getLong("length")
             session.total = length
             session.rangeValidator = opened.s("validator")
-            session.begin(store, "length" to length, "ext" to ext, "source" to session.source,
+            session.begin(runtime, "length" to length, "ext" to ext, "source" to session.source,
                 "validator" to session.rangeValidator)
-            session.fetchRanges(store, file, length, opened.optBoolean("parallel")) { offset, count, chunk ->
+            session.fetchRanges(runtime, file, length, opened.optBoolean("parallel")) { offset, count, chunk ->
                 val data = ByteArray(count)
                 val read = downloadCall(obj("Op" to "read", "Handle" to handle, "Offset" to offset), data)
                 check(read.getInt("count") == count)
@@ -144,13 +147,8 @@ internal object RemoteMedia {
     }
 }
 
-internal suspend fun LibraryStore.remoteTransfer(session: PlaybackDownload, file: File, ext: String) {
-    val id = session.source.removePrefix("nas://").substringBefore('/')
-    RemoteMedia.transfer(this, MediaAccounts(this).find(id), session, file, ext)
-}
-
 internal fun LibraryStore.openRemote(row: RowData, poster: android.graphics.Bitmap? = null, download: Boolean = false) = launch {
-    val id = request("add", "url" to row.s("Source"), "title" to (row.fileTitle?.first ?: row.s("Title"))).s("id")
+    val id = request(CoreCommand.addLink(row.s("Source"), row.fileTitle?.first ?: row.s("Title"))).s("id")
     reload()
     if (download) downloadVideo(row.s("Source"), row.s("Title"), streamId = id)
     else media.firstOrNull { it.s("id") == id }?.let { openMedia(it) }

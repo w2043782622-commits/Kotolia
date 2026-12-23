@@ -1,4 +1,6 @@
 #pragma once
+#include "media/input.hpp"
+#include "job.hpp"
 #include "database/voiceprints.hpp"
 #include "separation.hpp"
 
@@ -16,6 +18,8 @@ struct SpeakerSession {
     // The app uses the catalog-backed implementation. The local quality
     // probe can supply an experimental splitter without a public model path.
     Split split;
+    // Only for re-decoding one member of a previously separated cue pair.
+    bool knownOverlap = false;
 };
 
 // Plain recognition publishes immediately. Speaker recognition commits a

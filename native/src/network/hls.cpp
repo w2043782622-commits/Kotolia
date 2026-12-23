@@ -1,4 +1,6 @@
 #include <map>
+#include "hls.hpp"
+#include "job.hpp"
 #include "hls_cipher.hpp"
 #include <fstream>
 #include <sstream>
@@ -173,10 +175,15 @@ struct Mux {
         primary.open(input, plan.at("fragmented"), out, split ? AVMEDIA_TYPE_VIDEO : AVMEDIA_TYPE_UNKNOWN);
         if (split)
             audio.open(input + ".audio", plan.at("audioFragmented"), out, AVMEDIA_TYPE_AUDIO);
-        // Independent playback windows can start hours into the original TS/fMP4
-        // clock. Shift both tracks by the same origin to retain their relative sync.
-        if (plan.value("playbackWindow", false) && primary.in->start_time != AV_NOPTS_VALUE)
-            out->output_ts_offset = -primary.in->start_time;
+        // The source clock can start hours into a TS/fMP4 stream. A positive
+        // origin would insert a leading gap before the saved movie's first cue.
+        // Keep window anchors and shift both tracks together to preserve A/V sync.
+        const bool window = plan.value("playbackWindow", false);
+        auto origin = primary.in->start_time;
+        if (!window && split && audio.in->start_time != AV_NOPTS_VALUE)
+            origin = std::min(origin, audio.in->start_time);
+        if (origin != AV_NOPTS_VALUE && (window || origin > 0))
+            out->output_ts_offset = -origin;
         require(avformat_write_header(out, nullptr) >= 0, "Unable to package video");
         primary.next(job);
         if (split)

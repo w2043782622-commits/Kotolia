@@ -1,5 +1,7 @@
 package com.siulyn.kotolia.library
 
+import com.siulyn.kotolia.core.LibraryAccess
+import com.siulyn.kotolia.core.CoreCommand
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.scrollBy
@@ -24,10 +26,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.siulyn.kotolia.R
-import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.RowData
 import com.siulyn.kotolia.core.s
-import org.json.JSONArray
 
 internal fun List<String>.moveEpisode(id: String, target: Int): List<String> {
     val index = indexOf(id)
@@ -36,7 +36,7 @@ internal fun List<String>.moveEpisode(id: String, target: Int): List<String> {
 }
 
 @Composable
-internal fun ReorderEpisodes(store: LibraryStore, id: String, episodes: List<RowData>, close: () -> Unit) {
+internal fun ReorderEpisodes(store: LibraryAccess, id: String, episodes: List<RowData>, close: () -> Unit) {
     val byId = remember(episodes) { episodes.associateBy { it.s("id") } }
     val original = remember(episodes) { episodes.map { it.s("id") } }
     var order by remember(original) { mutableStateOf(original) }
@@ -66,7 +66,7 @@ internal fun ReorderEpisodes(store: LibraryStore, id: String, episodes: List<Row
     }
     SeriesEditor(stringResource(R.string.series_reorder), order != original, close, {
         close()
-        store.change("seriesOrder", "id" to id, "mediaIds" to JSONArray(order))
+        store.change(CoreCommand.Series.order(id, order))
     }) {
         Text(stringResource(R.string.series_order_hint), Modifier.padding(vertical = 10.dp),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

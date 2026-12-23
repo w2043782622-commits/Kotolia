@@ -46,7 +46,7 @@ struct LibraryContents {
   private(set) var counts: [String: Int] = [:]
   private(set) var episodes: [String: [Record]] = [:]
 
-  init(_ media: [Record], folder: String, search: String, series: [Record] = []) {
+  init(_ media: [Record], folder: String, search: String, series: [SeriesRecord] = []) {
     let query = search.filter { !$0.isWhitespace }
     var seen = [String: Set<String>]()
     var order = [String]()
@@ -72,15 +72,15 @@ struct LibraryContents {
     }
     // Empty series are first-class library entries, never synthetic playable videos.
     let populated = seen["all", default: []]
-    for show in series where !populated.contains(show.identifier) {
-      let group = show.s("folder")
-      let favorite = show.n("favorite") == 1
-      seen["all", default: []].insert(show.identifier)
-      seen[group, default: []].insert(show.identifier)
-      if favorite { seen["favorites", default: []].insert(show.identifier) }
+    for show in series where !populated.contains(show.id) {
+      let group = show.folder
+      let favorite = show.favorite
+      seen["all", default: []].insert(show.id)
+      seen[group, default: []].insert(show.id)
+      if favorite { seen["favorites", default: []].insert(show.id) }
       if (folder == "all" || folder == group || (folder == "favorites" && favorite))
-          && (query.isEmpty || show.matchesTitle(query)) {
-        emptySeries.append(show)
+          && (query.isEmpty || show.row.matchesTitle(query)) {
+        emptySeries.append(show.row)
       }
     }
     counts = seen.mapValues(\.count)

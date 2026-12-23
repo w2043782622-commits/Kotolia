@@ -5,11 +5,11 @@ struct CueRequest {
   let end: Int
   let selection: Record
 
-  init(view: Record, row: Record) {
-    start = max(0, row.n("start") + view.n("offset"))
-    end = row.n("end") + view.n("offset")
-    selection = ["cue": row.cueID, "run": view.s("run"), "translation": view.s("translation"),
-                 "selectionGeneration": view.n("selectionGeneration")]
+  init(snapshot: SubtitleSnapshot, row: SubtitleCue) {
+    start = max(0, row.startMs + snapshot.offsetMs)
+    end = row.endMs + snapshot.offsetMs
+    selection = ["cue": row.cueID, "run": snapshot.version.run, "translation": snapshot.version.translation,
+                 "selectionGeneration": snapshot.version.selectionGeneration]
   }
 
   func window(in windows: [Record]) -> Record? {
@@ -38,12 +38,13 @@ struct CueRegeneration: ViewModifier {
                     confirm: bytes > 0 ? AppLanguage.text("Download and start") : AppLanguage.text("Start"),
                     enabled: !store.hasActiveTask, action: {
         guard let selection else { return }
-        let cue = CueRequest(view: store.studio, row: selection.row)
-        store.listen(cue.start, translate, missing, local: store.selected?.s("kind") != "online_stream",
-                     split: split, cue: cue)
+        let cue = CueRequest(snapshot: store.subtitleSnapshot, row: selection.row)
+        let start = CaptionStart(position: cue.start, bilingual: translate,
+                                 local: store.selectedMedia?.stream != true, cue: cue)
+        store.listen(start, missing: missing, options: RecognitionOptions(split: split))
       }) {
         VStack(alignment: .leading, spacing: 10) {
-          Text(selection?.row.s("text") ?? "").lineLimit(3)
+          Text(selection?.row.text ?? "").lineLimit(3)
           Text("Recheck the audio for this line and save a new subtitle version. Other lines stay unchanged.")
             .font(.footnote).foregroundStyle(.secondary)
           if translate && store.cloudEnabled {

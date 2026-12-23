@@ -1,6 +1,7 @@
 // Run in an isolated library containing media/sample.mp4 and the pinned models.
 // The fixture has exactly two 30-second windows. Never emit subtitle text.
 #include "bridge/work.hpp"
+#include "hash.hpp"
 #include "database/database.hpp"
 #include "inference/separation.hpp"
 #include "kotolia_core.h"

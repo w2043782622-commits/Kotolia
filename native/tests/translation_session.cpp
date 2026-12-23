@@ -1,4 +1,6 @@
 #include "translation_session.hpp"
+#include "inference/translation.hpp"
+#include "job.hpp"
 #include "idle_model.hpp"
 #include "playback_translation.hpp"
 #include "subtitle_language.hpp"

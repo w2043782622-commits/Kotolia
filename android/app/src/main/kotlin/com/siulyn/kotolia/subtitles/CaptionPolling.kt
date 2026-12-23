@@ -1,37 +1,53 @@
 package com.siulyn.kotolia.subtitles
 
-import com.siulyn.kotolia.app.LibraryStore
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
-internal suspend fun LibraryStore.pollCaptionTask(translating: Boolean, inferring: () -> Boolean) {
-    var waiting = translating
-    var checks = 0
-    var cloudCount: Int? = null
+/** A task may still publish source rows while translation warms up. */
+internal class CaptionPollPolicy(private var waiting: Boolean) {
+    private var checks = 0
+    private var cloudCount: Int? = null
+
+    fun delayMs(active: Boolean, rows: Int) = when {
+        waiting && active -> 60L
+        rows > 400 -> 1200L
+        else -> 500L
+    }
+
+    fun shouldRead(listening: Boolean, inferring: Boolean, firstTranslation: Boolean): Boolean {
+        if (!waiting || (!listening && !inferring)) return true
+        waiting = !firstTranslation
+        checks++
+        return !waiting || (listening && checks % 8 == 0)
+    }
+
+    fun changed(translated: Int?): Boolean {
+        if (translated != null && translated == cloudCount) return false
+        cloudCount = translated
+        return true
+    }
+}
+
+internal suspend fun CaptionHost.pollCaptionTask(translating: Boolean) {
+    val policy = CaptionPollPolicy(translating)
     while (currentCoroutineContext().isActive) {
-        delay(if (waiting && (inferring() || listening)) 60L else if (timeline.rows.size > 400) 1200L else 500L)
+        delay(policy.delayMs(captionTask.inferring || listening, timeline.rows.size))
+        val attempt = captionTask.attempt
         val s = request("status")
+        if (attempt !== captionTask.attempt || attempt?.interrupted == true) continue
         if (s.optBoolean("running")) {
             progress = s.optInt("percent") / 100f
             if (captionActive) {
                 captions.status = s
                 val end = s.optLong("readyWindowEnd")
-                if (end > 0) onWindowReady?.invoke(end)
+                if (end > 0) attempt?.confirm(end)
             }
         }
-        if (waiting && (inferring() || listening)) {
-            waiting = !s.optBoolean("firstTranslation")
-            // Keep showing live source captions while the GPU initializes.
-            checks++
-            if (waiting && (!listening || checks % 8 != 0)) continue
-        }
-        if ((listening || inferring()) && captionActive && !studioUpdating) {
+        if (!policy.shouldRead(listening, captionTask.inferring, s.optBoolean("firstTranslation"))) continue
+        if ((listening || captionTask.inferring) && captionActive && !studioUpdating) {
             val translated = if (listening) null else captions.cloud?.translated
-            if (translated == null || cloudCount != translated) {
-                refreshSubtitles(id)
-                cloudCount = translated
-            }
+            if (policy.changed(translated)) refreshSubtitles(id)
         }
     }
 }

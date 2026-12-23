@@ -1,7 +1,6 @@
 package com.siulyn.kotolia.cloud
 
 import com.siulyn.kotolia.R
-import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.CoreFailure
 import com.siulyn.kotolia.core.RowData
 import com.siulyn.kotolia.core.obj
@@ -29,7 +28,7 @@ internal class CloudFailure(
     val issue: CloudIssue, val retryAfterMs: Long = 0L, val reserved: String? = null,
 ) : Exception(issue.name)
 
-internal fun LibraryStore.cloudMessage(error: CloudFailure): String =
+internal fun CloudHost.cloudMessage(error: CloudFailure): String =
     error.reserved?.let { localizedContext.getString(R.string.cloud_reserved_field, it) } ?: message(error.issue.label)
 
 internal fun endpoint(raw: String): String {
@@ -117,7 +116,7 @@ internal fun withinJsonDepth(text: String, limit: Int): Boolean {
     return depth == 0 && !quoted
 }
 
-internal suspend fun LibraryStore.validateCloudProfile(draft: CloudProfile): CloudProfile {
+internal suspend fun CloudHost.validateCloudProfile(draft: CloudProfile): CloudProfile {
     val profile = draft.normalized()
     val result: RowData = try {
         request(

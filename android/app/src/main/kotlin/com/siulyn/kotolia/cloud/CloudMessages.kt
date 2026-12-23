@@ -1,13 +1,12 @@
 package com.siulyn.kotolia.cloud
 
-import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.CoreFailure
 import com.siulyn.kotolia.core.list
 import com.siulyn.kotolia.core.s
 import org.json.JSONObject
 
 /** No media, time, cue identifier or speaker information is included in the provider payload. */
-internal suspend fun LibraryStore.translateCloudText(
+internal suspend fun CloudHost.translateCloudText(
     profile: CloudProfile, credential: Credential,
     source: String, previous: String, target: String, style: String, instructions: String,
 ): String {
@@ -26,12 +25,12 @@ internal suspend fun LibraryStore.translateCloudText(
     } catch (_: CoreFailure) { throw CloudFailure(CloudIssue.InvalidReply) }
 }
 
-internal suspend fun LibraryStore.testCloudConnection(profile: CloudProfile, entered: String, id: String?) {
+internal suspend fun CloudHost.testCloudConnection(profile: CloudProfile, entered: String, id: String?) {
     val key = cloud.credential(profile.address, entered, id)
     translateCloudText(profile, key, "See you tomorrow.", "", "zh-CN", "natural", "")
 }
 
-internal suspend fun LibraryStore.listCloudModels(address: String, entered: String, id: String?): List<String> {
+internal suspend fun CloudHost.listCloudModels(address: String, entered: String, id: String?): List<String> {
     val destination = endpoint(address)
     val key = cloud.credential(destination, entered, id)
     val reply = cloud.transport.models(destination, key)

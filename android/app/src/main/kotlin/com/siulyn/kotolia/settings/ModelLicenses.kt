@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.settings
 
+import com.siulyn.kotolia.core.LibraryAccess
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -12,13 +13,12 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
-import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.list
 import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.shared.Group
 
 @Composable
-internal fun ModelLicenses(store: LibraryStore) {
+internal fun ModelLicenses(store: LibraryAccess) {
     val browser = LocalUriHandler.current
     fun open(url: String) {
         try {
@@ -28,7 +28,7 @@ internal fun ModelLicenses(store: LibraryStore) {
         }
     }
     SettingsColumn {
-        store.models.flatMap { it.list("notices") }.forEach { notice ->
+        store.models.flatMap { it.notices }.forEach { notice ->
             Group {
                 Row(
                     Modifier.fillMaxWidth().clickable { open(notice.s("url")) }.padding(16.dp),

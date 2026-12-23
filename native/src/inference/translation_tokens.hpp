@@ -1,4 +1,5 @@
 #pragma once
+#include "job.hpp"
 #ifdef KT_LLAMA
 #include "core.hpp"
 #include "llama.h"

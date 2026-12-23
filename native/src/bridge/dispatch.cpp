@@ -1,4 +1,13 @@
 #include "diagnostics/log.hpp"
+#include "media/input.hpp"
+#include "media/links.hpp"
+#include "network/hls.hpp"
+#include "network/preview.hpp"
+#include "network/stream.hpp"
+#include "inference/translation.hpp"
+#include "subtitles/playback_store.hpp"
+#include "bridge/work.hpp"
+#include "job.hpp"
 #include "bridge/command.hpp"
 #include "database/voiceprints.hpp"
 #include "subtitles/cloud.hpp"
@@ -7,6 +16,8 @@
 #include "network/hls_cipher.hpp"
 #include "media/series.hpp"
 #include <cstring>
+#include <initializer_list>
+#include <string_view>
 
 namespace kt {
 Command::Command(const string &root, const J &q, const MediaInput &source, Database &db)
@@ -19,10 +30,16 @@ Command::Command(const string &root, const J &q, const MediaInput &source, Datab
     }
 }
 
+static bool matches(std::string_view op, std::initializer_list<std::string_view> names) {
+    for (const auto name : names)
+        if (name == op) return true;
+    return false;
+}
+
 J Command::execute() {
     if (op == "resumePlan") return resume_plan(db, q);
     if (op == "state") return state();
-    if (op == "cloudPlan" || op == "cloudWrite" || op == "cloudFinish")
+    if (matches(op, {"cloudPlan", "cloudWrite", "cloudFinish"}))
         return cloud_translation(db, q);
     if (op == "voiceprintUsage") return voiceprint_usage(db);
     if (op == "clearVoiceprints") {
@@ -30,44 +47,40 @@ J Command::execute() {
         clear_voiceprints(db);
         return J::object();
     }
-    if (op == "migrate" || op == "install" || op == "removeModel") return models();
-    if (op == "add" || op == "linkMedia" || op == "delete") return media_command();
-    if (op == "series" || op == "seriesAdd" || op == "seriesOrder" || op == "seriesDetach" ||
-        op == "seriesDissolve" || op == "seriesFavorite")
+    if (matches(op, {"migrate", "install", "removeModel"})) return models();
+    if (matches(op, {"add", "linkMedia", "delete"})) return media_command();
+    if (matches(op, {"series", "seriesAdd", "seriesOrder", "seriesDetach", "seriesDissolve", "seriesFavorite"}))
         return manage_series(db, q);
-    if (op == "played" || op == "saveMedia" || op == "renameMedia" || op == "renameBookmark" || op == "captionPolicy" || op == "forgetPlayback" || op == "clearPlayback" || op == "historyPolicy" ||
-        op == "folder" || op == "bookmarkFolder" || op == "moveBookmarkFolder" || op == "removeFolder" ||
-        op == "removeBookmarkFolder" || op == "removeBookmark" || op == "moveBookmark" ||
-        op == "saveBookmark" || op == "moveMedia" || op == "position" || op == "favorite" ||
-        op == "visit" || op == "bookmark" || op == "clearHistory" || op == "task")
+    if (matches(op, {"played", "saveMedia", "renameMedia", "renameBookmark", "captionPolicy",
+                     "forgetPlayback", "clearPlayback", "historyPolicy", "folder", "bookmarkFolder",
+                     "moveBookmarkFolder", "removeFolder", "removeBookmarkFolder", "removeBookmark",
+                     "moveBookmark", "saveBookmark", "moveMedia", "position", "favorite", "visit",
+                     "bookmark", "clearHistory", "task"}))
         return organize();
-    return subtitles();
+    if (matches(op, {"embeddedTracks", "checkReference", "reuseText", "studio", "export",
+                     "clearTranslation", "clearCueTranslation", "undoCueTranslation", "save",
+                     "import", "deleteTranslation", "deleteRun", "offset", "listen", "watch",
+                     "asr", "translate"}))
+        return subtitles();
+    throw Failure("unknown_action", "Unknown action");
 }
 
 static J call(const string &root, J &q, const MediaInput &source) {
     const bool privateVoicesReady = q.value("privateVoicesReady", false);
     q.erase("privateVoicesReady");  // Storage policy does not affect inference cache keys.
     const string op = q.at("op");
-    if (op == "cloudProfile" || op == "cloudRequest" || op == "cloudReply")
+    if (matches(op, {"cloudProfile", "cloudRequest", "cloudReply"}))
         return cloud_message(q);
-    if (op == "diagnosticStart" || op == "diagnosticEvent" || op == "diagnosticExport")
+    if (matches(op, {"diagnosticStart", "diagnosticEvent", "diagnosticExport"}))
         return diagnostics::handle(root, q);
-    if (op == "cancel" || op == "status" || op == "interruptWindow" || op == "translationPosition")
+    if (matches(op, {"cancel", "status", "interruptWindow", "translationPosition"}))
         return Work::control(op, q);
-    if (op == "previewOpen" || op == "previewNext" || op == "previewRange" || op == "previewClose")
+    if (matches(op, {"previewOpen", "previewNext", "previewRange", "previewClose"}))
         return preview(root, q);
     if (op == "streamCipher") return stream_cipher(q);
     if (op == "streamRange")
         return stream_range(str(q, "session"));
-    if (op == "rangePlan") {
-        int64_t duration = q.at("duration"), length = q.at("length");
-        require(length > 0 && duration > 0 && duration <= 86400000, "Invalid on-demand video");
-        J windows = J::array();
-        for (int64_t t = 0; t < duration; t += 30000)
-            windows.push_back({{"anchor", t}, {"end", std::min<int64_t>(duration, t + 30000)}});
-        auto key = hash_text(q.dump());
-        return {{"windows", windows}, {"fingerprint", key}, {"length", length}};
-    }
+    if (op == "rangePlan") return plan_ranges(q);
     if (op == "captionPlan") return caption_plan(q);
     if (op == "playlist") return plan_playlist(q);
     if (op == "merge") {

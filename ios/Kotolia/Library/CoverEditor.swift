@@ -52,7 +52,7 @@ extension LibraryStore {
       seriesArtwork.formUnion(saved)
     }
     if !seriesArtwork.isEmpty {
-      let removed = seriesArtwork.subtracting(state.list("series").map(\.identifier))
+      let removed = seriesArtwork.subtracting(state.series.map(\.id))
       if !removed.isEmpty {
         seriesArtwork.subtract(removed)
         for id in removed { _ = await CoverFiles.save(id, data: nil) }

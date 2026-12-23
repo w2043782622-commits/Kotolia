@@ -3,26 +3,24 @@ package com.siulyn.kotolia.subtitles
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.siulyn.kotolia.R
-import com.siulyn.kotolia.app.LibraryStore
-import com.siulyn.kotolia.core.list
 import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.shared.clock
 
 /** What was heard and what was translated of a film that is written window by window. */
-internal fun captionLayers(store: LibraryStore): CaptionLayers? {
+internal fun captionLayers(store: CaptionHost): CaptionLayers? {
     val windows = store.captions.coverage?.takeIf { it.durationMs > 0 } ?: return null
-    val view = store.studio
-    if (store.captions.before.isNotEmpty() && view.s("run") == store.captions.before)
+    val view = store.subtitleSnapshot
+    if (store.captions.before.isNotEmpty() && view.version.run == store.captions.before)
         return CaptionLayers(windows.completedMs, windows.durationMs)
     val cloud = store.captions.cloud
-    val counts = cloud != null || view.s("translation").isNotEmpty()
-    return CaptionLayers(windows.heardMs(view.list("rows")), windows.durationMs,
-        if (counts) cloud?.translated ?: view.optInt("translated") else 0,
-        if (counts) cloud?.required ?: view.optInt("required") else 0)
+    val counts = cloud != null || view.version.translation.isNotEmpty()
+    return CaptionLayers(windows.heardMs(view.timeline.rows), windows.durationMs,
+        if (counts) cloud?.translated ?: view.translatedCount.toInt() else 0,
+        if (counts) cloud?.required ?: view.requiredCount.toInt() else 0)
 }
 
 /** How far any other running work has come, or null while there is no honest measure. */
-internal fun captionFraction(store: LibraryStore): Float? {
+internal fun captionFraction(store: CaptionHost): Float? {
     if (store.downloadingPack) return store.packDownload?.fraction?.toFloat()?.coerceIn(0f, 1f)
     val captions = store.captions
     if (captions.sequential) return null
@@ -37,26 +35,26 @@ internal fun captionFraction(store: LibraryStore): Float? {
 }
 
 @Composable
-internal fun captionStatus(store: LibraryStore, compact: Boolean = false): String {
+internal fun captionStatus(store: CaptionHost, compact: Boolean = false): String {
     if (store.stopping && store.captionActive) return stringResource(R.string.stopping_task)
-    val view = store.studio
+    val view = store.subtitleSnapshot
     val status = store.captions.status
-    val required = view.optInt("required")
-    val translated = view.optInt("translated")
+    val required = view.requiredCount.toInt()
+    val translated = view.translatedCount.toInt()
     val failure = store.cloud.paused(view, store.target)
     val cloud = store.captions.cloud
     if (!store.captionActive) {
         if (compact) return ""
-        if (view.optBoolean("translationPaused")) return stringResource(R.string.translation_paused)
+        if (view.version.translationPaused) return stringResource(R.string.translation_paused)
         if (failure != null) return if (failure.failed > 0)
             stringResource(R.string.cloud_failed, failure.failed, failure.pending)
             else stringResource(R.string.cloud_interrupted)
-        if (view.optBoolean("watch") && view.optLong("plannedMs") > 0) {
-            val coverage = stringResource(R.string.video_coverage, clock(view.optLong("recognizedMs")), clock(view.optLong("plannedMs")))
-            return if (required > 0 && view.s("translation").isNotEmpty())
+        if (view.version.resumable && view.plannedMs > 0) {
+            val coverage = stringResource(R.string.video_coverage, clock(view.recognizedMs), clock(view.plannedMs))
+            return if (required > 0 && view.version.translation.isNotEmpty())
                 coverage + "\n" + stringResource(R.string.translated_count, translated, required) else coverage
         }
-        return if (required > 0 && view.s("translation").isNotEmpty())
+        return if (required > 0 && view.version.translation.isNotEmpty())
             stringResource(R.string.translated_count, translated, required) else ""
     }
     if (store.downloadingPack) return if (store.packDownload?.verifying == true)
@@ -72,7 +70,7 @@ internal fun captionStatus(store: LibraryStore, compact: Boolean = false): Strin
         "speakers" -> stringResource(R.string.marking_speakers)
         "separate" -> stringResource(R.string.separating_speech)
         "translate" -> stringResource(R.string.translating)
-        else -> store.busy
+        else -> store.taskLabel
     }
     val layers = captionLayers(store)
     if (layers != null) {

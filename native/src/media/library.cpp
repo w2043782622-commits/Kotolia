@@ -1,4 +1,10 @@
 #include "bridge/command.hpp"
+#include "hash.hpp"
+#include "models/catalog.hpp"
+#include "models/install.hpp"
+#include "links.hpp"
+#include "bridge/work.hpp"
+#include "job.hpp"
 #include "series.hpp"
 #include <unistd.h>
 

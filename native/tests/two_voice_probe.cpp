@@ -1,5 +1,9 @@
 // Private benchmark. The candidate path never enters the app's JSON API.
 #include "inference/recognition.hpp"
+#include "hash.hpp"
+#include "models/catalog.hpp"
+#include "models/install.hpp"
+#include "job.hpp"
 #include "inference/resources.hpp"
 #include "inference/speaker_matches.hpp"
 #include "c-api.h"

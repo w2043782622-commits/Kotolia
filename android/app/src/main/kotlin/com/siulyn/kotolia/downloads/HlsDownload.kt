@@ -4,7 +4,6 @@ import androidx.compose.runtime.*
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.core.UserFailure
 import com.siulyn.kotolia.core.checkForUser
-import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.list
 import com.siulyn.kotolia.core.s
 import java.io.File
@@ -12,8 +11,9 @@ import java.net.URL
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 
-internal suspend fun LibraryStore.downloadHls(link: String, target: File, preview: PlaybackDownload) =
+internal suspend fun DownloadHost.downloadHls(link: String, target: File, preview: PlaybackDownload) =
     withContext(Dispatchers.IO) {
+        val runtime = this@downloadHls.downloadRuntime
         var base = URL(link)
         fun resolve(item: String, parent: URL = base): URL {
             val url = URL(parent, item)
@@ -39,7 +39,7 @@ internal suspend fun LibraryStore.downloadHls(link: String, target: File, previe
                 val safe = !redirected && (base.protocol == "https" || base.host == "127.0.0.1")
                 preview.captionManifest = if (safe && text.contains("TYPE=SUBTITLES")) text else ""
             }
-            val plan = request("playlist", "content" to text, "inspectLive" to (preview.onDemand && !preview.promoted))
+            val plan = request("playlist", "content" to text, "inspectLive" to preview.streaming)
             manifest.delete()
             val next = plan.list("variants").firstOrNull()
             if (next != null) {
@@ -48,7 +48,7 @@ internal suspend fun LibraryStore.downloadHls(link: String, target: File, previe
                 return@repeat
             }
             if (plan.optBoolean("live")) {
-                preview.live = true
+                preview.markLive()
                 val plans = org.json.JSONArray().put(plan)
                 val bases = mutableListOf(base)
                 audio?.let { source ->
@@ -58,11 +58,11 @@ internal suspend fun LibraryStore.downloadHls(link: String, target: File, previe
                     manifest.delete()
                 }
                 check(!preview.promoted)
-                preview.begin(this@downloadHls, "livePlans" to plans)
+                preview.begin(runtime, "livePlans" to plans)
                 val staging = File(target.path + ".live")
                 var done = -1
                 while (true) {
-                    val job = preview.next(this@downloadHls, done)
+                    val job = preview.next(runtime, done)
                     val track = job.getInt("track")
                     val refresh = job.getBoolean("manifest")
                     val url = if (refresh) bases[track] else resolve(job.s("url"), bases[track])
@@ -97,14 +97,14 @@ internal suspend fun LibraryStore.downloadHls(link: String, target: File, previe
             try {
                 plan.put("nested", true)
                 preview.count = parts.size
-                preview.begin(this@downloadHls, "plan" to plan)
+                preview.begin(runtime, "plan" to plan)
                 val keys = mutableMapOf<String, File>()
                 coroutineScope {
                     val finished = Channel<Pair<Int, Boolean>>(16)
                     var pending = 0
                     var done = -1
                     while (true) {
-                        val order = preview.next(this@downloadHls, done, parallel = true)
+                        val order = preview.next(runtime, done, parallel = true)
                         preview.segments = order.getInt("readyCount")
                         val jobs = order.getJSONArray("jobs")
                         repeat(jobs.length()) { slot ->
@@ -144,7 +144,7 @@ internal suspend fun LibraryStore.downloadHls(link: String, target: File, previe
                 }
                 check(preview.segments == parts.size)
                 ensureActive()
-                preview.finalizing = true
+                preview.beginFinalization()
                 request("merge", "id" to target.name, "plan" to plan, "preview" to true)
             } finally {
                 for (i in parts.indices) {

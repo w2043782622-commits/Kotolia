@@ -1,4 +1,5 @@
 #include "bridge/command.hpp"
+#include "links.hpp"
 #include "series.hpp"
 
 namespace kt {
@@ -63,7 +64,7 @@ J bookmark_folder(Database &db, const J &q, const string &op, string id) {
                         SELECT ? UNION SELECT f.parent_id FROM bookmark_folders f
                         JOIN ancestors a ON f.id=a.id WHERE f.parent_id IS NOT NULL
                     ) SELECT 1 FROM ancestors WHERE id=?)", {parent, id}).empty(),
-                    "A folder can鈥檛 be moved into itself or one of its subfolders.", "bookmark_folder_cycle");
+                    "A folder can’t be moved into itself or one of its subfolders.", "bookmark_folder_cycle");
         }
     }
     require(!sibling_exists(db, parent, title, id), "Folder name already in use", "folder_name_conflict");

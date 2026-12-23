@@ -3,11 +3,25 @@ import SwiftUI
 private func amount(_ bytes: Int) -> String { bytes == 0 ? "0 B" : sizeLabel(bytes) }
 
 /// One line in the timeline: a transfer sits at the time it began, a saved film at the time it finished.
-private struct DownloadEntry: Identifiable {
-  let record: Record
-  let isTask: Bool
-  var id: String { record.identifier }
-  var date: Date { Date(timeIntervalSince1970: Double(record.n(isTask ? "created_at" : "downloadedAt"))) }
+private enum DownloadEntry: Identifiable {
+  case transfer(DownloadRecord)
+  case saved(MediaRecord)
+
+  var id: String {
+    switch self {
+    case .transfer(let task): task.id
+    case .saved(let video): video.id
+    }
+  }
+
+  var date: Date {
+    let seconds: Int
+    switch self {
+    case .transfer(let task): seconds = task.createdAt
+    case .saved(let video): seconds = video.downloadedAt
+    }
+    return Date(timeIntervalSince1970: Double(seconds))
+  }
 }
 
 /// Everything downloaded or on its way, newest first, under the day it belongs to.
@@ -22,9 +36,9 @@ struct DownloadsView: View {
   @State private var today = Date()
 
   var body: some View {
-    let finished = store.media.filter { $0.s("kind") == "downloaded" }
-    let entries = store.state.list("tasks").map { DownloadEntry(record: $0, isTask: true) }
-      + finished.map { DownloadEntry(record: $0, isTask: false) }
+    let finished = Array(store.media.lazy.map(MediaRecord.init).filter { $0.downloaded })
+    let entries = store.state.downloads.map(DownloadEntry.transfer)
+      + finished.map(DownloadEntry.saved)
     let days = Dictionary(grouping: entries) { Calendar.current.startOfDay(for: $0.date) }
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 24) {
@@ -38,10 +52,11 @@ struct DownloadsView: View {
             Text(verbatim: dayTitle(day, today: today, locale: locale)).font(.title3.bold()).accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12, alignment: .top)], spacing: 10) {
               ForEach((days[day] ?? []).sorted { $0.date > $1.date }) { entry in
-                if entry.isTask { DownloadRow(task: entry.record) }
-                else {
-                  SavedFilm(item: entry.record, size: sizes[entry.id],
-                            add: { adding = entry.record }, remove: { removing = entry.record })
+                switch entry {
+                case .transfer(let task): DownloadRow(task: task)
+                case .saved(let video):
+                  SavedFilm(item: video, size: sizes[entry.id],
+                            add: { adding = video.row }, remove: { removing = video.row })
                 }
               }
             }
@@ -50,8 +65,8 @@ struct DownloadsView: View {
       }.padding(.horizontal, 20).padding(.vertical, 10)
     }
     .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in today = Date() }
-    .task(id: finished.map(\.identifier)) {
-      let files = finished.map { ($0.identifier, Core.root.appending(path: $0.s("path"))) }
+    .task(id: finished.map(\.id)) {
+      let files = finished.map { ($0.id, Core.root.appending(path: $0.path)) }
       (sizes, free) = await Task.detached(priority: .utility) {
         let sizes = files.map { ($0.0, (try? $0.1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
         let volume = try? URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
@@ -67,7 +82,7 @@ struct DownloadsView: View {
     .seriesPicker(video: $adding)
     .alert("Remove video and subtitles?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
            presenting: removing) { film in
-      Button("Remove", role: .destructive) { store.change("delete", ["id": film.identifier]) }
+      Button("Remove", role: .destructive) { store.change(.deleteMedia(film.identifier)) }
       Button("Cancel", role: .cancel) {}
     } message: { Text(String(format: AppLanguage.text("The copy of %@ in Kotolia will be deleted."), $0.s("title"))) }
   }
@@ -97,21 +112,21 @@ private struct SavedSpace: View {
 
 private struct SavedFilm: View {
   @EnvironmentObject private var store: LibraryStore
-  let item: Record
+  let item: MediaRecord
   let size: Int?
   let add: () -> Void
   let remove: () -> Void
 
   var body: some View {
-    let detail = [item.isEpisode ? String(format: AppLanguage.text("Episode %d"), item.n("episode")) : nil,
+    let detail = [item.row.isEpisode ? String(format: AppLanguage.text("Episode %d"), item.episode) : nil,
                   size.flatMap { $0 > 0 ? sizeLabel($0) : nil }].compactMap { $0 }.joined(separator: " · ")
     HStack(spacing: 0) {
-      Button { store.openMedia(item) } label: {
+      Button { store.openMedia(item.row) } label: {
         HStack(spacing: 14) {
-          VideoCover(item: item, fills: true).frame(width: 112, height: 70)
-            .overlay(alignment: .bottom) { if item.watched > 0 { WatchedBar(amount: item.watched).padding(7) } }
+          VideoCover(item: item.row, fills: true).frame(width: 112, height: 70)
+            .overlay(alignment: .bottom) { if item.row.watched > 0 { WatchedBar(amount: item.row.watched).padding(7) } }
           VStack(alignment: .leading, spacing: 5) {
-            Text(item.displayTitle).font(.subheadline.weight(.semibold)).lineLimit(2)
+            Text(item.row.displayTitle).font(.subheadline.weight(.semibold)).lineLimit(2)
               .multilineTextAlignment(.leading)
             if !detail.isEmpty { Text(detail).font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1) }
           }.frame(maxWidth: .infinity, alignment: .leading)
@@ -119,7 +134,7 @@ private struct SavedFilm: View {
       }.buttonStyle(PressStyle()).accessibilityElement(children: .combine).accessibilityHint("Play")
       Menu {
         Button(action: add) {
-          if item.isEpisode { Label("Edit episode", systemImage: "pencil") }
+          if item.row.isEpisode { Label("Edit episode", systemImage: "pencil") }
           else { Label("Add to series", systemImage: "rectangle.stack.badge.plus") }
         }
         Button(role: .destructive, action: remove) { Label("Remove", systemImage: "trash") }
@@ -134,33 +149,33 @@ private struct SavedFilm: View {
 
 private struct DownloadRow: View {
   @EnvironmentObject var store: LibraryStore
-  let task: Record
+  let task: DownloadRecord
   @State private var removing = false
 
   var body: some View {
-    if let session = store.transfers.first(where: { $0.key == task.identifier }) {
+    if let session = store.transfers.first(where: { $0.key == task.id }) {
       ActiveDownload(session: session, film: film)
     } else {
-      let source = try? PlaybackDownload.mediaURL(task.s("url"))
-      let failed = task.s("status") == "failed"
+      let source = try? PlaybackDownload.mediaURL(task.url)
+      let failed = task.failed
       let ready = source != nil
       DownloadCard(film: film, status: failed ? AppLanguage.text("Download failed") : AppLanguage.text("Paused"), failed: failed,
-        bytes: task.n("downloaded_bytes"), total: task.n("total_bytes"),
-        segments: task.n("completed_segments"), count: task.n("total_segments"),
-        play: ready && store.canDownload ? { if let source { store.downloadVideo(source, title: task.s("title"), key: task.identifier, play: true) } } : nil) {
+        bytes: task.bytes, total: task.total,
+        segments: task.segments, count: task.count,
+        play: ready && store.canDownload ? { if let source { store.downloadVideo(source, title: task.title, key: task.id, play: true) } } : nil) {
           Menu {
             Button(role: .destructive) { removing = true } label: { Label("Remove download", systemImage: "trash") }
           } label: { RoundIcon(name: "ellipsis") }.accessibilityLabel("Download options")
           Button {
-            if let source { store.downloadVideo(source, title: task.s("title"), key: task.identifier) }
+            if let source { store.downloadVideo(source, title: task.title, key: task.id) }
           } label: { RoundIcon(name: failed ? "arrow.clockwise" : "arrow.down", strong: true) }
             .disabled(!ready).accessibilityLabel(failed ? AppLanguage.text("Retry") : AppLanguage.text("Resume"))
         }
         .alert("Remove download?", isPresented: $removing) {
           Button("Remove", role: .destructive) {
-            guard !store.transfers.contains(where: { $0.key == task.identifier }) else { return }
-            store.cleanDownload(task.identifier)
-            store.change("task", ["id":task.identifier, "url":task.s("url"), "status":"canceled"])
+            guard !store.transfers.contains(where: { $0.key == task.id }) else { return }
+            store.cleanDownload(task.id)
+            store.change(.cancelDownload(task.id, url: task.url))
           }
           Button("Cancel", role: .cancel) {}
         } message: { Text("This clears the cached data.") }
@@ -169,8 +184,8 @@ private struct DownloadRow: View {
 
   /// The title being saved, so its artwork can stand for the download.
   private var film: Record {
-    var item = store.playableMedia.first { !$0.s("url").isEmpty && $0.s("url") == task.s("url") } ?? ["id": task.identifier]
-    if !task.s("title").isEmpty { item["title"] = task.s("title") }
+    var item = store.playableMedia.first { !$0.s("url").isEmpty && $0.s("url") == task.url } ?? ["id": task.id]
+    if !task.title.isEmpty { item["title"] = task.title }
     return item
   }
 }

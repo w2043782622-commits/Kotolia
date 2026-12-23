@@ -1,6 +1,7 @@
 #pragma once
 #include "core.hpp"
 #include <array>
+#include <memory>
 extern "C" {
 #include <libavutil/aes.h>
 #include <libavutil/mem.h>
@@ -55,6 +56,4 @@ public:
         return std::move(tail);
     }
 };
-
-J stream_cipher(const J &request);
 } // namespace kt

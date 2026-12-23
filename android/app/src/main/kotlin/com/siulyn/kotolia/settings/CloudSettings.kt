@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.settings
 
+import com.siulyn.kotolia.models.ModelHost
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,7 +20,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
-import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.models.translationContext
 import com.siulyn.kotolia.cloud.FLASH_NAME
 import com.siulyn.kotolia.models.supportsLocalTranslation
@@ -29,7 +29,7 @@ import com.siulyn.kotolia.shared.SoftField
 import com.siulyn.kotolia.shared.SoftProgress
 
 @Composable
-internal fun providerSummary(store: LibraryStore): String {
+internal fun providerSummary(store: ModelHost): String {
     val active = store.cloud.profile?.takeIf { store.cloud.enabled }
     return when {
         active != null -> stringResource(R.string.cloud_active_name, active.name)
@@ -39,7 +39,7 @@ internal fun providerSummary(store: LibraryStore): String {
 }
 
 @Composable
-internal fun CloudSettings(store: LibraryStore, id: String?, onID: (String?) -> Unit) {
+internal fun CloudSettings(store: ModelHost, id: String?, onID: (String?) -> Unit) {
     val scope = rememberCoroutineScope()
     val editor = remember(store) { CloudEditor(store, scope, id) }
     LaunchedEffect(editor.id) { onID(editor.id) }

@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.library
 
+import com.siulyn.kotolia.core.SeriesRecord
 import com.siulyn.kotolia.core.RowData
 import com.siulyn.kotolia.core.s
 import java.text.Collator
@@ -28,7 +29,7 @@ internal enum class LibrarySort { Added, Played, Title }
 internal val RowData.onDevice: Boolean get() = s("kind") != "online_stream"
 
 /** A show occupies one shelf slot. Its most recently watched unfinished episode is the resume target. */
-internal class LibraryContents(media: List<RowData>, folder: String, search: String, series: List<RowData> = emptyList()) {
+internal class LibraryContents(media: List<RowData>, folder: String, search: String, series: List<SeriesRecord> = emptyList()) {
     val inProgress = mutableListOf<RowData>()
     val videos = mutableListOf<RowData>()
     val counts = mutableMapOf<String, Int>()
@@ -75,15 +76,15 @@ internal class LibraryContents(media: List<RowData>, folder: String, search: Str
                 (query.isEmpty() || item.matchesTitle(query))
         }
         emptySeries = series.filter { item ->
-            val id = item.s("id")
+            val id = item.id
             if (id in seen["all"].orEmpty()) return@filter false
-            val group = item.s("folder")
-            val favorite = item.optInt("favorite") == 1
+            val group = item.folder
+            val favorite = item.favorite
             count("all", id)
             count(group, id)
             if (favorite) count("favorites", id)
             query.isEmpty() && (folder == "all" || folder == group || folder == "favorites" && favorite)
-        }
+        }.map { it.row }
         episodes = matches.groupBy { it.collectionId }.mapValues { (_, items) ->
             items.sortedBy { it.optInt("episode", 1) }
         }

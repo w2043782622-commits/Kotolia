@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.subtitles
 
+import com.siulyn.kotolia.core.CoreCommand
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.foundation.Image
@@ -8,8 +9,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import com.siulyn.kotolia.R
-import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.*
 import kotlinx.coroutines.*
 import org.json.JSONArray
@@ -44,12 +43,12 @@ private class CaptionReader {
     }
 }
 
-internal suspend fun LibraryStore.discoverTracks(item: RowData): List<RowData> {
-    val id = item.s("id")
-    if (item.s("kind") != "online_stream")
-        return request("embeddedTracks", "id" to id, "target" to target).list("tracks")
-    val base = URL(item.s("url"))
-    val tracks = item.list("webTracks").filter { it.optInt("associated") == 1 }.toMutableList()
+internal suspend fun CaptionHost.discoverTracks(item: MediaRecord): List<SubtitleTrack> {
+    val id = item.id
+    if (!item.stream)
+        return request(CoreCommand.Subtitles.embeddedTracks(id, target)).list("tracks").map(::SubtitleTrack)
+    val base = URL(item.url)
+    val tracks = item.row.list("webTracks").filter { it.optInt("associated") == 1 }.toMutableList()
     if (base.path.endsWith(".m3u8", true)) {
         try {
             val transfer = listOfNotNull(streamCache, saving).firstOrNull { it.source == base.toString() }
@@ -60,47 +59,55 @@ internal suspend fun LibraryStore.discoverTracks(item: RowData): List<RowData> {
                 }.orEmpty()
             }
             if (master.contains("TYPE=SUBTITLES")) {
-                request("captionPlan", "content" to master, "target" to target).list("tracks").forEach {
+                request(CoreCommand.Subtitles.playlistTracks(master, target)).list("tracks").forEach {
                     tracks.add(it.put("url", URL(base, it.s("url")).toString()))
                 }
             }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* No usable rendition. */ }
     }
-    return request("captionPlan", "target" to target, "tracks" to JSONArray(tracks)).list("tracks")
+    return request(CoreCommand.Subtitles.rankTracks(tracks, target)).list("tracks").map(::SubtitleTrack)
 }
 
-internal suspend fun LibraryStore.useTrack(item: RowData, track: RowData, manual: Boolean): Boolean {
-    val key = item.s("id")
-    if (key != id) return false
-    if (track.has("index")) {
-        val result = request("embeddedTracks", "id" to key, "index" to track.getInt("index"), "manualTrack" to manual)
-        if (key != id) return false
-        if (track.optInt("picture") == 1) {
+/** A zero generation is a manual choice on a fresh video. Only discovery has no selection. */
+internal fun trackSelection(generation: Long?): Array<Pair<String, Any>> =
+    if (generation == null) arrayOf("manualTrack" to false)
+    else arrayOf("manualTrack" to true, "selectionGeneration" to generation)
+
+internal suspend fun CaptionHost.useTrack(
+    item: MediaRecord, track: SubtitleTrack, revision: Long, generation: Long? = null,
+): Boolean {
+    val key = item.id
+    if (key != id || revision != studioRevision) return false
+    val selection = trackSelection(generation)
+    val index = track.index
+    if (index != null) {
+        val result = request(CoreCommand.Subtitles.useEmbedded(key, index, selection))
+        if (key != id || revision != studioRevision) return false
+        if (track.picture) {
             val rows = result.list("pictures")
             if (rows.isEmpty()) return false
-            pictureCues = rows
-            pictureTrack = track.trackKey
+            subtitles.showPictures(track.key, rows)
             return true
         }
         return result.optBoolean("saved")
     }
-    val link = URL(track.s("url"))
+    val link = URL(track.url)
     val reader = CaptionReader()
     val text = reader.read(link)
+    if (key != id || revision != studioRevision) return false
     val segments = JSONArray()
     if (text.startsWith("#EXTM3U")) {
-        val parts = request("captionPlan", "content" to text).list("parts")
+        val parts = request(CoreCommand.Subtitles.playlistParts(text)).list("parts")
         if (parts.isEmpty()) return false
         for (part in parts) {
-            if (key != id) return false
+            if (key != id || revision != studioRevision) return false
             val child = URL(link, part.s("url"))
             require(child.protocol == link.protocol && child.host == link.host && child.port == link.port)
             segments.put(obj("duration" to part.optLong("duration"), "content" to reader.read(child)))
         }
     } else segments.put(obj("content" to text))
-    if (key != id) return false
-    return request("reuseText", "id" to key, "language" to track.s("language"),
-        "manualTrack" to manual, "segments" to segments).optBoolean("saved")
+    if (key != id || revision != studioRevision) return false
+    return request(CoreCommand.Subtitles.useText(key, segments, track.language, selection)).optBoolean("saved")
 }
 
 @Composable

@@ -1,5 +1,7 @@
 package com.siulyn.kotolia.subtitles
 
+import com.siulyn.kotolia.core.CueText
+import com.siulyn.kotolia.core.SubtitleCue
 import android.content.ClipData
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -30,8 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.app.LibraryStore
-import com.siulyn.kotolia.core.RowData
-import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.models.supportsTranslation
 import com.siulyn.kotolia.shared.clock
 import kotlinx.coroutines.launch
@@ -43,15 +43,15 @@ private val voices = listOf(Color(0xFF8CCBFF), Color(0xFFFFB4A2), Color(0xFFB9E3
 /** One line of the script. The spoken one steps forward into the light, the rest wait in the dark. */
 @Composable
 internal fun CueRow(
-    store: LibraryStore, row: RowData, offset: Long, current: Boolean, canSeek: Boolean,
+    store: LibraryStore, row: SubtitleCue, offset: Long, current: Boolean, canSeek: Boolean,
     mode: String, words: CueText, named: Boolean, browsing: Boolean, modifier: Modifier = Modifier,
     seek: (Long) -> Unit, onMenu: (Boolean) -> Unit, action: (Int) -> Unit,
 ) {
-    val timeMs = (row.optLong("start") + offset).coerceAtLeast(0)
+    val timeMs = (row.startMs + offset).coerceAtLeast(0)
     val time = clock(timeMs)
-    val speaker = store.coreLabel(row.s("speaker"))
-    val translated = row.s("translation")
-    val source = row.s("text")
+    val speaker = store.coreLabel(row.speaker)
+    val translated = row.translation
+    val source = row.text
     val lead = if (mode == "original") words.original.ifBlank { words.lead } else words.lead
     val second = if (mode == "original" || mode == "translation") "" else words.original
     // Plain subtitles often hold a whole sentence or two, and those read better a little smaller.
@@ -73,7 +73,7 @@ internal fun CueRow(
             scaleY = scale
             alpha = dim + (1f - dim) * light
         }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            val overlap = if (row.optInt("overlap") == 1) stringResource(R.string.overlap_suffix) else ""
+            val overlap = if (row.overlap) stringResource(R.string.overlap_suffix) else ""
             if (named && speaker.isNotEmpty() || overlap.isNotEmpty()) Text(speaker + overlap,
                 color = voices[(speaker.hashCode() and 0xffff) % voices.size], style = MaterialTheme.typography.labelMedium)
             Text(lead, color = Color.White, fontSize = if (long) 19.sp else 23.sp, lineHeight = if (long) 27.sp else 30.sp, fontWeight = FontWeight.Bold,
@@ -99,7 +99,7 @@ internal fun CueRow(
                     if (translated.isNotBlank()) add(R.string.copy_translation)
                     if (canSeek && store.playbackDuration > 0) add(R.string.regenerate_line)
                     if (store.supportsTranslation) add(R.string.retranslate_line)
-                    if (row.optInt("canUndo") == 1) add(R.string.undo_translation)
+                    if (row.canUndo) add(R.string.undo_translation)
                     if (translated.isNotBlank()) add(R.string.clear_line)
                 }
                 for (item in entries) {

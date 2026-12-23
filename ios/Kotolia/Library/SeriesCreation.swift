@@ -16,7 +16,7 @@ private struct SeriesPlacement: ViewModifier {
   @EnvironmentObject private var store: LibraryStore
 
   func body(content: Content) -> some View {
-    let canChoose = !store.state.list("series").isEmpty
+    let canChoose = !store.state.series.isEmpty
     let presented = Binding(get: { video != nil }, set: { if !$0 { video = nil } })
     content
       .sheet(isPresented: Binding(get: { canChoose && presented.wrappedValue },
@@ -55,12 +55,9 @@ private struct NewSeriesDialog: ViewModifier {
           // Alert actions may outlive the body that first enabled the button.
           let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
           guard !title.isEmpty else { return }
-          var args: Record = ["title": title, "folder": ["all", "favorites"].contains(folder) ? "" : folder]
-          if let video {
-            args["mediaIds"] = [video.identifier]
-            args["episode"] = Int(number) ?? 1
-          }
-          write.run(store, "series", args) { result in
+          let destination = ["all", "favorites"].contains(folder) ? "" : folder
+          write.run(store, .createSeries(title: title, folder: destination, first: video?.identifier,
+                                         episode: Int(number) ?? 1)) { result in
             created(result.identifier)
             if video != nil { store.note = AppLanguage.text("Added to series") }
           }

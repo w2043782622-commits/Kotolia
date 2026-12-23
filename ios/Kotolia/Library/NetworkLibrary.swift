@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 struct ProviderFolder: View {
   @EnvironmentObject private var store: LibraryStore
   @Environment(\.dismiss) private var dismiss
-  @AppStorage("networkFolder") private var bookmark = ""
+  @AppStorage(.networkFolder) private var bookmark: String
   @State private var picking = false
   @State private var folder: OriginalVideo?
   @State private var path = [URL]()

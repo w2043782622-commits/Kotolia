@@ -21,7 +21,7 @@ final class RemoteShow: ObservableObject, Hashable {
   @Published private(set) var seasons: [RemoteSeason]?
   @Published var chosen = 0
   @Published private(set) var error = ""
-  private var key: String { "season:" + server.id + ":" + row.s("ID") }
+  private var lastSeason: Preference<String?> { .lastSeason(server: server.id, show: row.s("ID")) }
 
   init(_ server: MediaServer, _ row: Record) {
     self.server = server
@@ -32,7 +32,7 @@ final class RemoteShow: ObservableObject, Hashable {
 
   func show(_ part: Range<Int>) { if season != nil { seasons?[chosen].part = part } }
   /// Come back to the season last watched here.
-  func remember() { UserDefaults.standard.set(season?.id, forKey: key) }
+  func remember() { UserDefaults.standard[lastSeason] = season?.id }
 
   private func all(_ id: String) async throws -> [Record] {
     var rows = [Record]()
@@ -60,7 +60,7 @@ final class RemoteShow: ObservableObject, Hashable {
         let loose = rows.filter { !$0.isFolder }
         if !loose.isEmpty { listed.append(RemoteSeason(row: row, episodes: loose)) }
         guard seasons == nil else { return }
-        let last = UserDefaults.standard.string(forKey: key)
+        let last = UserDefaults.standard[lastSeason]
         chosen = listed.firstIndex { $0.id == last } ?? 0
         seasons = listed
       } catch {

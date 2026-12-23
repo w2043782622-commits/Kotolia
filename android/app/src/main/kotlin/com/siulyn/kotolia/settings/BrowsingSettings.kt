@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.settings
 
+import com.siulyn.kotolia.core.CoreCommand
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -12,7 +13,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.app.LibraryStore
-import com.siulyn.kotolia.core.list
 import com.siulyn.kotolia.shared.Confirm
 import com.siulyn.kotolia.shared.Group
 import com.siulyn.kotolia.shared.SoftSwitch
@@ -38,14 +38,14 @@ internal fun BrowsingSettings(store: LibraryStore, userscripts: () -> Unit, adap
                 Text(stringResource(R.string.user_scripts), Modifier.weight(1f))
                 Icon(Icons.Rounded.ChevronRight, null)
             }
-            TextButton({ confirming = true }, enabled = store.state.list("history").isNotEmpty()) {
+            TextButton({ confirming = true }, enabled = store.state.history.isNotEmpty()) {
                 Text(stringResource(R.string.clear_history))
             }
         }
     }
     if (confirming) {
         Confirm(stringResource(R.string.confirm_clear_history), stringResource(R.string.your_bookmarks_will_be_kept), stringResource(R.string.clear), { confirming = false }) {
-            store.change("clearHistory")
+            store.change(CoreCommand.History.clearVisits)
             store.note = store.message(R.string.browsing_history_cleared)
         }
     }

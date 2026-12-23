@@ -95,12 +95,12 @@ final class LibraryContentsTests: XCTestCase {
 
   func testEmptySeriesLivesInTheCorrectFolderAndCountsAsOneFavorite() {
     let series: [Record] = [["id":"s", "title":"Harbor", "folder":"f", "favorite":1]]
-    let library = LibraryContents([], folder: "f", search: "", series: series)
+    let library = LibraryContents([], folder: "f", search: "", series: series.map(SeriesRecord.init))
     XCTAssertFalse(library.isEmpty)
     XCTAssertTrue(library.videos.isEmpty)
     XCTAssertEqual(library.emptySeries.map(\.identifier), ["s"])
     XCTAssertEqual(library.counts["favorites"], 1)
-    XCTAssertTrue(LibraryContents([], folder: "", search: "", series: series).isEmpty)
+    XCTAssertTrue(LibraryContents([], folder: "", search: "", series: series.map(SeriesRecord.init)).isEmpty)
   }
 
   func testCustomCoverAndQueueUseStableMediaIDsAcrossEpisodeGaps() {
@@ -108,7 +108,7 @@ final class LibraryContentsTests: XCTestCase {
     let last: Record = ["id":"b", "seriesId":"s", "episode":9, "coverId":"b"]
     let single: Record = ["id":"c", "episode":1]
     let media = [last, single, first]
-    let library = LibraryContents(media, folder: "all", search: "", series: [["id":"s"]])
+    let library = LibraryContents(media, folder: "all", search: "", series: [SeriesRecord(row: ["id":"s"])])
     XCTAssertTrue(library.emptySeries.isEmpty)
     XCTAssertEqual(library.cover(for:first).identifier, "b")
     XCTAssertEqual(library.inProgress.first?.identifier, "a")

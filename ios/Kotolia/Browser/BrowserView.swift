@@ -58,7 +58,7 @@ struct BrowserView: View {
   let openTab: (Int) -> Void
   @Binding var path: [ExploreRoute]
   @EnvironmentObject private var store: LibraryStore
-  @AppStorage("blockAds") private var blockAds = false
+  @AppStorage(.blockAds) private var blockAds: Bool
   @State private var sheet: Sheet?
   @State private var toolbarHeight: CGFloat = 0
 

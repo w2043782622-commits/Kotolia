@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.playback
 
+import com.siulyn.kotolia.core.MediaRecord
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
@@ -14,26 +15,24 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.app.LibraryStore
-import com.siulyn.kotolia.core.RowData
-import com.siulyn.kotolia.core.list
 import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.downloads.downloadVideo
 import com.siulyn.kotolia.downloads.downloadableExtension
 
 @Composable
-internal fun PlayerDownload(store: LibraryStore, media: RowData, session: PlaybackSession) {
-    if (media.s("kind") != "online_stream" || session.live || store.streamCache?.live == true) return
-    val source = media.s("url")
+internal fun PlayerDownload(store: LibraryStore, media: MediaRecord, session: PlaybackSession) {
+    if (!media.stream || session.live || store.streamCache?.live == true) return
+    val source = media.url
     if (!remember(source) { downloadableExtension(source) != null }) return
-    val active = store.saving?.takeIf { it.source == source || it.mediaId == media.s("id") }
+    val active = store.saving?.takeIf { it.source == source || it.mediaId == media.id }
     val saved = remember(store.state, media) {
-        store.media.any { it.s("kind") == "downloaded" && (it.s("id") == media.s("id") || it.s("url") == source) }
+        store.media.any { it.s("kind") == "downloaded" && (it.s("id") == media.id || it.s("url") == source) }
     }
-    val resume = remember(store.state, source) { store.state.list("tasks").any { it.s("url") == source } }
+    val resume = remember(store.state, source) { store.state.downloads.any { it.url == source } }
     if (saved || active?.completed == true) return
     val downloading = if (active?.queued == true) stringResource(R.string.download_queued) else stringResource(R.string.download_speed_prefix) + store.downloadPercent + "%"
     IconButton(
-        onClick = { store.downloadVideo(source, media.s("title"), session.position) },
+        onClick = { store.downloadVideo(source, media.title, session.position) },
         modifier = Modifier.testTag("player.download"),
         enabled = active == null,
     ) {

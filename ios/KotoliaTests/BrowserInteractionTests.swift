@@ -3,6 +3,30 @@ import UIKit
 @testable import Kotolia
 
 final class BrowserInteractionTests: XCTestCase {
+  func testInlineActionsBelongToTheCurrentVideoAndDocument() throws {
+    let source = try XCTUnwrap(URL(string: "https://example.org/video.mp4"))
+    func action(_ name: String, live: Int = 0, duration: Int = 5000,
+                ticket: String = "page", video: String? = nil) -> InlineVideoAction? {
+      let intent: Record = ["name": name, "ticket": ticket, "source": video ?? source.absoluteString,
+                            "time": 1200, "cover": "image"]
+      let result: Record = ["inlineIntent": intent, "videoKey": "key", "time": 1500,
+                            "liveStream": live, "duration": duration]
+      return InlineVideoAction(result, ticket: "page", source: source)
+    }
+    XCTAssertNil(action("save", ticket: "previous"))
+    XCTAssertNil(action("stop", video: "other"))
+    XCTAssertNil(action("unknown"))
+    XCTAssertNil(InlineVideoAction([:], ticket: "page", source: source))
+    XCTAssertEqual(action("generate", live: 1), .generate)
+    XCTAssertEqual(action("stop", live: 1), .stop)
+    XCTAssertNil(action("save", live: 1))
+    XCTAssertNil(action("download", live: 1))
+    XCTAssertNil(action("save", duration: 0))
+    XCTAssertEqual(action("download", duration: 0), .download)
+    XCTAssertEqual(action("save"), .save(.init(videoKey: "key", duration: 5000, position: 1500,
+                                               cover: "image", coverTime: 1200)))
+  }
+
   func testSearchEngineLogosLoadFromCatalog() {
     for engine in SearchEngine.allCases {
       let logo = UIImage(resource: engine.logoResource)

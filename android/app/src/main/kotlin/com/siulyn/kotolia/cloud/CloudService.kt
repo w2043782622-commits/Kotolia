@@ -1,11 +1,9 @@
 package com.siulyn.kotolia.cloud
 
+import com.siulyn.kotolia.core.SubtitleSnapshot
 import android.content.SharedPreferences
 import androidx.compose.runtime.*
 import androidx.core.content.edit
-import com.siulyn.kotolia.core.RowData
-import com.siulyn.kotolia.core.list
-import com.siulyn.kotolia.core.s
 import java.util.UUID
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -20,17 +18,17 @@ internal data class CloudPause(
     ).joinToString("|")
 
     /** ASR may add lines after a failure, or another run may finish an interrupted write. */
-    fun reconciled(view: RowData, language: String): CloudPause? {
-        if (version != null && version != view.s("translation") || target.isNotEmpty() && target != language)
+    fun reconciled(view: SubtitleSnapshot, language: String): CloudPause? {
+        if (version != null && version != view.version.translation || target.isNotEmpty() && target != language)
             return null
-        if (view.optBoolean("translationPaused")) return null
+        if (view.version.translationPaused) return null
         if (cue != null) {
-            val row = view.list("rows").find { it.optLong("id") == cue } ?: return null
-            if (!replacing && row.s("translation").isNotBlank()) return null
+            val row = view.timeline.rows.find { it.id == cue } ?: return null
+            if (!replacing && row.translation.isNotBlank()) return null
             return this
         }
-        val remaining = if (allLanguages) view.list("rows").count { it.s("translation").isBlank() }
-            else view.optInt("required") - view.optInt("translated")
+        val remaining = if (allLanguages) view.timeline.rows.count { it.translation.isBlank() }
+            else view.requiredCount.toInt() - view.translatedCount.toInt()
         if (remaining <= 0) return null
         val errors = failed.coerceIn(0, remaining)
         return copy(failed = errors, pending = remaining - errors)
@@ -79,8 +77,8 @@ internal class CloudService(
         }
     }
 
-    fun paused(view: RowData, target: String): CloudPause? =
-        if (enabled) holds[view.s("run")]?.reconciled(view, target) else null
+    fun paused(view: SubtitleSnapshot, target: String): CloudPause? =
+        if (enabled) holds[view.version.run]?.reconciled(view, target) else null
 
     fun pause(run: String, failure: CloudPause?) {
         if (failure == null) {

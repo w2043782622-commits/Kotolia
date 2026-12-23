@@ -14,6 +14,7 @@ file(READ resources/MODELS_MANIFEST.json manifest)
 configure_file(resources/data.hpp.in data.hpp @ONLY)
 if(CMAKE_SYSTEM_NAME STREQUAL "OHOS")
     add_library(kotolia_core SHARED
+    src/hash.cpp
     src/bridge/dispatch.cpp
     src/bridge/work.cpp
     src/diagnostics/log.cpp
@@ -50,11 +51,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "OHOS")
     src/subtitles/translate.cpp
     src/subtitles/versions.cpp
     src/subtitles/playback.cpp
+    src/subtitles/playback_store.cpp
     src/subtitles/regenerate.cpp
     ${sql}/sqlite3.c ${vec}/sqlite-vec.c ${deps}/sha256.c ${bz}/blocksort.c ${bz}/huffman.c ${bz}/crctable.c
     ${bz}/randtable.c ${bz}/compress.c ${bz}/decompress.c ${bz}/bzlib.c)
 else()
 add_library(kotolia_core STATIC
+    src/hash.cpp
     src/bridge/dispatch.cpp
     src/bridge/work.cpp
     src/diagnostics/log.cpp
@@ -91,6 +94,7 @@ add_library(kotolia_core STATIC
     src/subtitles/translate.cpp
     src/subtitles/versions.cpp
     src/subtitles/playback.cpp
+    src/subtitles/playback_store.cpp
     src/subtitles/regenerate.cpp
     ${sql}/sqlite3.c ${vec}/sqlite-vec.c ${deps}/sha256.c ${bz}/blocksort.c ${bz}/huffman.c ${bz}/crctable.c
     ${bz}/randtable.c ${bz}/compress.c ${bz}/decompress.c ${bz}/bzlib.c)

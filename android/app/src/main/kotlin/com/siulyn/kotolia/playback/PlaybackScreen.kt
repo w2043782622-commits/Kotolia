@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.playback
 
+import com.siulyn.kotolia.core.MediaRecord
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,7 +26,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.app.LibraryStore
-import com.siulyn.kotolia.core.RowData
 import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.library.updateCover
 import com.siulyn.kotolia.models.autoTranslateCurrent
@@ -40,12 +40,12 @@ import com.siulyn.kotolia.subtitles.rememberStudioFiles
 import com.siulyn.kotolia.shared.SoftAlert
 
 @Composable
-internal fun PlaybackScreen(store: LibraryStore, media: RowData, options: PlayerOptions) =
+internal fun PlaybackScreen(store: LibraryStore, media: MediaRecord, options: PlayerOptions) =
     FilmRoom(store, media) { Playback(store, media, options) }
 
 @Composable
-private fun Playback(store: LibraryStore, media: RowData, options: PlayerOptions) {
-    if (media.s("waitingForCache").isNotEmpty()) {
+private fun Playback(store: LibraryStore, media: MediaRecord, options: PlayerOptions) {
+    if (media.isWaitingForCache) {
         LaunchedEffect(Unit) { store.openingCover = null }
         BackHandler { store.close() }
         Box(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -58,17 +58,17 @@ private fun Playback(store: LibraryStore, media: RowData, options: PlayerOptions
     }
     val session = rememberPlaybackSession(store, media)
     val player = session.player
-    val view = store.studio
+    val snapshot = store.subtitleSnapshot
     val timeline = store.timeline
     // The library count is available immediately. Resolve embedded tracks once, without
     // overriding a manual fullscreen choice or moving the player during generation.
-    val loaded = view.has("rows")
+    val loaded = snapshot.isLoaded
     val hasSubtitles = timeline.rows.isNotEmpty() || store.pictureCues.isNotEmpty() ||
-        (!loaded && media.optInt("tracks") > 0)
-    LaunchedEffect(media.s("id"), loaded) {
+        (!loaded && media.hasSubtitleVersions)
+    LaunchedEffect(media.id, loaded) {
         options.defaultFullscreen = !hasSubtitles
     }
-    val offset = view.optLong("offset")
+    val offset = snapshot.offsetMs
     val cursor by remember(session, timeline.index, offset) {
         val index = timeline.index
         derivedStateOf { index.at(session.position, offset) }
@@ -77,9 +77,9 @@ private fun Playback(store: LibraryStore, media: RowData, options: PlayerOptions
     val fold = playerFold()
     val panel = rememberSaveableStateHolder()
     val liveRow = if (store.webLive && store.previousWebRun != null &&
-        store.previousWebRun != view.s("run")) timeline.rows.lastOrNull() else null
+        store.previousWebRun != snapshot.version.run) timeline.rows.lastOrNull() else null
     var recent by remember { mutableStateOf(false) }
-    LaunchedEffect(liveRow?.optLong("start"), liveRow?.s("translation")) {
+    LaunchedEffect(liveRow?.startMs, liveRow?.translation) {
         recent = liveRow != null
         kotlinx.coroutines.delay(5500)
         recent = false
@@ -111,7 +111,7 @@ private fun Playback(store: LibraryStore, media: RowData, options: PlayerOptions
         }
     }
     if (prompt) {
-        GenerationDialog(store, media.s("kind") == "online_stream", { prompt = false },
+        GenerationDialog(store, media.stream, { prompt = false },
             importFile = files.load, onStart = { if (options.mode == "hidden") options.toggleCaptions() })
     }
     if (store.autoOffer.isNotEmpty()) SubtitleOffer(store)
@@ -127,7 +127,7 @@ private fun Playback(store: LibraryStore, media: RowData, options: PlayerOptions
             .padding(horizontal = if (fullscreen) 0.dp else 12.dp)) {
             if (!fullscreen && !crowded) Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ store.close() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) }
-                Text(media.s("title").withoutVideoExtension(), Modifier.weight(1f).padding(horizontal = 6.dp), style = MaterialTheme.typography.titleMedium,
+                Text(media.title.withoutVideoExtension(), Modifier.weight(1f).padding(horizontal = 6.dp), style = MaterialTheme.typography.titleMedium,
                     textAlign = TextAlign.Center, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 PlayerFavorite(store, media)
@@ -153,13 +153,13 @@ private fun Playback(store: LibraryStore, media: RowData, options: PlayerOptions
                 PlayerDrawer(options, if (fold != null) viewport else Modifier.fillMaxSize(), hasSubtitles = hasSubtitles, actions = {
                     PlayerFavorite(store, media)
                     PlayerDownload(store, media, session)
-                }, cover = if (session.live || store.media.none { it.s("id") == media.s("id") }) null else ({
+                }, cover = if (session.live || store.media.none { it.s("id") == media.id }) null else ({
                     val view = options.texture.get()
                     val image = if (view != null && view.isAvailable && view.width > 0 && view.height > 0 && player.videoSize.width > 0) {
                         val scale = 720f / maxOf(view.width, view.height)
                         runCatching { view.getBitmap((view.width * scale).toInt(), (view.height * scale).toInt()) }.getOrNull()
                     } else null
-                    store.updateCover(media.s("id")) { image }
+                    store.updateCover(media.id) { image }
                 })) { PlayerEpisodes(store, media, options) }
             }
         }
@@ -168,12 +168,12 @@ private fun Playback(store: LibraryStore, media: RowData, options: PlayerOptions
 
 @Composable
 internal fun SubtitleOffer(store: LibraryStore) {
-    val size = sizeText(store.autoOffer.sumOf { it.optLong("size") })
+    val size = sizeText(store.autoOffer.sumOf { it.transferBytes })
     SoftAlert(
         onDismissRequest = { store.resolveOffer(false) },
         title = { Text(stringResource(R.string.download_offline_subtitle_models)) },
         text = {
-            if (store.autoOffer.all { it.s("category") == "translation" })
+            if (store.autoOffer.all { it.category == "translation" })
                 Text(stringResource(R.string.translation_download_size, size))
             else if (store.cloud.enabled && store.autoTranslateCurrent)
                 Text(stringResource(R.string.cloud_auto_download, size, store.cloud.profile?.name.orEmpty()))

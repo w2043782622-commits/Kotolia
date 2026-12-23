@@ -1,5 +1,9 @@
 package com.siulyn.kotolia.library
 
+import com.siulyn.kotolia.core.Settings
+import com.siulyn.kotolia.core.get
+import com.siulyn.kotolia.core.set
+import androidx.core.content.edit
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -63,7 +67,7 @@ internal fun LibraryHome(
     folderMenu: (@Composable () -> Unit)?, tools: @Composable () -> Unit, welcome: @Composable () -> Unit,
 ) {
     var sort by remember {
-        val saved = store.prefs.getString("librarySort", null)
+        val saved = store.prefs[Settings.librarySort]
         mutableStateOf(LibrarySort.entries.firstOrNull { it.name == saved } ?: LibrarySort.Added)
     }
     val ordered = remember(grid, sort) { grid.orderedVideos(sort) }
@@ -162,7 +166,7 @@ internal fun LibraryHome(
             if (!contents.isEmpty) item("controls", span = whole) {
                 ShelfHeading(choices, store.libraryFolder, folderMenu, sort) {
                     sort = it
-                    store.prefs.edit().putString("librarySort", it.name).apply()
+                    store.prefs.edit { this[Settings.librarySort] = it.name }
                 }
             }
             if (grid.isEmpty && !contents.isEmpty) item("empty", span = whole) { EmptyScope(store.libraryFolder) { actions.choose("all") } }

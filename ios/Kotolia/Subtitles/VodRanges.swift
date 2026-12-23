@@ -27,7 +27,7 @@ private func cachedRange(_ file: URL, start: Int, count: Int) async -> [UInt8]? 
   } catch { return nil }
 }
 
-func feedRanges(_ url: URL, _ session: String, length: Int, validator: String, store: LibraryStore,
+func feedRanges(_ url: URL, _ session: String, length: Int, validator: String, access: any CaptionInput,
                 client: URLSession, preview: Bool) async throws {
   while true {
     try Task.checkCancellation()
@@ -35,14 +35,14 @@ func feedRanges(_ url: URL, _ session: String, length: Int, validator: String, s
     if range.n("done") == 1 { return }
     let start = range.n("start"), count = range.n("count")
     if start < 0 { continue }
-    if let file = await store.cachedVideo(url, validator: validator, length: length, start: start, count: count),
+    if let file = await access.cachedVideo(url, validator: validator, length: length, start: start, count: count),
        let bytes = await cachedRange(file, start: start, count: count) {
       try Task.checkCancellation()
       guard bytes.withUnsafeBufferPointer({ kt_stream_push(session, $0.baseAddress, Int32(count)) }) == 1
       else { throw Problem(AppLanguage.text("Incomplete audio range")) }
       continue
     }
-    if !preview { try await store.playbackTraffic.yieldToPlayer() }
+    if !preview { try await access.yieldCaptionTraffic() }
     let (stream, response) = try await client.bytes(for: rangeRequest(url, start: start, count: count))
     try checkCaptionResponse(response)
     guard let http = response as? HTTPURLResponse, http.statusCode == 206,
@@ -60,7 +60,7 @@ func feedRanges(_ url: URL, _ session: String, length: Int, validator: String, s
   }
 }
 
-extension LibraryStore {
+extension CaptionHost {
   func cachedVideo(_ url: URL, validator: String, length: Int, start: Int, count: Int) async -> URL? {
     guard let download = saving, download.source.absoluteString == url.absoluteString,
           !download.endpoint.isEmpty, download.total == length, !download.finalizing,

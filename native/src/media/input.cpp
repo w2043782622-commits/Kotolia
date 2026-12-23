@@ -1,4 +1,6 @@
 #include "core.hpp"
+#include "hash.hpp"
+#include "input.hpp"
 #include <unistd.h>
 #include <cerrno>
 

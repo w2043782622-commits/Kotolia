@@ -1,37 +1,39 @@
 package com.siulyn.kotolia.models
 
+import com.siulyn.kotolia.core.Settings
+import com.siulyn.kotolia.core.get
+import com.siulyn.kotolia.core.set
+import com.siulyn.kotolia.core.remove
+import com.siulyn.kotolia.core.ModelRecord
 import androidx.core.content.edit
-import com.siulyn.kotolia.app.LibraryStore
-import com.siulyn.kotolia.core.RowData
-import com.siulyn.kotolia.core.list
 import com.siulyn.kotolia.core.s
 
-internal fun LibraryStore.reconcileModels() {
+internal fun ModelHost.reconcileModels() {
     val catalog = models
     if (catalog.isEmpty()) return
-    val packs = state.list("modelPacks")
+    val packs = state.modelPacks
     prefs.edit {
         for (category in listOf("vad", "asr", "translation", "diarization", "separation")) {
-            val saved = prefs.getString(category, null) ?: continue
-            if (catalog.none { it.s("category") == category && it.s("id") == saved }) remove(category)
+            val saved = prefs[Settings.model(category)] ?: continue
+            if (catalog.none { it.category == category && it.id == saved }) remove(category)
         }
-        val pack = prefs.getString("modelPack", null)
+        val pack = prefs[Settings.modelPack]
         if (pack != null && packs.none { it.s("id") == pack }) {
-            remove("modelPack")
+            remove(Settings.modelPack)
         }
         val pending = packDownload
         if (pending != null && pending.paused && modelPlan(pending.id) == null) {
-            packDownload = null
-            remove(SPLIT_PENDING)
-            remove("pausedPack")
-            remove("packTotal")
-            remove("packBytes")
+            modelManager.clear()
+            remove(Settings.splitOverlapPending)
+            remove(Settings.pausedPack)
+            remove(Settings.packTotal)
+            remove(Settings.packBytes)
         }
     }
 }
 
-internal fun LibraryStore.modelId(category: String): String {
-    val defaults = state.optJSONObject("defaults")
+internal fun ModelHost.modelId(category: String): String {
+    val defaults = state.defaults
     val key =
         when (category) {
             "asr" -> "offlineAsrId"
@@ -41,75 +43,68 @@ internal fun LibraryStore.modelId(category: String): String {
             else -> "offlineTranslationId"
         }
     val fallback = defaults?.s(key).orEmpty()
-    return prefs.getString(category, fallback) ?: fallback
+    return prefs[Settings.model(category)] ?: fallback
 }
 
-internal const val SPLIT_OVERLAP = "splitOverlappingSpeech"
+internal val ModelHost.splitOverlap: Boolean
+    get() = prefs[Settings.splitOverlap]
 
-private const val SPLIT_PENDING = "splitOverlapPending"
+internal val List<ModelRecord>.splitsOverlap: Boolean
+    get() = any { it.category in setOf("diarization", "separation") }
 
-internal val LibraryStore.splitOverlap: Boolean
-    get() = prefs.getBoolean(SPLIT_OVERLAP, false)
-
-internal val List<RowData>.splitsOverlap: Boolean
-    get() = any { it.s("category") in setOf("diarization", "separation") }
-
-internal fun LibraryStore.setSplitOverlap(enabled: Boolean) = prefs.edit {
-    remove(SPLIT_PENDING)
-    putBoolean(SPLIT_OVERLAP, enabled)
+internal fun ModelHost.setSplitOverlap(enabled: Boolean) = prefs.edit {
+    remove(Settings.splitOverlapPending)
+    this[Settings.splitOverlap] = enabled
 }
 
 /**
  * Splitting voices turns on once its models are verified, so a paused or failed download leaves it off.
  * The wish outlives the app, as such a download may be resumed later and from another page.
  */
-internal fun LibraryStore.splitOverlapWhenReady(plan: ModelPlan) {
-    prefs.edit { putBoolean(SPLIT_PENDING, true) }
+internal fun ModelHost.splitOverlapWhenReady(plan: ModelPlan) {
+    prefs.edit { this[Settings.splitOverlapPending] = true }
     acquireModels(plan)
 }
 
-internal fun LibraryStore.finishSplitOverlap(installed: List<RowData>) {
-    if (prefs.getBoolean(SPLIT_PENDING, false) && installed.splitsOverlap) setSplitOverlap(true)
+internal fun ModelHost.finishSplitOverlap(installed: List<ModelRecord>) {
+    if (prefs[Settings.splitOverlapPending] && installed.splitsOverlap) setSplitOverlap(true)
 }
 
 /**
  * Unfinished subtitles keep the choice they began with, as another one would start a new version
  * without the lines already heard. The setting applies to the next video or a new version.
  */
-internal fun LibraryStore.captionSplit(resuming: Boolean = true): Boolean =
-    (if (resuming) studio.resumedSplit else null) ?: splitOverlap
+internal fun ModelHost.captionSplit(resuming: Boolean = true): Boolean =
+    (if (resuming) subtitleVersion.resumedSplit else null) ?: splitOverlap
 
-internal val RowData.resumedSplit: Boolean?
-    get() = if (optBoolean("watch")) optBoolean("watchSplit") else null
-
-internal fun LibraryStore.playbackRequirements(split: Boolean = captionSplit()): List<RowData> {
+internal fun ModelHost.playbackRequirements(split: Boolean = captionSplit()): List<ModelRecord> {
     val mode = overlapMode(split, playbackDuration > 0)
     return requirements(false, mode > 0, mode == 2)
 }
 
-internal fun LibraryStore.requirements(translate: Boolean, people: Boolean, separate: Boolean = false): List<RowData> {
+internal fun ModelHost.requirements(translate: Boolean, people: Boolean, separate: Boolean = false): List<ModelRecord> {
     if (translate && cloud.enabled) return emptyList()
     val mode = if (!people) 0 else if (separate) 2 else 1
     return selectedModels(SubtitleResources(!translate, translate, mode)).missing
 }
 
-internal val LibraryStore.translationContext: Int
-    get() = prefs.getString("contextLines", null)?.toIntOrNull()?.coerceIn(0, 20) ?: 10
+internal val ModelHost.translationContext: Int
+    get() = preferences.contextLines
 
 /** Migrate the active provider once. Never silently send a formerly local-only prompt. */
-internal fun LibraryStore.shareTranslationSettings() {
-    if (prefs.getBoolean("sharedTranslationV1", false)) return
+internal fun ModelHost.shareTranslationSettings() {
+    if (prefs[Settings.sharedTranslation]) return
     val legacy = cloud.profile?.takeIf { cloud.enabled }
     prefs.edit {
         if (legacy != null) {
-            putString("contextLines", legacy.context.coerceIn(0, 20).toString())
-            putBoolean("promptEnabled", legacy.prompt.isNotBlank())
+            this[Settings.contextLines] = legacy.context.coerceIn(0, 20).toString()
+            this[Settings.promptEnabled] = legacy.prompt.isNotBlank()
             if (legacy.prompt.isNotBlank()) {
-                val previous = prefs.getString("translationPrompt", null)
-                if (previous != null && previous != legacy.prompt) putString("previousLocalPrompt", previous)
-                putString("translationPrompt", legacy.prompt)
+                val previous = prefs[Settings.translationPrompt]
+                if (previous != null && previous != legacy.prompt) this[Settings.previousLocalPrompt] = previous
+                this[Settings.translationPrompt] = legacy.prompt
             }
         }
-        putBoolean("sharedTranslationV1", true)
+        this[Settings.sharedTranslation] = true
     }
 }

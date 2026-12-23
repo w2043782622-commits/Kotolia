@@ -2,7 +2,7 @@ import Foundation
 
 extension PlaybackDownload {
   /// Workers own separate files. Only the coordinator acknowledges completed ranges.
-  func fetchRanges(_ store: LibraryStore, length: Int, parallel: Bool,
+  func fetchRanges(_ runtime: any DownloadRuntime, length: Int, parallel: Bool,
                    fetch: @escaping @MainActor (Int, Int, URL) async throws -> Void) async throws {
     let staging = file.appendingPathExtension(parallel ? "blocks" : "block")
     if parallel {
@@ -22,7 +22,7 @@ extension PlaybackDownload {
             let start = index * 1048576, count = min(length - start, 1048576)
             let chunk = parallel ? staging.appendingPathComponent(String(index)) : staging
             group.addTask { @MainActor in
-              if !playback { try await store.playbackTraffic.yieldToPlayer(download: true) }
+              if !playback { try await runtime.playbackTraffic.yieldToPlayer(download: true) }
               try await self.budget.run(playback: playback) { try await fetch(start, count, chunk) }
               return index
             }

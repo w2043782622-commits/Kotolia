@@ -29,8 +29,8 @@ struct LibraryView: View {
   @State private var deletingFolder = false
   @State private var moving: Record?
 
-  private var folders: [Record] { store.state.list("folders") }
-  private var series: [Record] { store.state.list("series") }
+  private var folders: [Record] { store.state.folders }
+  private var series: [SeriesRecord] { store.state.series }
   private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
   var body: some View {
@@ -45,7 +45,7 @@ struct LibraryView: View {
             FolderPage(level: level, up: { pages.up(to: $0) }) { visit(level.server, $0, level.trail) }
           }
         }
-        .onChange(of: series.map(\.identifier)) { pages.keepSeries(Set($0)) }
+        .onChange(of: series.map(\.id)) { pages.keepSeries(Set($0)) }
     }
     .onAppear { remote.refresh() }
     .onReceive(remote.$shelves) { shelves in
@@ -70,7 +70,7 @@ struct LibraryView: View {
     }
     .alert("Delete folder?", isPresented: $deletingFolder) {
       Button("Delete", role: .destructive) {
-        store.change("removeFolder", ["id": folder])
+        store.change(.removeFolder(folder))
         folder = "all"
       }
       Button("Cancel", role: .cancel) {}
@@ -80,10 +80,10 @@ struct LibraryView: View {
     ) { item in
       Button("New folder") { editFolder(filing: item.identifier) }
       if !item.s("folder").isEmpty {
-        Button("Unfiled") { store.change("moveMedia", ["id":item.identifier, "folder":""]) }
+        Button("Unfiled") { store.change(.moveMedia(item.identifier, folder: "")) }
       }
       ForEach(folders, id: \.identifier) { target in
-        Button(target.s("title")) { store.change("moveMedia", ["id":item.identifier, "folder":target.identifier]) }
+        Button(target.s("title")) { store.change(.moveMedia(item.identifier, folder: target.identifier)) }
           .disabled(item.s("folder") == target.identifier)
       }
     }
@@ -93,7 +93,7 @@ struct LibraryView: View {
       do { store.importVideo(try result.get()) } catch { store.note = AppLanguage.text("Unable to open the selected file") }
     }
     .alert("Copy video to library?", isPresented: Binding(
-      get: { store.copyOffer != nil && store.busy.isEmpty }, set: { if !$0 { store.copyOffer = nil } }),
+      get: { store.copyOffer != nil && !store.taskRunning }, set: { if !$0 { store.copyOffer = nil } }),
       presenting: store.copyOffer
     ) { picked in
       Button("Copy") { store.copyVideo(picked) }
@@ -106,7 +106,7 @@ struct LibraryView: View {
       isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
       presenting: removing
     ) { item in
-      Button("Remove", role: .destructive) { store.change("delete", ["id": item.identifier]) }
+      Button("Remove", role: .destructive) { store.change(.deleteMedia(item.identifier)) }
       Button("Cancel", role: .cancel) {}
     } message: { item in
       if !item.s("reference").isEmpty {

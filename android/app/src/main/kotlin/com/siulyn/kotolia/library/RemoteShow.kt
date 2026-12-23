@@ -1,8 +1,12 @@
 package com.siulyn.kotolia.library
 
+import com.siulyn.kotolia.core.SettingsAccess
+import com.siulyn.kotolia.core.Settings
+import com.siulyn.kotolia.core.set
+import com.siulyn.kotolia.core.get
+import androidx.core.content.edit
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.*
-import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.RowData
 import com.siulyn.kotolia.core.list
 import com.siulyn.kotolia.core.s
@@ -30,7 +34,7 @@ internal fun episodeParts(count: Int): List<IntRange> {
 }
 
 /** A show on a media server. Only the season on screen is read. */
-internal class RemoteShow(private val store: LibraryStore, val server: MediaServer, val row: RowData) {
+internal class RemoteShow(private val store: SettingsAccess, val server: MediaServer, val row: RowData) {
     var seasons by mutableStateOf<List<RemoteSeason>?>(null)
         private set
     var chosen by mutableIntStateOf(0)
@@ -40,12 +44,12 @@ internal class RemoteShow(private val store: LibraryStore, val server: MediaServ
     /** Where the page stood, for the way back from an episode. */
     val grid = LazyGridState()
     val season get() = seasons?.getOrNull(chosen)
-    private val key = "season:" + server.id + ":" + row.s("ID")
+    private val key = Settings.lastSeason(server.id, row.s("ID"))
 
     fun choose(index: Int) { chosen = index }
 
     /** Come back to the season last watched here. */
-    fun remember() { store.prefs.edit().putString(key, season?.row?.s("ID")).apply() }
+    fun remember() { store.prefs.edit { this[key] = season?.row?.s("ID") } }
 
     private suspend fun all(id: String): List<RowData> {
         val rows = mutableListOf<RowData>()
@@ -69,7 +73,7 @@ internal class RemoteShow(private val store: LibraryStore, val server: MediaServ
                 // Specials are season zero and belong after the story.
                 val listed = folders.sortedBy { it.optInt("Season").let { number -> if (number == 0) Int.MAX_VALUE else number } }.map(::RemoteSeason) +
                     if (loose.isEmpty()) emptyList() else listOf(RemoteSeason(row).apply { episodes = loose })
-                val last = store.prefs.getString(key, null)
+                val last = store.prefs[key]
                 chosen = listed.indexOfFirst { it.row.s("ID") == last }.coerceAtLeast(0)
                 seasons = listed
             } catch (e: CancellationException) { throw e }

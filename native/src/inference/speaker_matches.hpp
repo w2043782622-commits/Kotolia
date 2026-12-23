@@ -1,4 +1,5 @@
 #pragma once
+#include "job.hpp"
 #include "database/voiceprints.hpp"
 #include "separation.hpp"
 #include "speaker_windows.hpp"

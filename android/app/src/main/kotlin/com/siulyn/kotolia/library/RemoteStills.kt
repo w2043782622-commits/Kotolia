@@ -7,7 +7,6 @@ import android.media.MediaMetadataRetriever
 import android.net.ConnectivityManager
 import android.os.Build
 import androidx.core.graphics.scale
-import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.s
 import java.io.File
 import java.io.IOException
@@ -23,20 +22,20 @@ internal object RemoteStills {
     private val reading = Mutex()
     private val refused = mutableSetOf<String>()
 
-    private fun folder(store: LibraryStore, server: String) = File(store.app.cacheDir, "stills/$server")
+    private fun folder(store: ServerHost, server: String) = File(store.app.cacheDir, "stills/$server")
 
-    private fun file(store: LibraryStore, server: MediaServer, source: String): File {
+    private fun file(store: ServerHost, server: MediaServer, source: String): File {
         val name = MessageDigest.getInstance("SHA-256").digest(source.toByteArray()).joinToString("") { "%02x".format(it) }
         return File(folder(store, server.id), "$name.jpg")
     }
 
-    fun forget(store: LibraryStore, server: String) { folder(store, server).deleteRecursively() }
+    fun forget(store: ServerHost, server: String) { folder(store, server).deleteRecursively() }
 
     private fun decode(file: File, large: Boolean) =
         sampled(if (large) 1920 else 720) { BitmapFactory.decodeFile(file.path, it) }
 
     /** Null when the film cannot be read here, or when reading it would use a metered connection. */
-    suspend fun frame(store: LibraryStore, server: MediaServer, source: String, large: Boolean): Bitmap? {
+    suspend fun frame(store: ServerHost, server: MediaServer, source: String, large: Boolean): Bitmap? {
         if (server.isCatalog || !source.startsWith("nas://")) return null
         val target = file(store, server, source)
         withContext(Dispatchers.IO) { if (target.isFile) decode(target, large) else null }?.let { return it }

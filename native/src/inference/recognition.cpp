@@ -1,4 +1,8 @@
 #include "recognition.hpp"
+#include "models/catalog.hpp"
+#include "media/input.hpp"
+#include "network/stream.hpp"
+#include "job.hpp"
 #include "resources.hpp"
 #include "speaker_matches.hpp"
 #include "kotolia_audio.h"
@@ -84,6 +88,13 @@ public:
 
     std::vector<Voice> detect(const SpeechSlice &slice) {
         job.check();
+        // Re-running diarization on a cropped pair loses the solo context on
+        // both sides. Reuse its two anonymous intervals and validate both
+        // separated signals as usual before either transcript can be used.
+        if (session.knownOverlap) {
+            const auto start = slice.begin / 16, end = slice.end / 16;
+            return {{start, end, 0}, {start, end, 1}};
+        }
         if (!detector) detector = diarizer(root);
         return speakers(detector.get(), slice.pcm, job);
     }
@@ -92,7 +103,7 @@ public:
                  const Recognize &recognize, std::future<std::vector<Voice>> &activity) {
         SpeakerBatch batch;
         batch.throughMs = slice.throughMs();
-        if (!rows.empty() && slice.pcm.size() >= 16000) {
+        if (!rows.empty() && (session.knownOverlap || slice.pcm.size() >= 16000)) {
             job.phase = "speakers";
             auto people = activity.valid() ? activity.get() : detect(slice);
             job.check();

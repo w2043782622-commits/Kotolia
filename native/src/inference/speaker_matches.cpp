@@ -1,4 +1,6 @@
 #include "speaker_matches.hpp"
+#include "models/catalog.hpp"
+#include "job.hpp"
 #include "resources.hpp"
 #include "c-api.h"
 #include <algorithm>

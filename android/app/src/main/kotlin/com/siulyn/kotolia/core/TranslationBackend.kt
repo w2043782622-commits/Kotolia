@@ -7,9 +7,6 @@ import java.io.File
 import java.io.IOException
 
 internal object TranslationBackend {
-    const val key = "translationBackend"
-    const val idleKey = "translationIdleMinutes"
-    const val cacheKey = "prefixCacheMiB"
     val idleOptions = setOf("0", "1", "5", "10", "30", "60")
 
     fun options(context: Context) = buildMap {

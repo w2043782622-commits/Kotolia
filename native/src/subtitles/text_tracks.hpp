@@ -1,4 +1,5 @@
 #pragma once
+#include "media/input.hpp"
 #include "core.hpp"
 
 namespace kt {

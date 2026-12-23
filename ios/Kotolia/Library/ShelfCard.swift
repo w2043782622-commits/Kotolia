@@ -73,7 +73,7 @@ struct FavoriteAction: View {
     let title = item.isEpisode
       ? starred ? AppLanguage.text("Remove series from favorites") : AppLanguage.text("Add series to favorites")
       : starred ? AppLanguage.text("Remove from favorites") : AppLanguage.text("Add to favorites")
-    Button { store.change("favorite", ["id": item.identifier]) } label: {
+    Button { store.change(.toggleFavorite(item.identifier)) } label: {
       Label(title, systemImage: starred ? "star.slash" : "star")
     }
   }
@@ -115,7 +115,7 @@ struct EmptySeriesCard: View {
     }
     .buttonStyle(PressStyle()).accessibilityElement(children: .combine)
     .contextMenu {
-      Button { store.change("seriesFavorite", ["id": show.identifier]) } label: {
+      Button { store.change(.toggleSeriesFavorite(show.identifier)) } label: {
         Label(favorite ? "Remove series from favorites" : "Add series to favorites", systemImage: favorite ? "star.slash" : "star")
       }
     }

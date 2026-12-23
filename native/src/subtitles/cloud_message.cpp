@@ -1,4 +1,6 @@
 #include "cloud.hpp"
+#include "hash.hpp"
+#include "models/catalog.hpp"
 #include <algorithm>
 #include <array>
 #include <cctype>

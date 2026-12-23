@@ -31,6 +31,26 @@ final class OfflineResourcesTests: XCTestCase {
     try test(SubtitlePreferences(defaults))
   }
 
+  func testLanguageAndTranslationSettingsKeepTheirOwnDefaultsAndEmptyValues() throws {
+    try withPreferences { prefs in
+      XCTAssertEqual(prefs.target, "zh-CN")
+      XCTAssertEqual(prefs.language, "auto")
+      XCTAssertEqual(prefs.style, "natural")
+      XCTAssertEqual(prefs.prompt(fallback: "default"), "")
+      prefs.defaults.set(true, forKey: "promptEnabled")
+      XCTAssertEqual(prefs.prompt(fallback: " default "), "default")
+      prefs.defaults.set("", forKey: "translationPrompt")
+      prefs.defaults.set("ja", forKey: "target")
+      prefs.defaults.set("en", forKey: "language")
+      prefs.defaults.set("zh-Hans", forKey: "appLanguage")
+      prefs.defaults.set("literal", forKey: "style")
+      XCTAssertEqual(prefs.target, "ja")
+      XCTAssertEqual(prefs.language, "en")
+      XCTAssertEqual(prefs.style, "literal")
+      XCTAssertEqual(prefs.prompt(fallback: "default"), "")
+    }
+  }
+
   func testDailyAndOriginalOnlyDependencies() {
     XCTAssertEqual(SubtitleResources.categories(for: 0, translate: true), ["vad", "asr", "translation"])
     XCTAssertEqual(SubtitleResources.categories(for: 0, translate: false), ["vad", "asr"])
@@ -72,10 +92,10 @@ final class OfflineResourcesTests: XCTestCase {
     try withPreferences { prefs in
       for setting in [true, false] {
         prefs.defaults.set(setting, forKey: "splitOverlappingSpeech")
-        XCTAssertTrue(prefs.splitOverlap(resuming: ["watch": true, "watchSplit": true]))
-        XCTAssertFalse(prefs.splitOverlap(resuming: ["watch": true, "watchSplit": false]))
-        XCTAssertEqual(prefs.splitOverlap(resuming: ["watch": false, "watchSplit": false]), setting)
-        XCTAssertEqual(prefs.splitOverlap(resuming: [:]), setting)
+        XCTAssertTrue(prefs.splitOverlap(resuming: SubtitleVersion(["watch": true, "watchSplit": true])))
+        XCTAssertFalse(prefs.splitOverlap(resuming: SubtitleVersion(["watch": true, "watchSplit": false])))
+        XCTAssertEqual(prefs.splitOverlap(resuming: SubtitleVersion(["watch": false, "watchSplit": false])), setting)
+        XCTAssertEqual(prefs.splitOverlap(resuming: SubtitleVersion([:])), setting)
       }
     }
   }
@@ -83,16 +103,16 @@ final class OfflineResourcesTests: XCTestCase {
   func testSplittingVoicesWaitsForItsModels() throws {
     let separation: [Record] = [["id": "split", "category": "separation"]]
     try withPreferences { prefs in
-      prefs.finishSplitOverlap(separation)
+      prefs.finishSplitOverlap(separation.map(ModelRecord.init))
       XCTAssertFalse(prefs.splitOverlap)
       prefs.splitOverlapWhenReady()
       XCTAssertFalse(prefs.splitOverlap)
-      prefs.finishSplitOverlap([["id": "text", "category": "translation"]])
+      prefs.finishSplitOverlap([ModelRecord(["id": "text", "category": "translation"])])
       XCTAssertFalse(prefs.splitOverlap)
-      prefs.finishSplitOverlap(separation)
+      prefs.finishSplitOverlap(separation.map(ModelRecord.init))
       XCTAssertTrue(prefs.splitOverlap)
       prefs.setSplitOverlap(false)
-      prefs.finishSplitOverlap(separation)
+      prefs.finishSplitOverlap(separation.map(ModelRecord.init))
       XCTAssertFalse(prefs.splitOverlap)
     }
   }
@@ -112,15 +132,15 @@ final class OfflineResourcesTests: XCTestCase {
   }
 
   func testAutomaticSetupResumeOmitsObsoleteLocalMTWithoutChangingManualPacks() throws {
-    let previous = try XCTUnwrap(ModelSetup(id: "prepare:voice,text", catalog: catalog, packs: packs))
+    let previous = try XCTUnwrap(ModelSetup(id: "prepare:voice,text", catalog: catalog.map(ModelRecord.init), packs: packs))
     XCTAssertNil(previous.resuming(automatic: true, localTranslation: false))
     XCTAssertEqual(previous.resuming(automatic: false, localTranslation: false)?.id, previous.id)
     XCTAssertEqual(previous.resuming(automatic: true, localTranslation: true)?.id, previous.id)
     var pending = catalog
     pending[0]["ready"] = false
-    let partial = try XCTUnwrap(ModelSetup(id: "prepare:voice,text", catalog: pending, packs: packs))
+    let partial = try XCTUnwrap(ModelSetup(id: "prepare:voice,text", catalog: pending.map(ModelRecord.init), packs: packs))
     XCTAssertEqual(partial.resuming(automatic: true, localTranslation: false)?.id, "prepare:voice")
-    let explicit = try XCTUnwrap(ModelSetup(id: "daily", catalog: catalog, packs: packs))
+    let explicit = try XCTUnwrap(ModelSetup(id: "daily", catalog: catalog.map(ModelRecord.init), packs: packs))
     XCTAssertEqual(explicit.resuming(automatic: true, localTranslation: false)?.id, "daily")
   }
 
@@ -132,10 +152,10 @@ final class OfflineResourcesTests: XCTestCase {
     let pending = PlaybackPreparation(media: "one", run: "run", translation: "v",
                                       plan: "prepare:voice", automatic: true) { _ in }
     let studio: Record = ["run": "run", "translation": "v"]
-    XCTAssertTrue(pending.matches(media: "one", studio: studio))
-    XCTAssertFalse(pending.matches(media: "two", studio: studio))
-    XCTAssertFalse(pending.matches(media: "one", studio: ["run": "run", "translation": "other"]))
-    XCTAssertFalse(pending.matches(media: "one", studio: ["run": "other", "translation": "v"]))
+    XCTAssertTrue(pending.matches(media: "one", version: SubtitleVersion(studio)))
+    XCTAssertFalse(pending.matches(media: "two", version: SubtitleVersion(studio)))
+    XCTAssertFalse(pending.matches(media: "one", version: SubtitleVersion(["run": "run", "translation": "other"])))
+    XCTAssertFalse(pending.matches(media: "one", version: SubtitleVersion(["run": "other", "translation": "v"])))
   }
 
   func testReopeningOriginalOnlyModePreservesAutomaticTranslationPreference() throws {
@@ -159,7 +179,7 @@ final class OfflineResourcesTests: XCTestCase {
     try withPreferences { prefs in
       prefs.defaults.set("dialogue", forKey: "modelPack")
       prefs.defaults.set(true, forKey: "people")
-      let setup = try XCTUnwrap(ModelSetup(id: "daily", catalog: catalog, packs: packs))
+      let setup = try XCTUnwrap(ModelSetup(id: "daily", catalog: catalog.map(ModelRecord.init), packs: packs))
       XCTAssertEqual(setup.resources.downloadBytes, 200)
       XCTAssertEqual(setup.resources.additionalBytes, 270)
       XCTAssertEqual(setup.resources.totalBytes, 420)
@@ -169,7 +189,7 @@ final class OfflineResourcesTests: XCTestCase {
       XCTAssertEqual(prefs.manualMode, 0)
       XCTAssertEqual(prefs.defaults.string(forKey: "translation"), "text")
       prefs.defaults.set(0, forKey: "watchSpeakerMode")
-      prefs.select(catalog, pack: "dialogue")
+      prefs.select(catalog.map(ModelRecord.init), pack: "dialogue")
       XCTAssertEqual(prefs.watchMode, 0)
       XCTAssertEqual(prefs.manualMode, 0)
     }
@@ -189,18 +209,18 @@ final class OfflineResourcesTests: XCTestCase {
   }
 
   func testResumedDownloadsCannotSelectModelsOrInstallUnknownIDs() throws {
-    let preparing = try XCTUnwrap(ModelSetup(id: "prepare:voice,text", catalog: catalog, packs: packs))
+    let preparing = try XCTUnwrap(ModelSetup(id: "prepare:voice,text", catalog: catalog.map(ModelRecord.init), packs: packs))
     try withPreferences { prefs in
       prefs.defaults.set("previous", forKey: "translation")
       preparing.commit(to: prefs)
       XCTAssertEqual(prefs.defaults.string(forKey: "translation"), "previous")
       XCTAssertNil(prefs.defaults.object(forKey: "watchSpeakerMode"))
-      let change = try XCTUnwrap(ModelSetup(id: "select:text", catalog: catalog, packs: packs))
+      let change = try XCTUnwrap(ModelSetup(id: "select:text", catalog: catalog.map(ModelRecord.init), packs: packs))
       change.commit(to: prefs)
       XCTAssertEqual(prefs.defaults.string(forKey: "translation"), "text")
     }
     for id in ["prepare:", "prepare:voice,retired", "prepare:text,text", "select:blocked", "obsolete"] {
-      XCTAssertNil(ModelSetup(id: id, catalog: catalog, packs: packs))
+      XCTAssertNil(ModelSetup(id: id, catalog: catalog.map(ModelRecord.init), packs: packs))
     }
   }
 }

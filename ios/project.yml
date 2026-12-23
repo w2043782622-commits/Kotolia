@@ -43,8 +43,8 @@ targets:
       base:
         KOTOLIA_APP_IDENTIFIER: com.siulyn.kotolia
         PRODUCT_BUNDLE_IDENTIFIER: "$(KOTOLIA_APP_IDENTIFIER)"
-        MARKETING_VERSION: "0.1.5"
-        CURRENT_PROJECT_VERSION: 8
+        MARKETING_VERSION: "0.1.6"
+        CURRENT_PROJECT_VERSION: 9
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortraitUpsideDown"
         GENERATE_INFOPLIST_FILE: YES
@@ -65,7 +65,10 @@ targets:
   KotoliaTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [KotoliaTests]
+    sources:
+      - KotoliaTests
+      - path: ../native/tests/contracts/caption-scheduling.json
+        buildPhase: resources
     dependencies:
       - target: Kotolia
     settings:

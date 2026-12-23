@@ -25,6 +25,42 @@ final class ViewingFlowTests: XCTestCase {
     element.tap()
   }
 
+  private func selectFilter(_ filter: XCUIElement) {
+    XCTAssertTrue(filter.waitForExistence(timeout: 5))
+    // Asking for hittability before revealing an offscreen chip can itself fail on iOS 18.
+    let screen = app.frame
+    for _ in 0..<3 {
+      let frame = filter.frame
+      if frame.midY >= app.tabBars.firstMatch.frame.minY {
+        app.swipeUp()
+        continue
+      }
+      if screen.contains(CGPoint(x: frame.midX, y: frame.midY)) { break }
+      let y = (frame.midY - screen.minY) / screen.height
+      guard y > 0, y < 1 else { break }
+      let x: CGFloat = frame.maxX > screen.maxX ? 0.85 : 0.15
+      let start = app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+      let end = app.coordinate(withNormalizedOffset: CGVector(dx: 1 - x, dy: y))
+      start.press(forDuration: 0.05, thenDragTo: end)
+    }
+    XCTAssertTrue(filter.isHittable)
+    filter.tap()
+  }
+
+  private func checkCaptionedPlayer() {
+    // The locator appears only after browsing. Verify the loaded transcript before leaving follow mode.
+    XCTAssertTrue(item("subtitles.find").waitForExistence(timeout: 8))
+    let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "subtitles.row."))
+    XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+    // Following can move a row while XCTest resolves it. Drag inside the stable list frame.
+    let list = app.scrollViews.containing(.button, identifier: rows.firstMatch.identifier).firstMatch
+    XCTAssertTrue(list.waitForExistence(timeout: 5))
+    let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.70))
+    let end = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+    start.press(forDuration: 0.1, thenDragTo: end)
+    XCTAssertTrue(item("subtitles.current").waitForExistence(timeout: 5))
+  }
+
   private func save(_ title: String) {
     let shot = XCTAttachment(screenshot: app.screenshot())
     shot.name = title
@@ -76,7 +112,7 @@ final class ViewingFlowTests: XCTestCase {
     field.typeText(address)
     tap(item("server.connect"))
     // A new connection opens in the library, already showing what is on it.
-    let film = app.buttons["Sample.mp4"].firstMatch
+    let film = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Sample", "MP4")).firstMatch
     XCTAssertTrue(film.waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["WebDAV"].firstMatch.isSelected)
     // Connecting is offered here. Managing connections belongs to Settings.
@@ -91,7 +127,8 @@ final class ViewingFlowTests: XCTestCase {
   func testServersAreManagedInSettings() async throws {
     let page = try LoopbackPage()
     defer { page.stop() }
-    let address = try await page.start()
+    let movie = try await TestMovie.make()
+    let address = try await page.start(movie: Data(base64Encoded: movie))
     start(language: "en")
     tap(app.tabBars.buttons["Settings"].firstMatch)
     tap(item("settings.servers"))
@@ -101,7 +138,7 @@ final class ViewingFlowTests: XCTestCase {
     tap(field)
     field.typeText(address)
     tap(item("server.connect"))
-    XCTAssertTrue(app.buttons["Sample.mp4"].firstMatch.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Sample", "MP4")).firstMatch.waitForExistence(timeout: 10))
     tap(app.tabBars.buttons["Settings"].firstMatch)
     XCTAssertTrue(item("servers.open").waitForExistence(timeout: 5))
     save("server-list")
@@ -125,6 +162,10 @@ final class ViewingFlowTests: XCTestCase {
     let field = item("server.address")
     tap(field)
     field.typeText(address)
+    let username = app.textFields["Username"].firstMatch
+    tap(username)
+    username.typeText("fixture-user")
+    XCTAssertTrue(item("server.connect").isEnabled)
     tap(item("server.connect"))
     XCTAssertTrue(app.buttons["Cinema"].firstMatch.waitForExistence(timeout: 10))
     tap(app.buttons["Cinema"].firstMatch)
@@ -157,7 +198,7 @@ final class ViewingFlowTests: XCTestCase {
     XCTAssertTrue(item("library.openLink").isHittable)
     save("library-empty-with-folder")
     for filter in [item("library.filter.favorites"), item("library.filter.unfiled"), folder] {
-      tap(filter)
+      selectFilter(filter)
       XCTAssertTrue(item("library.showAll").waitForExistence(timeout: 5))
       XCTAssertTrue(filter.isSelected)
     }
@@ -168,7 +209,7 @@ final class ViewingFlowTests: XCTestCase {
 
   func testLibraryScopesAndSort() async throws {
     start(language: "en", movie: try await TestMovie.make())
-    let cover = item("library.featuredCover")
+    let cover = app.buttons["library.featuredCover"].firstMatch
     XCTAssertTrue(cover.waitForExistence(timeout: 8))
     XCTAssertFalse(app.sliders.firstMatch.exists)
     XCTAssertTrue(item("library.resume").isHittable)
@@ -176,7 +217,7 @@ final class ViewingFlowTests: XCTestCase {
     save("library")
     tap(item("library.sort"))
     tap(app.buttons["By title"].firstMatch)
-    tap(item("library.filter.favorites"))
+    selectFilter(item("library.filter.favorites"))
     XCTAssertTrue(app.staticTexts["No favorites yet"].waitForExistence(timeout: 5))
     save("library-favorites")
     tap(item("library.showAll"))
@@ -184,14 +225,16 @@ final class ViewingFlowTests: XCTestCase {
     app.swipeDown()
     app.swipeDown()
     tap(cover)
-    XCTAssertTrue(item("subtitles.current").waitForExistence(timeout: 8))
+    checkCaptionedPlayer()
   }
 
   func testShelfCoverOpensCaptionedPlayer() async throws {
     start(language: "en", movie: try await TestMovie.make())
     tap(item("library.shelfCover"))
-    XCTAssertTrue(item("subtitles.current").waitForExistence(timeout: 8))
-    XCTAssertTrue(item("player.playPause").isHittable)
+    let pause = item("player.playPause")
+    XCTAssertTrue(pause.waitForExistence(timeout: 8))
+    XCTAssertTrue(pause.isHittable)
+    checkCaptionedPlayer()
     XCTAssertFalse(item("library.featuredCover").exists)
   }
 
@@ -261,7 +304,7 @@ final class ViewingFlowTests: XCTestCase {
   func testDirectFullscreenRotationOnlyLastsUntilExit() async throws {
     start(language: "en", movie: try await TestMovie.make(),
           arguments: ["-movieWithoutSubtitles", "-fullscreenDirection", "video"])
-    let cover = item("library.featuredCover")
+    let cover = item("library.resume")
     let rotate = item("player.orientation")
     tap(cover)
     XCTAssertTrue(rotate.waitForExistence(timeout: 8))
@@ -285,7 +328,7 @@ final class ViewingFlowTests: XCTestCase {
   func testUncaptionedMovieStartsFullscreenWithoutGeneration() async throws {
     start(language: "en", movie: try await TestMovie.make(),
           arguments: ["-movieWithoutSubtitles", "-autoPlayback", "YES"])
-    tap(item("library.featuredCover"))
+    tap(item("library.resume"))
     let full = item("player.fullscreen")
     XCTAssertTrue(full.waitForExistence(timeout: 8))
     XCTAssertEqual(full.label, "Back")
@@ -319,12 +362,12 @@ final class ViewingFlowTests: XCTestCase {
 
   func testCaptionMenu() async throws {
     start(movie: try await TestMovie.make())
-    let harbor = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Harbor")).firstMatch
-    tap(harbor)
-    XCTAssertTrue(item("subtitles.current").waitForExistence(timeout: 8))
+    tap(item("library.resume"))
+    checkCaptionedPlayer()
     save("player")
     if item("player.playPause").exists { item("player.playPause").tap() }
     // Search pins the test row while the picture and playhead continue.
+    tap(item("subtitles.find"))
     let search = app.textFields["subtitles.search"].firstMatch
     tap(search)
     search.typeText("55\n")
@@ -471,6 +514,52 @@ final class ViewingFlowTests: XCTestCase {
     save("detected-resources")
   }
 
+  private func swipeBack(on web: XCUIElement) {
+    // A percentage inset can start beyond the system's edge hit area on iOS 18.
+    let edge = web.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+    let end = web.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
+    edge.withOffset(CGVector(dx: 1, dy: 0)).press(forDuration: 0.05, thenDragTo: end)
+  }
+
+  func testHistoryKeepsTabOpenUntilFirstPage() async throws {
+    let page = try LoopbackPage()
+    defer { page.stop() }
+    let address = try await page.start(withHistory: true)
+    start(language: "en")
+    tap(app.buttons["Browser"].firstMatch)
+    let field = app.textFields["browser.address"].firstMatch
+    tap(field)
+    field.typeText(address + "\n")
+    let web = app.webViews.firstMatch
+    let link = web.links["Read the notes"].firstMatch
+    let article = web.staticTexts["Field notes"].firstMatch
+    tap(link)
+    XCTAssertTrue(article.waitForExistence(timeout: 10))
+
+    // WebKit can commit or cancel an interactive back gesture. Kotolia must not close the tab.
+    swipeBack(on: web)
+    let returned = link.waitForExistence(timeout: 6)
+    XCTAssertTrue(web.exists)
+    XCTAssertFalse(field.exists)
+    if returned {
+      XCTAssertTrue(article.waitForNonExistence(timeout: 4))
+      save("history-gesture-directory")
+      tap(link)
+      XCTAssertTrue(article.waitForExistence(timeout: 10))
+    } else {
+      XCTAssertTrue(article.exists)
+      save("history-gesture-article")
+    }
+
+    // Always exercise the toolbar from the second page, including after a completed swipe.
+    tap(item("browser.back"))
+    XCTAssertTrue(link.waitForExistence(timeout: 6))
+    XCTAssertTrue(article.waitForNonExistence(timeout: 4))
+    XCTAssertFalse(field.exists)
+    swipeBack(on: web)
+    XCTAssertTrue(field.waitForExistence(timeout: 6))
+  }
+
   func testFirstPageNavigation() async throws {
     let page = try LoopbackPage()
     defer { page.stop() }
@@ -485,8 +574,7 @@ final class ViewingFlowTests: XCTestCase {
       XCTAssertTrue(web.waitForExistence(timeout: 10))
       XCTAssertTrue(web.staticTexts["Field notes"].firstMatch.waitForExistence(timeout: 25))
       if destination.isEmpty {
-        web.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).press(forDuration: 0.05,
-          thenDragTo: web.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)))
+        swipeBack(on: web)
         XCTAssertTrue(field.waitForExistence(timeout: 6))
       } else {
         tap(item("browser.more"))
@@ -502,7 +590,7 @@ final class ViewingFlowTests: XCTestCase {
         }
         let button = app.buttons[destination].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 6))
-        button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        button.tap()
         let tab = app.tabBars.buttons[destination].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 6))
         XCTAssertTrue(tab.isSelected)
@@ -541,7 +629,7 @@ final class ViewingFlowTests: XCTestCase {
   func testLibraryPinchAndReset() async throws {
     start(language: "en", movie: try await TestMovie.make(),
           arguments: ["-movieWithoutSubtitles", "-fullscreenDirection", "system"])
-    tap(item("library.featuredCover"))
+    tap(item("library.resume"))
     tap(item("player.playPause"))
     checkPinch(item("player.surface"), menu: item("player.more"))
   }
@@ -641,8 +729,13 @@ final class ViewingFlowTests: XCTestCase {
   func testCloudRequiresConsent() {
     start(language: "en", dark: true, arguments: ["-mockCloud"])
     openProvider()
-    XCTAssertFalse(item("cloud.save").isEnabled)
-    XCTAssertFalse(item("cloud.test").isEnabled)
+    // The toolbar group on iOS 18 shares the button's identifier and stays enabled.
+    let enable = app.buttons["cloud.save"].firstMatch
+    let test = app.buttons["cloud.test"].firstMatch
+    XCTAssertTrue(enable.waitForExistence(timeout: 5))
+    XCTAssertTrue(test.exists)
+    XCTAssertFalse(enable.isEnabled)
+    XCTAssertFalse(test.isEnabled)
     save("provider")
     tap(item("cloud.options"))
     XCTAssertTrue(item("cloud.concurrency").waitForExistence(timeout: 6))
@@ -659,7 +752,7 @@ final class ViewingFlowTests: XCTestCase {
     let key = app.secureTextFields["cloud.apiKey"].firstMatch
     tap(key)
     key.typeText("fixture")
-    tap(item("cloud.save"))
+    tap(app.buttons["cloud.save"].firstMatch)
     XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 4))
     save("provider-consent")
     tap(app.alerts.buttons["Confirm"].firstMatch)
@@ -760,7 +853,7 @@ final class ViewingFlowTests: XCTestCase {
     XCTAssertTrue(chosen.waitForExistence(timeout: 6))
     XCTAssertEqual(chosen.value as? String, "fixture-chat")
     XCTAssertFalse(item("cloud.delete").exists)
-    XCTAssertTrue(item("cloud.save").isEnabled)
+    XCTAssertTrue(app.buttons["cloud.save"].firstMatch.isEnabled)
   }
 
   func testPlayerControlsAndPlacement() async throws {
@@ -800,20 +893,31 @@ final class ViewingFlowTests: XCTestCase {
       tap(item("player.lockRotation"))
     }
     tap(item("player.more"))
-    XCTAssertTrue(item("player.speed").waitForExistence(timeout: 5))
+    let speed = item("player.speed")
+    XCTAssertTrue(speed.waitForExistence(timeout: 5))
     XCTAssertTrue(item("player.holdSpeed").exists)
     save("drawer")
-    tap(item("player.speed"))
+    // On compact landscape screens XCTest can pick a point outside the SwiftUI menu label.
+    speed.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     tap(app.buttons["1.5×"].firstMatch)
-    XCTAssertTrue(item("player.ratio").waitForExistence(timeout: 4))
-    tap(item("player.ratio"))
+    let ratio = item("player.ratio")
+    XCTAssertTrue(ratio.waitForExistence(timeout: 4))
+    XCTAssertEqual(speed.value as? String, "1.5×")
+    // The picker opens from its trailing value on iOS 18.
+    ratio.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
     tap(app.buttons["4:3"].firstMatch)
     let zoom = app.sliders["player.zoom"].firstMatch
     XCTAssertTrue(zoom.waitForExistence(timeout: 5))
+    XCTAssertTrue(ratio.label.hasSuffix("4:3") || ratio.value as? String == "4:3")
     zoom.adjust(toNormalizedSliderPosition: 0.55)
     tap(item("player.resetZoom"))
     let adjust = item("player.adjustBox")
-    if !adjust.isHittable { item("player.ratio").swipeUp() }
+    for _ in 0..<3 {
+      if adjust.exists && adjust.isHittable { break }
+      let drawer = app.collectionViews.firstMatch
+      XCTAssertTrue(drawer.waitForExistence(timeout: 4))
+      drawer.swipeUp()
+    }
     tap(adjust)
     let box = item("player.box")
     XCTAssertTrue(box.waitForExistence(timeout: 4))
@@ -832,7 +936,7 @@ final class ViewingFlowTests: XCTestCase {
     tap(item("player.lockBox"))
     XCTAssertFalse(resize.exists)
     tap(item("player.fullscreen"))
-    XCTAssertTrue(item("subtitles.current").waitForExistence(timeout: 8))
+    checkCaptionedPlayer()
   }
 
   func testOverlappingCaptionsAtLargeSize() async throws {

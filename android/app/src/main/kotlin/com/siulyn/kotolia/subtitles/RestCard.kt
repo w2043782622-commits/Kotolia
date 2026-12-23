@@ -22,14 +22,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.siulyn.kotolia.core.RowData
-import com.siulyn.kotolia.core.list
-import com.siulyn.kotolia.core.s
-
-/** The whole film was listened to and nobody spoke in it. */
-internal val RowData.heardNothing: Boolean
-    get() = list("rows").isEmpty() && list("runs").find { it.s("id") == s("run") }
-        ?.let { it.optInt("watch") == 1 && it.s("status") == "done" } == true
 
 /** One line, two layers: pale for what was heard, coral for what can be read, like a film that buffers and plays. */
 @Composable

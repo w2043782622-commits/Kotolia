@@ -1,4 +1,5 @@
 #pragma once
+#include "job.hpp"
 #include "inference/recognition.hpp"
 
 namespace kt {

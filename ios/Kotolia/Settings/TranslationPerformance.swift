@@ -1,9 +1,9 @@
 import SwiftUI
 
 struct TranslationPerformance: View {
-  @AppStorage(TranslationBackend.preferenceKey) private var backend: TranslationBackend = .metal
-  @AppStorage(TranslationBackend.idleKey) private var idleMinutes = 10
-  @AppStorage(TranslationBackend.cacheKey) private var cacheMiB = 64
+  @AppStorage(.translationBackend) private var backend: TranslationBackend
+  @AppStorage(.translationIdleMinutes) private var idleMinutes: Int
+  @AppStorage(.prefixCacheMiB) private var cacheMiB: Int
   @EnvironmentObject var store: LibraryStore
 
   var body: some View {
@@ -16,7 +16,7 @@ struct TranslationPerformance: View {
           }
           .accessibilityIdentifier("translationBackend")
           .onChange(of: backend) { _ in
-            store.launch { _ = try await Core.call("releaseTranslation") }
+            store.launch { _ = try await Core.call(.releaseTranslation) }
           }
         } else {
           LabeledContent("Translation hardware", value: "CPU")
@@ -37,7 +37,7 @@ struct TranslationPerformance: View {
         }
         .accessibilityIdentifier("promptCacheLimit")
         .onChange(of: cacheMiB) { _ in
-          store.launch { _ = try await Core.call("releaseTranslation") }
+          store.launch { _ = try await Core.call(.releaseTranslation) }
         }
       } footer: {
         Text("Reuses matching instructions and context in memory. This limit excludes model weights and working memory.")
@@ -50,7 +50,7 @@ struct TranslationPerformance: View {
           }
         }
         .onChange(of: idleMinutes) { minutes in
-          store.launch { _ = try await Core.call("translationIdle", ["minutes": minutes]) }
+          store.launch { _ = try await Core.call(.translationIdle(minutes: minutes)) }
         }
       } footer: {
         Text("Keeping the model in memory speeds up the next translation. It unloads early if memory is low.")

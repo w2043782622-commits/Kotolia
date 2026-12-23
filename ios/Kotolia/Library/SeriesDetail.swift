@@ -32,7 +32,7 @@ struct SeriesDetail: View {
   }
 
   private var series: Record? {
-    store.state.list("series").first { $0.identifier == seriesID }
+    store.state.series.first { $0.id == seriesID }?.row
   }
 
   private var items: [Record] {
@@ -120,7 +120,7 @@ struct SeriesDetail: View {
     .renameDisplay($renameVideo, store: store)
     .alert("Dissolve this series?", isPresented: $dissolving) {
       Button("Dissolve series", role: .destructive) {
-        write.run(store, "seriesDissolve", ["id": seriesID])
+        write.run(store, .dissolveSeries(seriesID))
       }
       Button("Cancel", role: .cancel) {}
     } message: {
@@ -130,7 +130,7 @@ struct SeriesDetail: View {
       get: { detaching != nil }, set: { if !$0 { detaching = nil } }
     ), presenting: detaching) { item in
       Button("Remove from series", role: .destructive) {
-        write.run(store, "seriesDetach", ["id": item.identifier])
+        write.run(store, .detachEpisode(item.identifier))
       }
       Button("Cancel", role: .cancel) {}
     } message: { _ in
@@ -139,7 +139,7 @@ struct SeriesDetail: View {
     .alert("Remove video and subtitles?", isPresented: Binding(
       get: { removing != nil }, set: { if !$0 { removing = nil } }
     ), presenting: removing) { item in
-      Button("Remove", role: .destructive) { write.run(store, "delete", ["id": item.identifier]) }
+      Button("Remove", role: .destructive) { write.run(store, .deleteMedia(item.identifier)) }
       Button("Cancel", role: .cancel) {}
     } message: { item in
       if !item.s("reference").isEmpty {
@@ -171,7 +171,7 @@ struct SeriesDetail: View {
     let saved = series.n("favorite") == 1
     let title = saved ? AppLanguage.text("Remove series from favorites") : AppLanguage.text("Add series to favorites")
     return Button {
-      write.run(store, "seriesFavorite", ["id": seriesID])
+      write.run(store, .toggleSeriesFavorite(seriesID))
     } label: {
       Label(title, systemImage: saved ? "star.fill" : "star")
     }.accessibilityIdentifier("series.favorite")
@@ -192,7 +192,7 @@ struct SeriesDetail: View {
     }
     if !hasArtwork && !series.s("coverId").isEmpty {
       Button {
-        write.run(store, "series", ["id": seriesID, "coverId": ""])
+        write.run(store, .seriesCover(seriesID, episode: ""))
       } label: { Label("Use the first episode as cover", systemImage: "photo") }
     }
     Divider()
@@ -213,7 +213,7 @@ struct SeriesDetail: View {
         Button { sheet = .episode(item) } label: { Label("Edit episode", systemImage: "pencil") }
         if !cover {
           Button {
-            write.run(store, "series", ["id": seriesID, "coverId": item.identifier]) { _ in
+            write.run(store, .seriesCover(seriesID, episode: item.identifier)) { _ in
               if hasArtwork { Task { await store.updateCover(seriesID, data: nil, reset: true) } }
             }
           } label: { Label("Set as series cover", systemImage: "photo") }

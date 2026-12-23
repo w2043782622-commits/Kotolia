@@ -9,6 +9,7 @@ struct TranslationPlan {
     int required = 0, translated = 0;
 };
 
+string prompt_version(const J &request, string base);
 void save_source(Database &db, const J &q, J rows, J *regenerated = nullptr);
 void supersede_translation(Database &db, const string &media);
 

@@ -1,9 +1,11 @@
 #include "log.hpp"
+#include "models/catalog.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <ctime>
 #include <fstream>
+#include <mutex>
 #include <string_view>
 #include <sys/stat.h>
 

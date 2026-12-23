@@ -9,15 +9,15 @@ struct BrowserToolbar: View {
   let history: () -> Void
   let tabs: () -> Void
   let downloads: () -> Void
-  @AppStorage("inlinePlayer") private var inlinePlayer = true
+  @AppStorage(.inlinePlayer) private var inlinePlayer: Bool
   @EnvironmentObject private var store: LibraryStore
   @Environment(\.accessibilityReduceTransparency) private var opaque
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @AppStorage("blockAds") private var blockAds = false
+  @AppStorage(.blockAds) private var blockAds: Bool
   @State private var destination: BookmarkDestination?
 
   private var saved: Record? {
-    store.state.list("bookmarks").first { $0.urlKey == page.current.absoluteString }
+    store.state.bookmarks.first { $0.url == page.current.absoluteString }?.row
   }
 
   private var found: Bool { !page.videos.isEmpty || !page.info.list("subtitles").isEmpty }
@@ -75,7 +75,7 @@ struct BrowserToolbar: View {
         }
         Button { page.web.reload() } label: { Label("Reload", systemImage: "arrow.clockwise") }
         if let saved {
-          Button { store.change("removeBookmark", ["id": saved.identifier]) } label: {
+          Button { store.change(.removeBookmark(saved.identifier)) } label: {
             Label("Remove bookmark", systemImage: "bookmark.fill")
           }
         } else {
@@ -87,7 +87,7 @@ struct BrowserToolbar: View {
         if !found {
           Button(action: videos) { Label("Web video", systemImage: "play.rectangle") }.accessibilityIdentifier("browser.videos")
         }
-        if let saved, !store.state.list("bookmarkFolders").isEmpty {
+        if let saved, !store.state.bookmarkFolders.isEmpty {
           Button { destination = .moveBookmark(saved) } label: { Label("Move to folder", systemImage: "folder") }
         }
         Button { page.web.findInteraction?.presentFindNavigator(showingReplace: false) } label: {
@@ -97,7 +97,7 @@ struct BrowserToolbar: View {
         Button(action: history) { Label("Recent pages", systemImage: "clock") }
         Button(action: downloads) {
           Label("Downloads", systemImage: "arrow.down.circle")
-          if !store.state.list("tasks").isEmpty { Text(verbatim: String(store.state.list("tasks").count)) }
+          if !store.state.downloads.isEmpty { Text(verbatim: String(store.state.downloads.count)) }
         }.accessibilityIdentifier("browser.downloads")
       }
       Section {
@@ -119,9 +119,9 @@ struct BrowserToolbar: View {
 
   private func bookmark() {
     let title = page.web.title ?? page.current.host ?? AppLanguage.text("Web page")
-    let entry: Record = ["url": page.current.absoluteString, "title": title]
-    if store.state.list("bookmarkFolders").isEmpty { store.change("saveBookmark", entry) }
-    else { destination = .save(entry) }
+    let url = page.current.absoluteString
+    if store.state.bookmarkFolders.isEmpty { store.change(.saveBookmark(url: url, title: title)) }
+    else { destination = .save(["url": url, "title": title]) }
   }
 
   private func icon(_ label: LocalizedStringKey, _ image: String, action: @escaping () -> Void) -> some View {

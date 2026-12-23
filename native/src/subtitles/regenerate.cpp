@@ -1,4 +1,6 @@
-#include "bridge/command.hpp"
+#include "models/catalog.hpp"
+#include "models/install.hpp"
+#include "caption_task.hpp"
 #include "inference/recognition.hpp"
 #include "versions.hpp"
 #include <algorithm>
@@ -7,26 +9,21 @@ namespace kt {
 namespace {
 // Re-decoding an already split interval can return both speakers in either
 // order. Keep the untouched sibling and select only the requested track.
-void keep_selected_track(J &lines, const J &selected, const J &rows) {
+void keep_selected_track(J &lines, const J &selected, const J &other) {
     if (lines.size() != 2 || !lines[0].value("overlap", 0) ||
         lines[0]["start"] != lines[1]["start"] || lines[0]["end"] != lines[1]["end"]) return;
-    for (const auto &other : rows) {
-        if (other["id"] == selected["id"] || other["start"] != selected["start"] ||
-            other["end"] != selected["end"] || !other.value("overlap", 0)) continue;
-        int discard = -1;
-        for (int i = 0; i < 2; ++i) {
-            if (lines[i]["text"] == other["text"] || lines[1-i]["text"] == selected["text"]) {
-                discard = i;
-                break;
-            }
-            if (!str(other, "lang").empty() && lines[i]["lang"] == other["lang"] &&
-                lines[1-i]["lang"] != other["lang"]) discard = i;
+    int discard = -1;
+    for (int i = 0; i < 2; ++i) {
+        if (lines[i]["text"] == other["text"] || lines[1-i]["text"] == selected["text"]) {
+            discard = i;
+            break;
         }
-        // A same-language pair may be indistinguishable after a manual edit.
-        if (discard < 0) discard = other.at("id").get<int64_t>() < selected.at("id").get<int64_t>() ? 0 : 1;
-        lines.erase(lines.begin() + discard);
-        return;
+        if (!str(other, "lang").empty() && lines[i]["lang"] == other["lang"] &&
+            lines[1-i]["lang"] != other["lang"]) discard = i;
     }
+    // A same-language pair may be indistinguishable after a manual edit.
+    if (discard < 0) discard = other.at("id").get<int64_t>() < selected.at("id").get<int64_t>() ? 0 : 1;
+    lines.erase(lines.begin() + discard);
 }
 } // namespace
 
@@ -56,7 +53,12 @@ J CaptionTask::regenerate(const string &file) {
     if (split) require(ready(root, model(catalog()["defaults"].at("separationId"))),
                        "Download the voice separation model first.");
     J result = J::array();
+    const auto sibling = std::find_if(rows.begin(), rows.end(), [&](const J &other) {
+        return other.at("id") != selected->at("id") && other.at("start") == selected->at("start") &&
+               other.at("end") == selected->at("end") && other.value("overlap", 0);
+    });
     SpeakerSession session;
+    session.knownOverlap = split && sibling != rows.end() && selected->value("overlap", 0) && end - start <= 8000;
     session.commit = [&](const SpeakerBatch &batch) {
         for (const auto &r : batch.rows) result.push_back(r);
     };
@@ -64,7 +66,7 @@ J CaptionTask::regenerate(const string &file) {
                source, split ? &session : nullptr);
     job.check();
     require(!result.empty(), "No speech detected", "no_speech");
-    keep_selected_track(result, *selected, rows);
+    if (sibling != rows.end()) keep_selected_track(result, *selected, *sibling);
     const bool oneInterval = result.size() == 1 ||
         (result.size() == 2 && result[0]["start"] == result[1]["start"] && result[0]["end"] == result[1]["end"]);
     for (auto &r : result) {

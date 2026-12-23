@@ -1,23 +1,10 @@
 import SwiftUI
 
 struct EditItem: Identifiable {
-  let row: Record
+  let row: SubtitleCue
   let id = UUID()
-
-  func editedRow(text: String, translation: String, speaker: String, start: Int, end: Int) -> Record {
-    var updated = row
-    let sourceChanged = text != row.s("text")
-    let edited = translation != row.s("translation")
-    updated["text"] = text
-    updated["translation"] = sourceChanged && !edited ? "" : translation
-    updated["speaker"] = speaker
-    updated["start"] = start
-    updated["end"] = end
-    if sourceChanged { updated.removeValue(forKey: "lang") }
-    if edited { updated["edited"] = 1 }
-    return updated
-  }
 }
+
 struct EditorView: View {
   let item: EditItem
   @EnvironmentObject var store: LibraryStore
@@ -30,9 +17,9 @@ struct EditorView: View {
   @State private var all = false
   @State private var problem = ""
   func save(_ delete: Bool) {
-    var rows = store.studio.list("rows")
+    var rows = store.timeline.rows
     let old = item.row
-    rows.removeAll { $0.n("id") == old.n("id") }
+    rows.removeAll { $0.cueID == old.cueID }
     if !delete {
       guard let a = Int(start), let b = Int(end), a >= 0, b > a,
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -40,14 +27,14 @@ struct EditorView: View {
         problem = AppLanguage.text("Check the timing and original text.")
         return
       }
-      if all && !old.s("speaker").isEmpty {
-        for i in rows.indices where rows[i].s("speaker") == old.s("speaker") {
-          rows[i]["speaker"] = speaker
+      if all && !old.speaker.isEmpty {
+        for i in rows.indices where rows[i].speaker == old.speaker {
+          rows[i] = rows[i].renamed(speaker)
         }
       }
-      rows.append(item.editedRow(text: text, translation: translation, speaker: speaker, start: a, end: b))
+      rows.append(old.editedRow(text: text, translation: translation, speaker: speaker, start: a, end: b))
     }
-    store.update("save", ["rows": rows, "offset": store.studio.n("offset")])
+    store.applySubtitle(.save(rows: rows, offset: store.subtitleSnapshot.offsetMs))
     dismiss()
   }
   var body: some View {
@@ -56,12 +43,12 @@ struct EditorView: View {
         Section("Subtitles") {
           TextField("Original", text: $text, axis: .vertical)
           TextField("translation", text: $translation, axis: .vertical)
-          if !translation.isEmpty && text != item.row.s("text") && translation == item.row.s("translation") {
+          if !translation.isEmpty && text != item.row.text && translation == item.row.translation {
             Text("The previous translation will be cleared unless you edit it too.")
               .font(.footnote).foregroundStyle(.secondary)
           }
           TextField("Speaker", text: $speaker)
-          if !item.row.s("speaker").isEmpty { Toggle("Rename this speaker throughout", isOn: $all) }
+          if !item.row.speaker.isEmpty { Toggle("Rename this speaker throughout", isOn: $all) }
         }
         Section("Time (milliseconds)") {
           LabeledContent("Start") {
@@ -72,7 +59,7 @@ struct EditorView: View {
           }
         }
         if !problem.isEmpty { Text(problem).foregroundStyle(.red) }
-        if item.row.n("id") != 0 && store.studio.list("rows").count > 1 {
+        if item.row.cueID != 0 && store.timeline.rows.count > 1 {
           Button("Remove line", role: .destructive) { save(true) }
         }
       }.navigationTitle("Edit subtitle").navigationBarTitleDisplayMode(.inline)
@@ -81,11 +68,11 @@ struct EditorView: View {
           ToolbarItem(placement: .confirmationAction) { Button("Save as new version") { save(false) } }
         }
         .onAppear {
-          text = item.row.s("text")
-          translation = item.row.s("translation")
-          speaker = item.row.s("speaker")
-          start = String(item.row.n("start"))
-          end = String(item.row.n("end"))
+          text = item.row.text
+          translation = item.row.translation
+          speaker = item.row.speaker
+          start = String(item.row.startMs)
+          end = String(item.row.endMs)
         }
     }
   }

@@ -2,6 +2,8 @@
 #include "migrations.hpp"
 #include "sqlite3.h"
 #include "sqlite-vec.h"
+#include <memory>
+#include <mutex>
 #include <sys/stat.h>
 #ifdef __APPLE__
 #include <TargetConditionals.h>

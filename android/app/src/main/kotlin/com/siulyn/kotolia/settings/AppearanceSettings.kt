@@ -1,5 +1,7 @@
 package com.siulyn.kotolia.settings
 
+import com.siulyn.kotolia.core.Settings
+import com.siulyn.kotolia.core.get
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
@@ -13,10 +15,10 @@ internal fun AppearanceSettings(store: LibraryStore) {
     SettingsColumn {
         Group {
             InterfaceLanguage()
-            Preference(store, stringResource(R.string.appearance), "theme", mapOf(
+            Preference(store, stringResource(R.string.appearance), Settings.theme, mapOf(
                 "system" to stringResource(R.string.system), "light" to stringResource(R.string.light),
                 "dark" to stringResource(R.string.dark),
-            )) { store.appearance = store.prefs.getString("theme", "system")!! }
+            )) { store.appearance = store.prefs[Settings.theme] }
         }
     }
 }

@@ -2,7 +2,6 @@ package com.siulyn.kotolia.downloads
 
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.core.checkForUser
-import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.diagnostics.Diagnostics
 import java.io.File
 import java.net.HttpURLConnection
@@ -14,30 +13,31 @@ internal fun fingerprint(text: String) =
         "%02x".format(it)
     }
 
-internal suspend fun LibraryStore.transfer(
+/** [report] receives the byte count on the main thread, at most ten times a second. */
+internal suspend fun DownloadHost.transfer(
     url: String,
     file: File,
     expected: Long = 0,
     limit: Long = Long.MAX_VALUE,
     video: PlaybackDownload? = null,
-    packOffset: Long? = null,
+    report: ((Long) -> Unit)? = null,
     playback: Boolean = false,
     responseUrl: ((URL) -> Unit)? = null,
 ) =
     withContext(Dispatchers.IO) {
         // An on-demand segment is already requested by playback or recognition.
         // Repeated four-second delays per MiB can exhaust the caption reader timeout.
-        val background = video != null && !playback && !video.startingPlayback(this@transfer)
+        val background = video != null && !playback && !video.startingPlayback(this@transfer.downloadRuntime)
         if (background) playbackTraffic.yieldToPlayer(download = true)
         suspend fun perform() {
-            transferFile(url, file, expected, limit, video, packOffset, responseUrl, background)
+            transferFile(url, file, expected, limit, video, report, responseUrl, background)
         }
         if (video == null) perform() else video.budget.run(playback = !background) { perform() }
     }
 
-private suspend fun LibraryStore.transferFile(
+private suspend fun DownloadHost.transferFile(
     url: String, file: File, expected: Long, limit: Long, video: PlaybackDownload?,
-    packOffset: Long?, responseUrl: ((URL) -> Unit)?, background: Boolean,
+    report: ((Long) -> Unit)?, responseUrl: ((URL) -> Unit)?, background: Boolean,
 ) {
     val meta = File(file.path + ".resume")
     val identity = fingerprint(url)
@@ -95,12 +95,11 @@ private suspend fun LibraryStore.transferFile(
                         message(R.string.file_size_mismatch)
                     }
                     out.write(bytes, 0, n)
-                    if (packOffset != null) {
+                    if (report != null) {
                         val now = android.os.SystemClock.elapsedRealtime()
                         if (now - lastReport >= 100 || count == total) {
                             lastReport = now
-                            packDownload = packDownload?.copy(bytes = packOffset + count)
-                            progress = packDownload?.fraction?.toFloat() ?: 0f
+                            withContext(Dispatchers.Main.immediate) { report(count) }
                         }
                     } else if (video == null) {
                         if (total > 0) progress = count.toFloat() / total

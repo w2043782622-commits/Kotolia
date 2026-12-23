@@ -1,5 +1,5 @@
 #include "cloud.hpp"
-#include "bridge/command.hpp"
+#include "models/catalog.hpp"
 #include "playback_translation.hpp"
 #include "versions.hpp"
 #include <algorithm>

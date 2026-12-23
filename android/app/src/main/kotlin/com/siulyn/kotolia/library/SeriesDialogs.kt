@@ -1,5 +1,7 @@
 package com.siulyn.kotolia.library
 
+import com.siulyn.kotolia.app.LibraryStore
+import com.siulyn.kotolia.core.CoreCommand
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,9 +20,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.shared.FullDialog
-import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.RowData
-import com.siulyn.kotolia.core.list
 import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.shared.SoftAlert
 import com.siulyn.kotolia.shared.SoftCheck
@@ -49,7 +49,7 @@ internal fun SeriesNameDialog(
 ) {
     var name by rememberSaveable { mutableStateOf(editing?.s("title").orEmpty()) }
     var number by rememberSaveable { mutableStateOf("1") }
-    val existing = remember(store.state) { store.state.list("series") }
+    val existing = remember(store.state) { store.state.series.map { it.row } }
     val duplicate = existing.any { it.s("id") != editing?.s("id") && it.s("title").equals(name.trim(), true) }
     SoftAlert(
         onDismissRequest = close,
@@ -66,7 +66,7 @@ internal fun SeriesNameDialog(
         confirmButton = {
             TextButton({
                 close()
-                if (editing != null) store.change("series", "id" to editing.s("id"), "title" to name.trim())
+                if (editing != null) store.change(CoreCommand.Series.rename(editing.s("id"), name.trim()))
                 else store.newSeries(name.trim(), folder, first?.s("id"), number.toInt(), created)
             }, enabled = !duplicate && name.isNotBlank() && name.trim().toByteArray().size <= 180 &&
                 (number.toIntOrNull() ?: 0) > 0) { Text(stringResource(R.string.save)) }
@@ -77,7 +77,7 @@ internal fun SeriesNameDialog(
 
 @Composable
 internal fun AssignSeries(store: LibraryStore, video: RowData, renumber: Boolean, close: () -> Unit) {
-    val series = remember(store.state) { store.state.list("series") }
+    val series = remember(store.state) { store.state.series.map { it.row } }
     val destinations = series.filterNot { it.s("id") == video.collectionId }
     var target by rememberSaveable { mutableStateOf(if (renumber) video.collectionId else null) }
     val destination = series.find { it.s("id") == target }

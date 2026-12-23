@@ -61,7 +61,7 @@ struct WebAdapters: View {
         HStack {
           Button {
             do {
-              draft = try ScriptDraft(AdapterScripts.prefs.string(forKey: AdapterScripts.prefix + host) ?? "", source: .installed)
+              draft = try ScriptDraft(UserDefaults.standard[AdapterScripts.code(host)], source: .installed)
             } catch { store.note = failureMessage(error) }
           } label: {
             HStack {
@@ -70,12 +70,11 @@ struct WebAdapters: View {
               Image(systemName: "pencil")
             }.contentShape(Rectangle())
           }.buttonStyle(.borderless).accessibilityLabel(AppLanguage.text("Edit ") + host)
-          ScriptSwitch(host: host, key: AdapterScripts.enabled + host)
+          ScriptSwitch(host: host, enabled: AdapterScripts.enabled(host))
         }
       }.onDelete { offsets in
         for index in offsets {
-          AdapterScripts.prefs.removeObject(forKey: AdapterScripts.enabled + hosts[index])
-          AdapterScripts.prefs.removeObject(forKey: AdapterScripts.prefix + hosts[index])
+          AdapterScripts.remove(hosts[index])
         }
         hosts = AdapterScripts.installed()
       }
@@ -86,8 +85,7 @@ struct WebAdapters: View {
     }
     .sheet(item: $draft) { item in
       ScriptEditor(draft: item, hosts: hosts) { host, code in
-        AdapterScripts.prefs.set(false, forKey: AdapterScripts.enabled + host)
-        AdapterScripts.prefs.set(code, forKey: AdapterScripts.prefix + host)
+        AdapterScripts.save(code, for: host)
         hosts = AdapterScripts.installed()
         draft = nil
       }
@@ -100,9 +98,9 @@ private struct ScriptSwitch: View {
   @AppStorage private var enabled: Bool
   @State private var confirming = false
 
-  init(host: String, key: String) {
+  init(host: String, enabled: Preference<Bool>) {
     self.host = host
-    _enabled = AppStorage(wrappedValue: false, key)
+    _enabled = AppStorage(enabled)
   }
 
   var body: some View {

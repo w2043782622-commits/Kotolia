@@ -1,10 +1,10 @@
 import SwiftUI
 
 struct PlaybackSettings: View {
-  @AppStorage("holdSpeed") private var holdSpeed = 3.0
-  @AppStorage("swipeToSeek") private var swipeToSeek = true
-  @AppStorage("autoPlayNext") private var autoPlayNext = true
-  @AppStorage(ScreenDirection.key) private var direction = ScreenDirection.saved()
+  @AppStorage(.holdSpeed) private var holdSpeed: Double
+  @AppStorage(.swipeToSeek) private var swipeToSeek: Bool
+  @AppStorage(.autoPlayNext) private var autoPlayNext: Bool
+  @AppStorage(Preference<ScreenDirection>.fullscreenDirection.key) private var direction = ScreenDirection.saved()
 
   var body: some View {
     PageForm {
@@ -41,9 +41,9 @@ struct PlaybackSettings: View {
 /// How downloads run. The downloads themselves are one step back.
 struct DownloadSettings: View {
   @EnvironmentObject private var store: LibraryStore
-  @AppStorage("videoLimit") private var videoLimit = 3
-  @AppStorage("segmentLimit") private var segmentLimit = 6
-  @AppStorage(VideoRequests.key) private var globalRequestLimit = VideoRequests.defaultLimit
+  @AppStorage(.videoLimit) private var videoLimit: Int
+  @AppStorage(.segmentLimit) private var segmentLimit: Int
+  @AppStorage(.globalRequestLimit) private var globalRequestLimit: Int
 
   var body: some View {
     PageForm {
@@ -64,7 +64,7 @@ struct DownloadSettings: View {
         Text("Four of these requests are reserved for playback.")
       }
     }
-    .onChange(of: videoLimit) { _ in store.startQueuedDownloads() }
+    .onChange(of: videoLimit) { _ in store.downloads.admit() }
     .navigationTitle("Download settings")
     .navigationBarTitleDisplayMode(.inline)
   }

@@ -20,10 +20,10 @@ internal class CoreClient(
     private val app: Application,
     private val referenceFor: (String) -> String,
     private val message: (Int) -> String,
+    private val target: () -> String,
 ) {
     private val root = app.filesDir
     private val prefs = app.getSharedPreferences("options", 0)
-    private val target get() = prefs.getString("target", "zh-CN")!!
 
     suspend fun request(op: String, vararg args: Pair<String, Any>): RowData =
         withContext(Dispatchers.IO) { decode(response(op, args)) }
@@ -40,13 +40,13 @@ internal class CoreClient(
     private fun response(op: String, args: Array<out Pair<String, Any>>): ByteArray {
         Diagnostics.start(app)
         val payload = obj(*args).put("op", op)
-        if (op in listOf("studio", "import", "save") && !payload.has("target")) payload.put("target", target)
+        if (op in listOf("studio", "import", "save") && !payload.has("target")) payload.put("target", target())
         if (op == "translate" || op == "listen" || op == "watch" || op == "translationIdle") {
-            val minutes = prefs.getString(TranslationBackend.idleKey, "10")
-                ?.takeIf { it in TranslationBackend.idleOptions }?.toInt() ?: 10
+            val minutes = prefs[Settings.translationIdleMinutes]
+                .takeIf { it in TranslationBackend.idleOptions }?.toInt() ?: 10
             payload.put(if (op == "translationIdle") "minutes" else "idleMinutes", minutes)
             if (op != "translationIdle") {
-                payload.put("prefixCacheMiB", prefs.getString(TranslationBackend.cacheKey, null)?.toIntOrNull() ?: 64)
+                payload.put("prefixCacheMiB", prefs[Settings.prefixCacheMiB].toIntOrNull() ?: 64)
             }
         }
         if (payload.s("translationBackend") == "hexagon" && !TranslationBackend.prepareHexagon(app)) {

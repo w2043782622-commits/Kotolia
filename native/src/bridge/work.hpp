@@ -1,5 +1,6 @@
 #pragma once
-#include "core.hpp"
+#include "job.hpp"
+#include <mutex>
 
 namespace kt {
 // The app has one active inference/maintenance job. Preview downloads

@@ -16,8 +16,8 @@ extension View {
       TextField("Rename", text: name)
       Button("Save") {
         if let item = draft.wrappedValue {
-          store.change(bookmark ? "renameBookmark" : "renameMedia",
-                       ["id": item.id, "name": item.name.trimmingCharacters(in: .whitespacesAndNewlines)])
+          let name = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
+          store.change(bookmark ? .renameBookmark(item.id, name: name) : .renameMedia(item.id, name: name))
         }
         draft.wrappedValue = nil
       }.disabled(name.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.wrappedValue.utf8.count > 4096)

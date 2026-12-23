@@ -102,7 +102,7 @@ struct SubtitleBox: View {
   let fontSize: Double
   let showControls: Bool
   @Binding var adjusting: Bool
-  @AppStorage("subtitlePlacement") private var storage = Data()
+  @AppStorage(.subtitlePlacement) private var storage: Data
   @GestureState private var move = CGSize.zero
   @GestureState private var resize = CGSize.zero
 

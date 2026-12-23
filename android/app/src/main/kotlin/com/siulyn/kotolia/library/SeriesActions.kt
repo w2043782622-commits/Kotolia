@@ -1,10 +1,10 @@
 package com.siulyn.kotolia.library
 
+import com.siulyn.kotolia.core.LibraryAccess
+import com.siulyn.kotolia.core.CoreCommand
 import com.siulyn.kotolia.R
-import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.RowData
 import com.siulyn.kotolia.core.s
-import org.json.JSONArray
 
 /** IDs, rather than row positions, survive re-sorting of the library during an edit. */
 internal fun episodesFor(media: List<RowData>, id: String) =
@@ -28,17 +28,17 @@ internal fun availableNumbers(episodes: List<RowData>, start: String, count: Int
     return episodes.none { it.s("id") != moving && it.optInt("episode") in first until first + count }
 }
 
-internal fun LibraryStore.addEpisodes(id: String, ids: List<String>, number: Int) = launch {
-    request("seriesAdd", "id" to id, "mediaIds" to JSONArray(ids), "episode" to number)
+internal fun LibraryAccess.addEpisodes(id: String, ids: List<String>, number: Int) = launch {
+    request(CoreCommand.Series.add(id, ids, number))
     reload()
     note = message(R.string.series_added)
 }
 
-internal fun LibraryStore.newSeries(
+internal fun LibraryAccess.newSeries(
     name: String, folder: String, initial: String? = null, number: Int = 1, created: (String) -> Unit = {},
 ) = launch {
-    val result = if (initial == null) request("series", "title" to name, "folder" to folder)
-    else request("series", "title" to name, "folder" to folder, "mediaIds" to JSONArray(listOf(initial)), "episode" to number)
+    val result = if (initial == null) request(CoreCommand.Series.create(name, folder))
+    else request(CoreCommand.Series.create(name, folder, initial, number))
     reload()
     if (initial != null) note = message(R.string.series_added)
     created(result.s("id"))

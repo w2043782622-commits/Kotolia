@@ -1,4 +1,7 @@
 #include "bridge/command.hpp"
+#include "media/links.hpp"
+#include "caption_task.hpp"
+#include "bridge/work.hpp"
 #include "versions.hpp"
 #include "text_tracks.hpp"
 #include "kotolia/subtitles.hpp"

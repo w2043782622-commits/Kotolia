@@ -1,10 +1,24 @@
 package com.siulyn.kotolia.app
 
+import com.siulyn.kotolia.core.TaskCoordinator
+import com.siulyn.kotolia.core.LibraryTask
+import com.siulyn.kotolia.core.AppPreferences
+import com.siulyn.kotolia.library.ServerHost
+import com.siulyn.kotolia.library.serverError
+import com.siulyn.kotolia.library.RemoteMedia
+import com.siulyn.kotolia.downloads.PlayerHandoff
+import com.siulyn.kotolia.subtitles.CaptionHost
+import android.content.SharedPreferences
+import com.siulyn.kotolia.core.CoreCommand
+import com.siulyn.kotolia.core.Settings
+import com.siulyn.kotolia.core.get
+import com.siulyn.kotolia.core.SubtitleSnapshot
+import com.siulyn.kotolia.core.ModelRecord
+import com.siulyn.kotolia.core.LibrarySnapshot
 import android.app.Application
 import android.net.Uri
 import androidx.compose.runtime.*
 import androidx.core.content.ContextCompat
-import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.siulyn.kotolia.R
@@ -14,175 +28,97 @@ import com.siulyn.kotolia.core.failureMessage
 import com.siulyn.kotolia.cloud.CloudService
 import com.siulyn.kotolia.cloud.cloudTransport
 import com.siulyn.kotolia.core.CoreClient
+import com.siulyn.kotolia.core.SubtitleCommand
 import com.siulyn.kotolia.core.RowData
 import com.siulyn.kotolia.core.TranslationBackend
-import com.siulyn.kotolia.core.list
-import com.siulyn.kotolia.core.localizedCoreMessage
 import com.siulyn.kotolia.core.s
-import com.siulyn.kotolia.diagnostics.Diagnostics
+import com.siulyn.kotolia.downloads.DownloadManager
 import com.siulyn.kotolia.downloads.PlaybackDownload
-import com.siulyn.kotolia.downloads.VideoRequests
 import com.siulyn.kotolia.downloads.prepareStream
-import com.siulyn.kotolia.downloads.discardStreamFiles
+import com.siulyn.kotolia.downloads.cleanAbandonedPreviews
 import com.siulyn.kotolia.downloads.releasePlaybackDownload
 import com.siulyn.kotolia.library.reconcileSeriesArtwork
 import com.siulyn.kotolia.library.collectionId
 import com.siulyn.kotolia.library.isEpisode
-import com.siulyn.kotolia.models.PackDownload
+import com.siulyn.kotolia.models.ModelManager
+import com.siulyn.kotolia.models.pausedModelPack
 import com.siulyn.kotolia.models.reconcileModels
 import com.siulyn.kotolia.models.shareTranslationSettings
 import com.siulyn.kotolia.models.autoTranslateCurrent
-import com.siulyn.kotolia.shared.parsePlaybackSpeed
-import com.siulyn.kotolia.subtitles.isCaptionSeek
+import com.siulyn.kotolia.subtitles.PlaybackClock
+import com.siulyn.kotolia.core.MediaRecord
 import com.siulyn.kotolia.subtitles.PlaybackCaptions
-import com.siulyn.kotolia.subtitles.pollCaptionTask
-import com.siulyn.kotolia.subtitles.CaptionProgress
-import com.siulyn.kotolia.subtitles.SubtitleSnapshot
-import com.siulyn.kotolia.subtitles.editSelection
-import com.siulyn.kotolia.subtitles.discoverTracks
-import com.siulyn.kotolia.subtitles.useTrack
+import com.siulyn.kotolia.subtitles.syncCaptions
+import com.siulyn.kotolia.subtitles.CaptionOperation
+import com.siulyn.kotolia.subtitles.CaptionTask
+import com.siulyn.kotolia.subtitles.SubtitleSession
 import java.io.File
-import java.util.UUID
 import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.withLock
-import org.json.JSONObject
 
-internal class LibraryStore(val app: Application) : AndroidViewModel(app) {
+internal class LibraryStore(override val app: Application) : AndroidViewModel(app), CaptionHost, ServerHost {
     // On Android 12 and earlier the application context doesn't inherit the activity locale.
-    val localizedContext get() = ContextCompat.getContextForLanguage(app)
-    fun message(@androidx.annotation.StringRes id: Int) = localizedContext.getString(id)
-    fun coreLabel(raw: String) = localizedCoreMessage(raw, ::message)
-    val root = app.filesDir
-    val prefs = app.getSharedPreferences("options", 0)
-    val cloud = CloudService(app.getSharedPreferences("translation_service", 0), cloudTransport(app.packageName))
-    var packDownload by mutableStateOf(prefs.getString("pausedPack", null)?.let {
-        PackDownload(it, prefs.getLong("packTotal", 0), prefs.getLong("packBytes", 0), paused = true)
-    })
-    val downloadingPack get() = packDownload?.paused == false
-    val translationDevices = TranslationBackend.options(app)
-    val translationBackend: String
-        get() = prefs.getString(TranslationBackend.key, null)?.takeIf { it in translationDevices }
+    override val localizedContext get() = ContextCompat.getContextForLanguage(app)
+    override fun message(@androidx.annotation.StringRes id: Int) = localizedContext.getString(id)
+    override val root: File = app.filesDir
+    override val prefs: SharedPreferences = app.getSharedPreferences("options", 0)
+    override val preferences = AppPreferences(prefs)
+    override val cloud = CloudService(app.getSharedPreferences("translation_service", 0), cloudTransport(app.packageName))
+    override val modelManager = ModelManager(prefs.pausedModelPack())
+    override val translationDevices = TranslationBackend.options(app)
+    override val translationBackend: String
+        get() = prefs[Settings.translationBackend].takeIf { it in translationDevices }
             ?: translationDevices.keys.first()
-    var state by mutableStateOf(JSONObject())
-    var webAudio: com.siulyn.kotolia.browser.WebCapture? = null
-    val webLive get() = selected?.optBoolean("webLive") == true
-    var previousWebRun by mutableStateOf<String?>(null)
-    val webCaptionSource get() = selected?.s("webCaptionSource").orEmpty()
+    override var state by mutableStateOf(LibrarySnapshot())
+        private set
+    override var webAudio: com.siulyn.kotolia.browser.WebCapture? = null
+    override var previousWebRun by mutableStateOf<String?>(null)
     var openingCover by mutableStateOf<com.siulyn.kotolia.library.CoverOrigin?>(null)
-    var selected by mutableStateOf<RowData?>(null)
+    override var selectedMedia by mutableStateOf<MediaRecord?>(null)
+        private set
     var copyOffer by mutableStateOf<Uri?>(null)
-    private var subtitleView by mutableStateOf(SubtitleSnapshot())
-    val studio get() = subtitleView.view
-    val timeline get() = subtitleView.timeline
-    var note by mutableStateOf("")
-    var busy by mutableStateOf("")
-    var stopping by mutableStateOf(false)
-        private set
-    val playbackTraffic = com.siulyn.kotolia.downloads.PlaybackTraffic()
-    var streamCache by mutableStateOf<PlaybackDownload?>(null)
-    val transfers = mutableStateListOf<PlaybackDownload>()
-    @Volatile var pendingPlayback: String? = null
-    val saving get() = transfers.firstOrNull { it.source == selected?.s("url") || (id.isNotEmpty() && it.mediaId == id) }
-    val downloadPercent get() = saving?.percent ?: 0
-    var videoLimit by mutableIntStateOf(prefs.getInt("videoLimit", 3).coerceIn(1, 6))
-    var segmentLimit by mutableIntStateOf(prefs.getInt("segmentLimit", 6).coerceIn(1, 16))
-    var globalRequestLimit by mutableIntStateOf(VideoRequests.valid(prefs.getInt("globalRequestLimit", VideoRequests.DEFAULT)))
-        private set
-
-    init { VideoRequests.shared.resize(globalRequestLimit) }
-
-    fun changeRequestLimit(limit: Int) {
-        globalRequestLimit = VideoRequests.valid(limit)
-        VideoRequests.shared.resize(globalRequestLimit)
-        prefs.edit().putInt("globalRequestLimit", globalRequestLimit).apply()
-    }
-
-    val canDownload get() = transfers.count { !it.completed && !it.queued } < videoLimit
-    private var inferring by mutableStateOf(false)
-    val captions = CaptionProgress()
-    val captionActive get() = busy.isNotEmpty() && translationMedia == id && id.isNotEmpty()
-    private var studioRevision = 0L
-    private val snapshotLock = kotlinx.coroutines.sync.Mutex()
-    private var activeRead: Any? = null
-    var sourceTracks by mutableStateOf(emptyList<RowData>())
-    var pictureCues by mutableStateOf(emptyList<RowData>())
-    /** The track that is being drawn while [pictureCues] has any. */
-    var pictureTrack = ""
-    var studioUpdating by mutableStateOf(false)
-        private set
-    val canEditStudio get() = !studioUpdating && busy.isEmpty() && studio.has("rows")
-    private val playbackCaptions = PlaybackCaptions()
-    val autoOffer get() = playbackCaptions.offer
-    val holdSpeed get() = prefs.getString("holdSpeed", null)?.let(::parsePlaybackSpeed) ?: 3f
-    val playableMedia get() = media + state.list("streams")
-    val playbackHistory get() = playableMedia.filter { it.optLong("playedOrder") > 0 }
-        .sortedByDescending { it.optLong("playedOrder") }
-    private var recorded = false
+    override val subtitles = SubtitleSession()
+    override var note by mutableStateOf("")
+    val tasks = TaskCoordinator()
+    override val taskRunning get() = tasks.busy
+    override val stopping get() = tasks.stopping
+    override var taskLabel: String by tasks::label
+    override val downloads = DownloadManager(prefs)
+    override val downloadRuntime = PlayerHandoff(this)
+    override val captionTask = CaptionTask()
+    override val captionActive get() = id.isNotEmpty() && captionTask.media == id && tasks.ownsSelection(id, studioRevision)
+    override val playbackCaptions = PlaybackCaptions()
+    val autoOffer: List<ModelRecord> get() = playbackCaptions.offer
+    val holdSpeed get() = preferences.holdSpeed
+    val playbackHistory get() = MediaRecord.history(playableMedia)
+    private val playback = PlaybackClock()
     fun recordPlayback(key: String) {
-        if (recorded || key != id) return
-        recorded = true
-        change("played", "id" to key)
+        if (key != id || !playback.recordOnce()) return
+        change(CoreCommand.History.played(key))
     }
-    var generating by mutableStateOf(false)
-        private set
+    private val following get() = captionTask.following
 
-    val autoTranslate get() = prefs.getBoolean("autoTranslate", true)
-    private var following = false
-
-    fun followPlayback(mediaId: String, playing: Boolean) = playbackCaptions.follow(this, mediaId, playing)
+    override fun followPlayback(mediaId: String, playing: Boolean) = playbackCaptions.follow(this, mediaId, playing)
 
     fun resolveOffer(accept: Boolean) = playbackCaptions.resolve(this, accept)
 
-    fun beginCaptions(bilingual: Boolean, follow: Boolean, generate: Boolean = false) {
-        if (generate) pictureCues = emptyList()
-        generating = generate
+    override fun beginCaptions(operation: CaptionOperation, follow: Boolean) {
+        if (operation.generatesTimeline) subtitles.clearPictures()
+        captionTask.begin(id, follow, operation.generatesTimeline)
         playbackCaptions.clearOffer()
-        captions.reset()
-        translationMedia = id
-        playbackCaptions.afterRecognition(!bilingual && autoTranslateCurrent, webLive)
-        following = follow
+        playbackCaptions.afterRecognition(operation.allowsAutoTranslation && autoTranslateCurrent, webLive)
     }
 
-    var playbackMs = 0L
-        private set
-    var playbackDuration = 0L
-        private set
-    var onWindowSeek: ((Long) -> Unit)? = null
-    var onWindowReady: ((Long) -> Unit)? = null
-    private var translationSession = ""
-    private var translationMedia by mutableStateOf("")
-    private var lastSample: Long? = null
-    val captionPosition get() = (playbackMs - studio.optLong("offset")).coerceAtLeast(0L)
-    private var lastPriority = 0L
-    private var priorityRevision = 0L
+    override val playbackMs get() = playback.position
+    override val playbackDuration get() = playback.duration
+    override val captionPosition get() = playback.captionPosition(subtitleSnapshot.offsetMs)
 
     fun playbackPosition(mediaId: String, ms: Long, duration: Long) {
         if (mediaId != id) return
-        playbackDuration = duration
-        val now = android.os.SystemClock.elapsedRealtime()
-        val seek = isCaptionSeek(playbackMs, ms, now - (lastSample ?: now))
-        lastSample = now
-        playbackMs = ms.coerceAtLeast(0L)
-        val position = captionPosition
-        if (seek) onWindowSeek?.invoke(position)
-        if (mediaId != translationMedia || translationSession.isEmpty()) return
-        if (!seek && position >= lastPriority && position - lastPriority < 250) return
-        lastPriority = position
-        val session = translationSession
-        val revision = ++priorityRevision
-        launch {
-            request("translationPosition", "session" to session, "position" to position, "revision" to revision)
-        }
+        val seek = playback.sample(ms, duration, android.os.SystemClock.elapsedRealtime())
+        if (captionActive) playback.syncCaptions(seek, captionPosition, captionTask.attempt, core, ::launch)
     }
-    var listening by mutableStateOf(false)
-    var progress by mutableFloatStateOf(0f)
-    // Migrate the original display labels once. New preferences never depend on the UI language.
-    var appearance by mutableStateOf(when (val saved = prefs.getString("theme", "system")) {
-        message(R.string.legacy_dark) -> "dark"
-        message(R.string.legacy_light) -> "light"
-        "dark", "light" -> saved
-        else -> "system"
-    }.also { if (it != prefs.getString("theme", "system")) prefs.edit().putString("theme", it).apply() })
+    override var progress: Float by tasks::progress
+    var appearance by mutableStateOf(preferences.appearance(message(R.string.legacy_dark), message(R.string.legacy_light)))
     var tab by mutableIntStateOf(1)
     var libraryFolder by mutableStateOf("all")
     internal val remote = com.siulyn.kotolia.library.RemoteShelves(this)
@@ -191,30 +127,14 @@ internal class LibraryStore(val app: Application) : AndroidViewModel(app) {
     internal var checkedSeriesArtwork = false
     var coverRevision by mutableIntStateOf(0)
     val tabs = com.siulyn.kotolia.browser.BrowserTabs(prefs)
-    private var task: Job? = null
-    val target
-        get() = prefs.getString("target", "zh-CN")!!
+    override val translationPrompt get() = preferences.prompt(state.faithfulPrompt)
 
-    val translationPrompt: String
-        get() = if (prefs.getBoolean("promptEnabled", false))
-            prefs.getString("translationPrompt", state.s("faithfulPrompt")).orEmpty().trim()
-        else ""
-
-    val language
-        get() = prefs.getString("language", "auto")!!
-
-    val models
-        get() = state.list("models")
-
-    val media
-        get() = state.list("media")
-
-    val id
-        get() = selected?.s("id").orEmpty()
+    override val id
+        get() = selectedMedia?.id.orEmpty()
 
     private val core = CoreClient(
         app, { key -> media.firstOrNull { it.s("id") == key }?.s("reference").orEmpty() },
-        ::message,
+        ::message, { target },
     )
 
     init {
@@ -222,39 +142,22 @@ internal class LibraryStore(val app: Application) : AndroidViewModel(app) {
         File(root, "media").mkdirs()
         File(root, "incoming").mkdirs()
         launch {
-            prefs.getString("transientPreview", null)?.let { key ->
-                discardStreamFiles(key)
-                if (prefs.getString("transientPreview", null) == key)
-                    prefs.edit().remove("transientPreview").apply()
-            }
-            // A terminated player can leave its completed HLS cache behind.
-            val old = prefs.getString("finishedPreview", null)
-            if (old != null && runCatching { UUID.fromString(old).toString() }.getOrNull() == old) {
-                withContext(Dispatchers.IO) { File(root, "incoming/$old.parts").deleteRecursively() }
-                prefs.edit().remove("finishedPreview").apply()
-            }
+            cleanAbandonedPreviews()
             reload()
             reconcileModels()
-            request("migrate")
+            request(CoreCommand.migrate)
             reload()
         }
     }
 
-    suspend fun request(op: String, vararg args: Pair<String, Any>) = core.request(op, *args)
+    override suspend fun request(op: String, vararg args: Pair<String, Any>) = core.request(op, *args)
+    override suspend fun request(command: CoreCommand) = core.request(command.op, *command.args)
 
-    fun markInference(mediaId: String) {
-        translationMedia = mediaId
-        inferring = true
+    override fun prepareTranslation(mediaId: String, session: String): Pair<String, Long> {
+        return playback.follow(session, if (mediaId == id) captionPosition else 0L)
     }
 
-    fun prepareTranslation(mediaId: String, session: String = UUID.randomUUID().toString()): Pair<String, Long> {
-        translationMedia = mediaId
-        translationSession = session
-        lastPriority = if (mediaId == id) (playbackMs - studio.optLong("offset")).coerceAtLeast(0L) else 0L
-        return translationSession to lastPriority
-    }
-
-    fun launch(work: suspend () -> Unit) =
+    override fun launch(work: suspend () -> Unit) =
         viewModelScope.launch {
             try {
                 work()
@@ -263,230 +166,93 @@ internal class LibraryStore(val app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 note = when (e) {
                     is CloudFailure -> cloudMessage(e)
-                    is com.siulyn.kotolia.library.ServerFailure -> message(com.siulyn.kotolia.library.serverError(e))
+                    is com.siulyn.kotolia.library.ServerFailure -> remoteFailure(e)
                     else -> failureMessage(e, ::message)
                 }
             }
         }
 
-    suspend fun reload() {
+    override suspend fun reload() {
         val region = android.content.res.Resources.getSystem().configuration.locales[0].country
-        state = request("state", "preferCN" to (region == "CN"))
+        state = LibrarySnapshot(request(CoreCommand.state(region == "CN")))
         reconcileSeriesArtwork()
     }
 
-    fun change(op: String, vararg args: Pair<String, Any>) = launch {
-        request(op, *args)
-        reload()
+    override fun attachPreview(session: PlaybackDownload) {
+        val media = selectedMedia ?: return
+        if (media.cacheToken == session.token) selectedMedia = media.withPreview(session.endpoint, session.live)
     }
 
-    fun select(source: RowData) {
+    override fun finishCacheWait(token: String) {
+        selectedMedia?.finishingWait(token)?.let { selectedMedia = it }
+    }
+
+    // A failed transfer can outlive its selection. Each resource has its own owner.
+    override fun detachPreview(session: PlaybackDownload) {
+        if (pendingPlayback == session.token) pendingPlayback = null
+        finishCacheWait(session.token)
+        selectedMedia?.detachingPreview(session.endpoint, playbackMs)?.let { selectedMedia = it }
+    }
+
+    override fun select(source: RowData) {
         pendingPlayback = null
-        // Hand the same timeline to the native player without resetting the clock or subtitles.
-        if (id.isNotEmpty() && id == source.s("id") && !webLive && !source.optBoolean("webLive") &&
-            source.s("webCaptionSource").isEmpty() && selected?.optBoolean("browserMedia") != true &&
-            (webCaptionSource.isNotEmpty() || selected?.s("kind") == "online_stream" || captionActive)) {
-            selected = JSONObject(selected.toString()).put("position", playbackMs).apply {
-                remove("webCaptionSource")
-                if (source.s("preview").isNotEmpty()) {
-                    put("preview", source.s("preview"))
-                    remove("waitingForCache")
-                }
-            }
+        val next = MediaRecord(source)
+        if (next.continuesTimeline(selectedMedia, captionActive)) {
+            // Keep the playback clock and subtitle session alive during the handoff.
+            selectedMedia = selectedMedia?.forPlayer(playbackMs, next.preview)
             return
         }
-        if (id.isNotEmpty() && id != source.s("id")) {
+        if (id.isNotEmpty() && id != next.id) {
             if (listening || following) cancel()
             releasePlaybackDownload()
         }
         cloud.cancel()
-        val item = prepareStream(source)
-        playbackCaptions.select(item.isEpisode && selected?.collectionId == item.collectionId)
-        recorded = false
-        lastSample = null
-        playbackMs = item.optLong("position")
-        playbackDuration = item.optLong("duration")
-        sourceTracks = emptyList()
-        pictureCues = emptyList()
+        val item = prepareStream(next)
+        playbackCaptions.select(item.row.isEpisode && selectedMedia?.row?.collectionId == item.row.collectionId)
+        playback.select(item.position, item.duration)
         previousWebRun = null
-        selected = item
-        subtitleView = SubtitleSnapshot()
-        studioAction("studio")
+        selectedMedia = item
+        subtitles.reset()
+        loadSubtitleSnapshot()
     }
 
-    fun close() {
+    override suspend fun remoteTransfer(session: PlaybackDownload, file: File, ext: String) =
+        RemoteMedia.transfer(this, session, file, ext)
+
+    override fun remoteFailure(error: Exception) = message(serverError(error))
+
+    override fun close() {
         pendingPlayback = null
         webAudio?.end()
         webAudio = null
-        streamCache?.worker?.cancel()
-        streamCache = null
+        downloads.discardPreview()
         cloud.cancel()
         releasePlaybackDownload()
-        studioRevision++
-        studioUpdating = false
         playbackCaptions.clearOffer()
         if (listening || following) cancel()
         openingCover = null
-        selected = null
-        sourceTracks = emptyList()
-        pictureCues = emptyList()
-        subtitleView = SubtitleSnapshot()
+        selectedMedia = null
+        subtitles.reset()
         launch { reload() }
     }
 
-    fun chooseTrack(track: RowData) {
-        val item = selected ?: return
-        if (!canEditStudio) return
-        studioUpdating = true
-        launch {
-            var refresh = false
-            try {
-                val ok = withTimeout(30000) { useTrack(item, track, true) }
-                if (item !== selected) return@launch
-                if (!ok) note = message(R.string.track_unavailable)
-                else if (track.optInt("picture") == 0) {
-                    pictureCues = emptyList()
-                    refresh = true
-                }
-            } catch (e: Exception) {
-                if (item === selected) note = message(R.string.track_unavailable)
-            } finally { if (item === selected) studioUpdating = false }
-            if (refresh) {
-                playbackCaptions.sourceReady(true)
-                studioAction("studio")
-            }
-        }
+    override fun applySubtitle(command: SubtitleCommand) = subtitles.update(this, core, command)
+
+    override suspend fun refreshSubtitles(mediaId: String, confirmed: Boolean): SubtitleSnapshot? {
+        if (!tasks.ownsSelection(mediaId, studioRevision)) return null
+        return subtitles.refresh(this, core, mediaId, confirmed)
     }
 
-    fun studioAction(op: String, vararg args: Pair<String, Any>) {
-        val initial = op == "studio" && args.isEmpty()
-        if (!initial && !canEditStudio) {
-            note = message(R.string.wait_for_the_current_task_to_finish)
-            return
-        }
-        val mediaId = id
-        val revision = ++studioRevision
-        val selection = if (op == "studio") emptyArray() else studio.editSelection()
-        studioUpdating = true
-        launch {
-            try {
-                if (initial && !studio.has("rows")) {
-                    val item = selected ?: return@launch
-                    try {
-                        withTimeoutOrNull(18000) {
-                            val tracks = discoverTracks(item)
-                            if (revision != studioRevision) return@withTimeoutOrNull
-                            sourceTracks = tracks
-                            if (item.optInt("tracks") == 0) {
-                                for (track in tracks.take(8)) {
-                                    if (track.optInt("forced") == 1 || track.optInt("picture") == 1) continue
-                                    try {
-                                        if (useTrack(item, track, false)) break
-                                    } catch (e: CancellationException) { throw e }
-                                    catch (_: Exception) { /* Try the next eligible track. */ }
-                                }
-                            }
-                        }
-                    } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { /* Keep manual transcription available. */ }
-                    if (revision != studioRevision) return@launch
-                }
-                val updated = subtitleView.read(core, op, "id" to mediaId, "target" to target, *selection, *args)
-                if (id != mediaId || revision != studioRevision) return@launch
-                if (op in setOf("clearTranslation", "clearCueTranslation", "deleteTranslation", "deleteRun"))
-                    cloud.pause(studio.s("run"), null)
-                subtitleView = updated
-                if (!initial) pictureCues = emptyList()
-                if (!initial) playbackCaptions.stop()
-                if (op == "import") {
-                    playbackCaptions.sourceReady(autoTranslateCurrent)
-                }
-            } finally {
-                if (revision == studioRevision) studioUpdating = false
-            }
-            if (op == "import") followPlayback(mediaId, false)
-        }
-    }
+    override fun perform(kind: LibraryTask, label: String, translating: Boolean, work: suspend () -> Unit) =
+        runLibraryTask(kind, label, translating, work)
 
-    /** A completed window or final read supersedes any older status poll. */
-    suspend fun refreshSubtitles(mediaId: String, confirmed: Boolean = false): RowData? {
-        if (mediaId != id || mediaId.isEmpty() || studioUpdating || (!confirmed && activeRead != null)) return null
-        val revision = studioRevision
-        val read = Any()
-        activeRead = read
-        try {
-            val updated = snapshotLock.withLock {
-                if (read !== activeRead || revision != studioRevision || id != mediaId) return null
-                subtitleView.read(core, "studio", "id" to mediaId, "target" to target)
-            }
-            currentCoroutineContext().ensureActive()
-            if (read !== activeRead || revision != studioRevision || id != mediaId) return null
-            if (updated !== subtitleView) {
-                subtitleView = updated
-                if (!confirmed) captions.onTimeline?.invoke(updated.view)
-            }
-            return updated.view
-        } finally {
-            if (activeRead === read) activeRead = null
-        }
-    }
-
-    fun perform(label: String, translating: Boolean = false, work: suspend () -> Unit) {
-        if (busy.isNotEmpty()) {
-            note = message(R.string.wait_for_the_current_task_to_finish)
-            return
-        }
-        busy = label
-        progress = 0f
-        val taskMedia = id
-        val initialRevision = studioRevision
-        task = launch {
-            Diagnostics.event("task.started")
-            val status = launch { pollCaptionTask(translating) { inferring } }
-            try {
-                work()
-                Diagnostics.event("task.completed")
-            } catch (e: Exception) {
-                // The core reports a stop as a failed call. Whoever stopped it needs no notice about that.
-                val stopped = stopping || e is CancellationException
-                Diagnostics.event(if (stopped) "task.cancelled" else "task.failed")
-                throw if (stopped && e !is CancellationException) CancellationException("Stopped") else e
-            } finally {
-                inferring = false
-                translationSession = ""
-                translationMedia = ""
-                captions.reset()
-                status.cancel()
-                generating = false
-                following = false
-                try {
-                    withContext(NonCancellable) {
-                        reload()
-                        if (id == taskMedia && initialRevision == studioRevision)
-                            refreshSubtitles(taskMedia, confirmed = true)
-                    }
-                } finally {
-                    stopping = false
-                    busy = ""
-                }
-            }
-        }
-    }
-
-    fun cancel() {
+    override fun cancel() {
         playbackCaptions.stop()
-        if (stopping) return
-        val current = task?.takeIf { it.isActive } ?: return
-        stopping = true
-        cloud.cancel()
-        launch {
-            if (current == task && current.isActive) {
-                try {
-                    request("cancel")
-                } finally {
-                    current.cancel()
-                }
-            }
-        }
+        stopLibraryTask()
+    }
+
+    fun finishCaptions() {
+        playback.stopFollowing()
+        captionTask.finish()
     }
 }

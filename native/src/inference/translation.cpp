@@ -1,4 +1,7 @@
 #include "resources.hpp"
+#include "models/catalog.hpp"
+#include "translation.hpp"
+#include "job.hpp"
 #include "playback_translation.hpp"
 #ifdef KT_LLAMA
 #include "translation_tokens.hpp"
@@ -16,6 +19,9 @@
 #include <fstream>
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <memory>
+#include <mutex>
 
 namespace kt {
 #ifdef KT_LLAMA

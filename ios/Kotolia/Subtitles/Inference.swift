@@ -22,7 +22,7 @@ enum TranslationIntent: Equatable {
   }
 }
 
-extension LibraryStore {
+extension CaptionHost {
   var supportsCaptionPipeline: Bool {
     ProcessInfo.processInfo.activeProcessorCount >= 4 && !ProcessInfo.processInfo.isLowPowerModeEnabled
   }
@@ -32,8 +32,8 @@ extension LibraryStore {
              split: Bool? = nil) {
     guard !hasActiveTask else { return }
     let split = split ?? captionSplit(resuming: translate && !automatic && intent == .pending)
-    let local = selected?.s("kind") != "online_stream"
-    let original = selected?["original"] as? OriginalVideo
+    let local = selectedMedia?.stream != true
+    let original = selectedMedia?.original
     let windowed = local && (1...86_400_000).contains(playbackDuration) && autoTranslate
     let missing = inferenceRequirements(translate, intent: intent, split: split, automatic: automatic)
     if !missing.isEmpty {
@@ -42,29 +42,30 @@ extension LibraryStore {
       }
       return
     }
-    let resumeWatch = translate && !automatic && intent == .pending && studio.n("watch") == 1
+    let resumeWatch = translate && !automatic && intent == .pending && subtitleVersion.resumable
     if (!translate && (windowed || !local)) || resumeWatch {
-      listen(playbackMs, translate || canAutoTranslate, [], local: local, automatic: automatic,
-             foreignOnly: true, inputLanguage: translate ? nil : language, requestedStyle: style, split: split,
-             fresh: !translate && !studio.s("run").isEmpty)
+      let start = CaptionStart(position: playbackMs, bilingual: translate || canAutoTranslate,
+                               local: local, automatic: automatic)
+      listen(start, options: RecognitionOptions(language: translate ? nil : language, style: style,
+                                                split: split, fresh: !translate && !subtitleVersion.run.isEmpty))
       return
     }
     if translate && cloudEnabled {
       translateCloud(style, intent: intent, automatic: automatic)
       return
     }
-    beginCaptions(translate, follow: automatic, generate: !translate)
-    let selectedVersion = studio.s("translation")
+    beginCaptions(translate ? .translate : .recognize, follow: automatic)
+    let selectedVersion = subtitleVersion.translation
     let key = id
-    let run = studio.s("run")
+    let run = subtitleVersion.run
     let model = modelID(translate ? "translation" : "asr")
     let vad = modelID("vad")
     let options = intent.options(defaultPrompt: translationPrompt)
     let backend = TranslationBackend.current
-    perform(AppLanguage.text("Preparing subtitles…"), translating: translate) {
+    perform(.inference, AppLanguage.text("Preparing subtitles…"), translating: translate) {
       try Task.checkCancellation()
-      self.markInference(key)
-      self.busy = translate ? AppLanguage.text("Translating…") : AppLanguage.text("Transcribing…")
+      self.captionTask.input = .inference
+      self.taskLabel = translate ? AppLanguage.text("Translating…") : AppLanguage.text("Transcribing…")
       self.progress = 0
       if translate {
         let (session, priority) = self.prepareTranslation(key)
@@ -76,9 +77,9 @@ extension LibraryStore {
             "id": key, "model": model, "run": run, "style": style, "seed": selectedVersion,
             "translation": selectedVersion,
             "translationBackend": backend.rawValue,
-            "target": UserDefaults.standard.string(forKey: "target") ?? "zh-CN",
+            "target": self.translationTarget,
           ].merging(options) { _, value in value })
-        if key == self.id && result.n("unchanged") == 1 {
+        if self.captionActive && result.n("unchanged") == 1 {
           self.note = AppLanguage.text("Translation unchanged")
         }
       } else {

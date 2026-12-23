@@ -1,4 +1,5 @@
 #include "kotolia_core.h"
+#include "network/stream.hpp"
 #include "core.hpp"
 #include <iostream>
 #include <string>

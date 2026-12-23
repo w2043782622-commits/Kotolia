@@ -1,7 +1,6 @@
 package com.siulyn.kotolia.downloads
 
 import com.siulyn.kotolia.R
-import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.checkForUser
 import java.io.File
 import kotlinx.coroutines.*
@@ -9,7 +8,7 @@ import kotlinx.coroutines.channels.Channel
 
 /** Workers own separate files. Only the coordinator acknowledges completed ranges. */
 internal suspend fun PlaybackDownload.fetchRanges(
-    store: LibraryStore, file: File, length: Long, parallel: Boolean,
+    runtime: DownloadRuntime, file: File, length: Long, parallel: Boolean,
     fetch: suspend (Long, Int, File) -> Unit,
 ) = withContext(Dispatchers.IO) {
     val staging = File(file.path + ".blocks")
@@ -21,7 +20,7 @@ internal suspend fun PlaybackDownload.fetchRanges(
             var pending = 0
             var done = -1
             while (true) {
-                val plan = next(store, done, parallel)
+                val plan = next(runtime, done, parallel)
                 bytes = plan.getLong("cached")
                 val jobs = plan.getJSONArray("jobs")
                 repeat(jobs.length()) { slot ->
@@ -32,7 +31,7 @@ internal suspend fun PlaybackDownload.fetchRanges(
                         val start = index * 1048576L
                         val count = minOf(length - start, 1048576L).toInt()
                         val chunk = if (parallel) File(staging, index.toString()) else single
-                        if (!playback) store.playbackTraffic.yieldToPlayer(download = true)
+                        if (!playback) runtime.playbackTraffic.yieldToPlayer(download = true)
                         budget.run(playback) { fetch(start, count, chunk) }
                         finished.send(index)
                     }
@@ -41,7 +40,7 @@ internal suspend fun PlaybackDownload.fetchRanges(
                 done = finished.receive()
                 pending--
             }
-            checkForUser(bytes == length) { store.message(R.string.resume_incomplete_file) }
+            checkForUser(bytes == length) { runtime.message(R.string.resume_incomplete_file) }
         }
     } finally {
         if (parallel) staging.deleteRecursively() else single.delete()

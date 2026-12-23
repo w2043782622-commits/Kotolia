@@ -5,13 +5,12 @@ struct KotoliaApp: App {
   @UIApplicationDelegateAdaptor private var playbackDelegate: PlaybackAppDelegate
   init() {
     let defaults = UserDefaults.standard
-    if let old = defaults.string(forKey: "theme"),
-       let value = [
+    if let value = [
          AppLanguage.text("legacy_system"): "system",
          AppLanguage.text("legacy_dark"): "dark",
          AppLanguage.text("legacy_light"): "light",
-       ][old] {
-      defaults.set(value, forKey: "theme")
+       ][defaults[.theme]] {
+      defaults[.theme] = value
     }
   }
   @Environment(\.scenePhase) private var scene
@@ -19,16 +18,16 @@ struct KotoliaApp: App {
   @StateObject private var remote = RemoteShelves()
   /// Kept here so the way through the library survives a film.
   @StateObject private var pages = LibraryPages()
-  @AppStorage(AppLanguage.key) private var appLanguage = AppLanguage.system
-  @AppStorage("theme") private var theme = "system"
+  @AppStorage(.appLanguage) private var appLanguage: AppLanguage
+  @AppStorage(.theme) private var theme: String
   @State private var tab = 1
   @State private var libraryFolder = "all"
   @State private var explorePath: [ExploreRoute] = []
-  private var watching: Bool { store.webCaptionSource.isEmpty && store.selected != nil && store.openingCover == nil }
+  private var watching: Bool { store.webCaptionSource.isEmpty && store.selectedMedia != nil && store.openingCover == nil }
   var body: some Scene {
     WindowGroup {
       ZStack(alignment: .top) {
-        let playback = store.webCaptionSource.isEmpty ? store.selected : nil
+        let playback = store.webCaptionSource.isEmpty ? store.selectedMedia : nil
         if playback == nil, let page = store.browser {
           BrowserView(page: page, openTab: { destination in
             if destination == 0 { explorePath.removeAll() }
@@ -69,7 +68,7 @@ struct KotoliaApp: App {
       .environment(\.locale, appLanguage.locale)
       .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
         Diagnostics.event("app.memory_pressure")
-        store.launch { _ = try await Core.call("releaseTranslation") }
+        store.launch { _ = try await Core.call(.releaseTranslation) }
       }
       // The lights go down with the film, once the page behind it is out of sight. Dialogs and menus then belong to the room.
       .preferredColorScheme(watching ? .dark : theme == "dark" ? .dark : theme == "light" ? .light : nil)
@@ -78,9 +77,10 @@ struct KotoliaApp: App {
         .onAppear {
           if ProcessInfo.processInfo.arguments.contains("-fixture-stream") {
             store.launch {
-              try await store.add(
-                ["url": "http://127.0.0.1:18764/test.m3u8", "title": "Test HLS"], play: true)
-              store.listen(0, true, [])
+              let id = try await Core.call(.addLink(url: "http://127.0.0.1:18764/test.m3u8", title: "Test HLS")).identifier
+              try await store.reload()
+              if let item = store.media.first(where: { $0.identifier == id }) { store.select(item) }
+              store.listen(CaptionStart(position: 0, bilingual: true, includeAllLanguages: true))
             }
           } else if ProcessInfo.processInfo.arguments.contains("-fixture-inbox") {
             store.importVideo(URL.documentsDirectory.appending(path: "Inbox/temporary.mp4"))

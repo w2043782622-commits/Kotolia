@@ -1,0 +1,35 @@
+{
+  "seeks": [
+    {"from": 29400, "to": 32400, "elapsed": 1000, "seek": false},
+    {"from": 29400, "to": 42400, "elapsed": 200, "seek": true},
+    {"from": 32400, "to": 29400, "elapsed": 100, "seek": true},
+    {"from": 32400, "to": 32100, "elapsed": 100, "seek": false},
+    {"from": 31000, "to": 30100, "elapsed": 10, "seek": false},
+    {"from": 31000, "to": 30099, "elapsed": 10, "seek": true},
+    {"from": 0, "to": 2000, "elapsed": 500, "seek": false},
+    {"from": 0, "to": 2001, "elapsed": 500, "seek": true},
+    {"from": 10, "to": 3510, "elapsed": 1000, "seek": false},
+    {"from": 10, "to": 3511, "elapsed": 1000, "seek": true},
+    {"from": 31000, "to": -1, "elapsed": 100, "seek": false}
+  ],
+  "windows": [
+    {"anchor": 0, "end": 15000},
+    {"anchor": 30000, "end": 45000},
+    {"anchor": 45000, "end": 60000}
+  ],
+  "choices": [
+    {"position": 0, "index": 0},
+    {"position": 14999, "index": 0},
+    {"position": 15000, "index": 1},
+    {"position": 17000, "index": 1},
+    {"position": 44999, "index": 1},
+    {"position": 45000, "index": 2},
+    {"position": 60000, "index": 0}
+  ],
+  "progress": [
+    {"completed": [30000], "rows": [{"start": 30000, "end": 31000}], "heard": 15000},
+    {"completed": [0], "rows": [{"start": 31000, "end": 33000}], "heard": 18000},
+    {"completed": [45000, 0], "rows": [{"start": 44000, "end": 47000}], "heard": 45000},
+    {"completed": [], "rows": [{"start": 22000, "end": 24000}], "heard": 0}
+  ]
+}

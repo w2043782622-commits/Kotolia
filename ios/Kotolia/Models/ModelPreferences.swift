@@ -6,78 +6,88 @@ struct SubtitlePreferences {
 
   init(_ defaults: UserDefaults = .standard) { self.defaults = defaults }
 
-  var autoTranslate: Bool {
-    (defaults.object(forKey: "autoTranslate") == nil || defaults.bool(forKey: "autoTranslate"))
-      && defaults.string(forKey: "subtitleMode") != "original"
+  var language: String { defaults[.language] }
+  var target: String { defaults[.target] }
+  var style: String { defaults[.style] }
+
+  func prompt(fallback: String) -> String {
+    guard defaults[.promptEnabled] else { return "" }
+    return (defaults[.translationPrompt] ?? fallback)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
   }
-  var splitOverlap: Bool { defaults.object(forKey: "splitOverlappingSpeech") as? Bool ?? false }
-  func splitOverlap(resuming studio: Record) -> Bool {
-    studio.n("watch") == 1 ? studio.n("watchSplit") == 1 : splitOverlap
+
+  var autoTranslate: Bool {
+    defaults[.autoTranslate] && defaults[.subtitleMode] != "original"
+  }
+  var splitOverlap: Bool { defaults[.splitOverlap] }
+  func splitOverlap(resuming version: SubtitleVersion?) -> Bool {
+    guard let version, version.resumable else { return splitOverlap }
+    return version.watchSplit
   }
   /// Splitting voices turns on once its models are verified, so a paused or failed download leaves it off.
   /// The wish outlives the app, as such a download may be resumed later and from another page.
-  func splitOverlapWhenReady() { defaults.set(true, forKey: "splitOverlapPending") }
+  func splitOverlapWhenReady() { defaults[.splitOverlapPending] = true }
   func setSplitOverlap(_ enabled: Bool) {
-    defaults.removeObject(forKey: "splitOverlapPending")
-    defaults.set(enabled, forKey: "splitOverlappingSpeech")
+    defaults.remove(.splitOverlapPending)
+    defaults[.splitOverlap] = enabled
   }
-  func finishSplitOverlap(_ installed: [Record]) {
-    if defaults.bool(forKey: "splitOverlapPending"), Self.splitsOverlap(installed) { setSplitOverlap(true) }
+  func finishSplitOverlap(_ installed: [ModelRecord]) {
+    if defaults[.splitOverlapPending], Self.splitsOverlap(installed) { setSplitOverlap(true) }
   }
-  static func splitsOverlap(_ models: [Record]) -> Bool {
-    models.contains { ["diarization", "separation"].contains($0.s("category")) }
+  static func splitsOverlap(_ models: [ModelRecord]) -> Bool {
+    models.contains { ["diarization", "separation"].contains($0.category) }
   }
   var manualMode: Int { splitOverlap ? 2 : 0 }
   var watchMode: Int { manualMode }
 
   var contextLines: Int {
-    min(20, max(0, defaults.object(forKey: "contextLines") as? Int ?? 10))
+    min(20, max(0, defaults[.contextLines]))
   }
 
   // Migrate the active provider once. An old local-only prompt must never
   // silently become part of an existing cloud session.
   func shareTranslationSettings(legacy: CloudOptions?) {
-    guard !defaults.bool(forKey: "sharedTranslationV1") else { return }
+    guard !defaults[.sharedTranslation] else { return }
     if let legacy {
-      defaults.set(min(20, max(0, legacy.contextLines)), forKey: "contextLines")
+      defaults[.contextLines] = min(20, max(0, legacy.contextLines))
       let custom = !legacy.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      defaults.set(custom, forKey: "promptEnabled")
+      defaults[.promptEnabled] = custom
       if custom {
-        if let previous = defaults.string(forKey: "translationPrompt"), previous != legacy.prompt {
-          defaults.set(previous, forKey: "previousLocalPrompt")
+        if let previous = defaults[.translationPrompt], previous != legacy.prompt {
+          defaults[.previousLocalPrompt] = previous
         }
-        defaults.set(legacy.prompt, forKey: "translationPrompt")
+        defaults[.translationPrompt] = legacy.prompt
       }
     }
-    defaults.set(true, forKey: "sharedTranslationV1")
+    defaults[.sharedTranslation] = true
   }
 
-  func reconcile(catalog: [Record], packs: [Record]) {
+  func reconcile(catalog: [ModelRecord], packs: [Record]) {
     guard !catalog.isEmpty else { return }
     for category in ["vad", "asr", "translation", "diarization", "separation"] {
-      if let id = defaults.string(forKey: category),
-         !catalog.contains(where: { $0.identifier == id && $0.s("category") == category }) {
-        defaults.removeObject(forKey: category)
+      if let id = defaults[.model(category)],
+         !catalog.contains(where: { $0.identifier == id && $0.category == category }) {
+        defaults.remove(.model(category))
       }
     }
-    if let pack = defaults.string(forKey: "modelPack"),
+    if let pack = defaults[.modelPack],
        !packs.contains(where: { $0.identifier == pack }) {
-      defaults.removeObject(forKey: "modelPack")
+      defaults.remove(.modelPack)
     }
   }
 
-  func select(_ models: [Record], pack: String? = nil) {
+  func select(_ models: [ModelRecord], pack: String? = nil) {
     if let pack {
-      defaults.set(pack, forKey: "modelPack")
+      defaults[.modelPack] = pack
     }
-    for model in models { defaults.set(model.identifier, forKey: model.s("category")) }
+    for model in models { defaults[.model(model.category)] = model.identifier }
   }
 }
 
 struct SubtitleResources {
-  let models: [Record]
-  var missing: [Record] { models.filter { $0.n("ready") == 0 } }
-  var downloadBytes: Int { missing.reduce(0) { $0 + $1.n("size") } }
+  let models: [ModelRecord]
+  var missing: [ModelRecord] { models.filter { !$0.ready } }
+  var downloadBytes: Int { missing.reduce(0) { $0 + $1.transferBytes } }
   var additionalBytes: Int { missing.reduce(0) { $0 + $1.installationSize } }
   var totalBytes: Int { models.reduce(0) { $0 + $1.installationSize } }
 
@@ -90,20 +100,16 @@ struct SubtitleResources {
   }
 }
 
-extension Dictionary where Key == String, Value == Any {
-  var installationSize: Int {
-    list("artifacts").reduce(0) { $0 + $1.n("installedSizeBytes") }
-  }
-}
-
-extension LibraryStore {
-  var translationContext: Int { SubtitlePreferences().contextLines }
+extension ModelHost {
+  var translationContext: Int { preferences.contextLines }
+  var translationTarget: String { preferences.target }
+  var translationPrompt: String { preferences.prompt(fallback: state.faithfulPrompt) }
   func modelID(_ category: String) -> String {
     let keys = [
       "asr": "offlineAsrId", "translation": "offlineTranslationId", "vad": "defaultVadId",
       "diarization": "diarizationId", "separation": "separationId",
     ]
-    return UserDefaults.standard.string(forKey: category) ?? (state["defaults"] as? Record)?.s(
+    return UserDefaults.standard[.model(category)] ?? state.defaults?.s(
       keys[category] ?? "") ?? ""
   }
   func playbackOverlapMode(_ enabled: Bool) -> Int {
@@ -112,7 +118,7 @@ extension LibraryStore {
   /// Unfinished subtitles keep the choice they began with, as another one would start a new version
   /// without the lines already heard. The setting applies to the next video or a new version.
   func captionSplit(resuming: Bool = true) -> Bool {
-    SubtitlePreferences().splitOverlap(resuming: resuming ? studio : [:])
+    SubtitlePreferences().splitOverlap(resuming: resuming ? subtitleVersion : nil)
   }
   func activeResources(_ categories: [String]) -> SubtitleResources {
     let ids = Set(categories.map(modelID))
@@ -123,12 +129,12 @@ extension LibraryStore {
     return activeResources(SubtitleResources.categories(for: mode, translate: autoTranslate && !cloudEnabled))
   }
   func playbackRequirements(translate: Bool = false,
-                            split: Bool? = nil) -> [Record] {
+                            split: Bool? = nil) -> [ModelRecord] {
     let mode = playbackOverlapMode(split ?? captionSplit())
     return activeResources(SubtitleResources.categories(for: mode, translate: translate && !cloudEnabled)).missing
   }
 
-  func requirements(_ translate: Bool, _ people: Bool, _ separate: Bool = false) -> [Record] {
+  func requirements(_ translate: Bool, _ people: Bool, _ separate: Bool = false) -> [ModelRecord] {
     if translate && cloudEnabled { return [] }
     let categories = translate ? ["translation"]
       : SubtitleResources.categories(for: people ? (separate ? 2 : 1) : 0, translate: false)

@@ -18,7 +18,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -29,7 +28,6 @@ import androidx.media3.common.Player
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.shared.clock
 import com.siulyn.kotolia.shared.speedLabel
-import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -61,23 +59,13 @@ internal fun PlayerSurface(
         if (playing) player.pause() else player.play()
         interact()
     }
-    DisposableEffect(player) {
-        val listener = object : Player.Listener {
-            override fun onEvents(player: Player, events: Player.Events) {
-                playing = player.playWhenReady && player.playbackState != Player.STATE_ENDED
-                if (!playing) { controls = true; holding = false }
-            }
-        }
-        player.addListener(listener)
-        onDispose { player.removeListener(listener) }
-    }
-    val accessibility = LocalAccessibilityManager.current
-    LaunchedEffect(visible, playing, interaction, sliding, accessibility) {
-        if (visible && playing && !sliding) {
-            delay(accessibility?.calculateRecommendedTimeoutMillis(3200L, true, true, true) ?: 3200L)
-            controls = false
-        }
-    }
+    PlayerControlEffects(player, visible, playing, interaction, sliding,
+        onPlayback = { active ->
+            playing = active
+            if (!active) { controls = true; holding = false }
+        },
+        onHide = { controls = false },
+    )
     LaunchedEffect(player, options.fit) { options.pan = Offset.Zero }
     val back = stringResource(R.string.back_10_seconds)
     val forward = stringResource(R.string.forward_10_seconds)

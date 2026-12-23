@@ -1,4 +1,5 @@
 #include "text_tracks.hpp"
+#include "media/input.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>

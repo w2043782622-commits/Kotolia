@@ -11,22 +11,21 @@ struct CloudFailures {
   }
 
   private let defaults: UserDefaults
-  private static let key = "pendingCloudRetries"
   private var entries: [Failure]
 
   init(defaults: UserDefaults = .standard) {
     self.defaults = defaults
-    entries = (try? JSONDecoder().decode([Failure].self, from: defaults.data(forKey: Self.key) ?? Data())) ?? []
+    entries = (try? JSONDecoder().decode([Failure].self, from: defaults[.pendingCloudRetries] ?? Data())) ?? []
   }
 
   func count(run: String, target: String) -> Int {
     entries.first { $0.run == run && $0.target == target }?.count ?? 0
   }
 
-  func visibleCount(studio: Record, target: String) -> Int {
-    guard let failure = entries.first(where: { $0.run == studio.s("run") && $0.target == target }),
-          failure.translation == nil || failure.translation == studio.s("translation") else { return 0 }
-    return min(failure.count, max(0, studio.n("required") - studio.n("translated")))
+  func visibleCount(studio: SubtitleSnapshot, target: String) -> Int {
+    guard let failure = entries.first(where: { $0.run == studio.version.run && $0.target == target }),
+          failure.translation == nil || failure.translation == studio.version.translation else { return 0 }
+    return min(failure.count, max(0, studio.requiredCount - studio.translatedCount))
   }
 
   mutating func mark(_ count: Int, run: String, target: String, translation: String? = nil) {
@@ -36,7 +35,7 @@ struct CloudFailures {
     if count > 0 {
       entries.append(Failure(run: run, target: target, translation: translation, count: count))
     }
-    defaults.set(try? JSONEncoder().encode(entries), forKey: Self.key)
+    defaults[.pendingCloudRetries] = try? JSONEncoder().encode(entries)
   }
 }
 
@@ -51,7 +50,7 @@ final class CloudSession {
     let selectionGeneration: Int
     let outstanding: Int
   }
-  private weak var store: LibraryStore?
+  private weak var store: (any CaptionHost)?
   let mediaID: String
   private let inputRun: String
   private let inputCount: Int
@@ -76,12 +75,12 @@ final class CloudSession {
   private var accepting = true
   private var worker: Task<Void, Never>?
 
-  init(store: LibraryStore, style: String, intent: TranslationIntent = .pending,
+  init(store: any CaptionHost, style: String, intent: TranslationIntent = .pending,
        watch: Bool, automatic: Bool) {
     self.store = store
     mediaID = store.id
-    inputRun = store.studio.s("run")
-    inputCount = store.studio.list("rows").count
+    inputRun = store.subtitleVersion.run
+    inputCount = store.timeline.rows.count
     self.style = style
     target = store.translationTarget
     self.intent = intent
@@ -91,10 +90,10 @@ final class CloudSession {
     self.automatic = automatic
   }
 
-  func observe(_ studio: Record, confirmed: Bool = false) {
+  func observe(_ studio: SubtitleSnapshot, confirmed: Bool = false) {
     guard accepting, let store, store.cloudEnabled, store.id == mediaID else { return }
-    let run = studio.s("run")
-    let count = studio.list("rows").count
+    let run = studio.version.run
+    let count = studio.timeline.rows.count
     guard !run.isEmpty, count > 0 else { return }
     if let currentRun, currentRun != run {
       // A slow poll can complete just after a newer window confirms its run.
@@ -108,20 +107,20 @@ final class CloudSession {
       guard watch, currentRun != nil || run != inputRun || count > inputCount else { return }
     }
     guard count > observed else { return }
-    if automatic && (studio.n("translationPaused") == 1 || store.cloudFailures.count(run: run, target: target) > 0) {
+    if automatic && (studio.version.translationPaused || store.cloudFailures.count(run: run, target: target) > 0) {
       cancel()
       return
     }
-    guard generation == nil || generation == studio.n("selectionGeneration") else {
+    guard generation == nil || generation == studio.version.selectionGeneration else {
       cancel()
       return
     }
-    generation = studio.n("selectionGeneration")
+    generation = studio.version.selectionGeneration
     currentRun = run
     observed = count
-    next = Snapshot(run: run, translation: studio.s("translation"),
-                    selectionGeneration: studio.n("selectionGeneration"),
-                    outstanding: max(0, studio.n("required") - studio.n("translated")))
+    next = Snapshot(run: run, translation: studio.version.translation,
+                    selectionGeneration: studio.version.selectionGeneration,
+                    outstanding: max(0, studio.requiredCount - studio.translatedCount))
     if worker == nil {
       worker = Task { await self.drain() }
     }
@@ -162,15 +161,15 @@ final class CloudSession {
             try Task.checkCancellation()
             guard intent == .pending, let store, store.id == mediaID, store.cloudSession === self
             else { throw CancellationError() }
-            let view = try await Core.call("studio", ["id": mediaID, "target": target])
-            guard view.s("run") == snapshot.run, view.n("selectionGeneration") == snapshot.selectionGeneration,
-                  view.n("translationPaused") == 0, view.s("translation") == activeTranslation
+            let view = try await SubtitleSnapshot.perform("studio", ["id": mediaID, "target": target])
+            guard view.version.run == snapshot.run, view.version.selectionGeneration == snapshot.selectionGeneration,
+                  !view.version.translationPaused, view.version.translation == activeTranslation
             else { throw CancellationError() }
             guard retries < 2 else { throw CloudIssue.unavailable }
             retries += 1
             plan = Snapshot(run: snapshot.run, translation: activeTranslation,
                             selectionGeneration: snapshot.selectionGeneration,
-                            outstanding: max(0, view.n("required") - view.n("translated")))
+                            outstanding: max(0, view.requiredCount - view.translatedCount))
             try await Task.sleep(for: .milliseconds(150 * retries))
           }
         }
@@ -265,21 +264,20 @@ final class CloudSession {
   }
 }
 
-extension LibraryStore {
-  var translationTarget: String { UserDefaults.standard.string(forKey: "target") ?? "zh-CN" }
+extension CaptionHost {
   var cloudRetryCount: Int {
-    cloudEnabled ? cloudFailures.visibleCount(studio: studio, target: translationTarget) : 0
+    cloudEnabled ? cloudFailures.visibleCount(studio: subtitleSnapshot, target: translationTarget) : 0
   }
 
   func translateCloud(_ style: String, intent: TranslationIntent, automatic: Bool) {
-    guard !hasActiveTask, cloudEnabled, !studio.s("run").isEmpty else { return }
-    beginCaptions(true, follow: true)
+    guard !hasActiveTask, cloudEnabled, !subtitleVersion.run.isEmpty else { return }
+    beginCaptions(.translate, follow: true)
     let session = CloudSession(store: self, style: style, intent: intent, watch: false, automatic: automatic)
     cloudSession = session
-    perform(AppLanguage.text("Translating…")) {
+    perform(.cloud, AppLanguage.text("Translating…")) {
       try Task.checkCancellation()
-      self.markInference(session.mediaID)
-      session.observe(self.studio, confirmed: true)
+      self.captionTask.input = .inference
+      session.observe(self.subtitleSnapshot, confirmed: true)
     }
   }
 
@@ -287,11 +285,11 @@ extension LibraryStore {
     for entry in result.list("regenerated") {
       try Task.checkCancellation()
       try await refreshSubtitles(key, confirmed: true)
-      guard cloudEnabled, id == key, studio.s("run") == result.s("run") else { return }
+      guard cloudEnabled, id == key, subtitleVersion.run == result.s("run") else { return }
       let session = CloudSession(store: self, style: style,
                                  intent: .line(entry.n("id"), instructions: ""), watch: false, automatic: false)
       cloudSession = session
-      session.observe(studio, confirmed: true)
+      session.observe(subtitleSnapshot, confirmed: true)
       await session.finish()
       if session.cancelled || session.failed { return }
     }
