@@ -198,7 +198,7 @@ export class LibraryStore {
             this.applyPreferences(JSON.parse(raw) as Record<string, Object>);
           } catch (e) { /* ignore corrupt preferences */ }
         }
-        this.applyHistoryPolicy();
+        this.applyHistoryPolicy(false);
         const storedAsr = this.storedString('activeAsrModelId', '');
         const storedVad = this.storedString('activeVadModelId', '');
         const storedTranslation = this.storedString('activeTranslationModelId', '');
@@ -227,8 +227,6 @@ export class LibraryStore {
           } catch (e) { /* ignore corrupt scripts */ }
         }
         this.loadServerProfiles();
-        this.loadCloudProfiles();
-        this.releaseTranslationModel();
       })
       .catch(() => { /* preferences unavailable */ });
   }
@@ -2397,12 +2395,12 @@ export class LibraryStore {
     if (key === 'playHistoryDurationDays') this.applyHistoryPolicy();
   }
 
-  private applyHistoryPolicy(): void {
+  private applyHistoryPolicy(reload: boolean = true): void {
     const days = this.preferences.playHistoryDurationDays;
     const mapped = days === 7 ? 7 : days === 30 ? 30 : 0;
     try {
       this.coreClient.call(this.coreClient.buildRequest('historyPolicy', { 'days': mapped }));
-      this.loadLibrary();
+      if (reload) this.loadLibrary();
     } catch (e) { /* ignore policy failure */ }
   }
 
