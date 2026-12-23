@@ -14,7 +14,16 @@ export interface PlayerCallbacks {
   onError: (message: string) => void;
 }
 
+const NOOP_CALLBACKS: PlayerCallbacks = {
+  onDuration: (durationMs: number) => { /* no-op */ },
+  onPosition: (positionMs: number) => { /* no-op */ },
+  onPlaying: (playing: boolean) => { /* no-op */ },
+  onCompleted: () => { /* no-op */ },
+  onError: (message: string) => { /* no-op */ }
+};
+
 export class PlayerEngine {
+  private static instance: PlayerEngine | null = null;
   private player: media.AVPlayer | null = null;
   private callbacks: PlayerCallbacks;
   private surfaceId: string = '';
@@ -30,10 +39,26 @@ export class PlayerEngine {
     this.callbacks = callbacks;
   }
 
+  static shared(): PlayerEngine {
+    if (PlayerEngine.instance === null) {
+      PlayerEngine.instance = new PlayerEngine(NOOP_CALLBACKS);
+    }
+    return PlayerEngine.instance;
+  }
+
+  setCallbacks(callbacks: PlayerCallbacks): void {
+    this.callbacks = callbacks;
+  }
+
   setSurface(surfaceId: string): void {
-    this.surfaceId = surfaceId;
-    if (this.player !== null && surfaceId !== '') {
-      this.player.surfaceId = surfaceId;
+    if (surfaceId !== '') {
+      const changed = this.surfaceId !== surfaceId;
+      this.surfaceId = surfaceId;
+      if (changed && this.player !== null) {
+        try {
+          this.player.surfaceId = surfaceId;
+        } catch (error) { /* surface already detached */ }
+      }
     }
     if (surfaceId !== '' && this.pendingUri !== '' && !this.ready) {
       this.startPending();
@@ -62,6 +87,10 @@ export class PlayerEngine {
     this.nextStartMs = startMs;
     this.nextAutoPlay = autoPlay;
     this.closeSource();
+    await this.resetIfNeeded(player);
+    if (this.player !== player) {
+      return;
+    }
     if (uri.startsWith('http://') || uri.startsWith('https://')) {
       player.url = uri;
     } else {
@@ -75,6 +104,14 @@ export class PlayerEngine {
       };
       player.fdSrc = descriptor;
     }
+  }
+
+  private async resetIfNeeded(player: media.AVPlayer): Promise<void> {
+    try {
+      if (player.state !== 'idle') {
+        await player.reset();
+      }
+    } catch (error) { /* reset raced with a release or was rejected */ }
   }
 
   private async ensurePlayer(): Promise<media.AVPlayer> {
@@ -105,17 +142,18 @@ export class PlayerEngine {
     }
     if (state === 'initialized') {
       if (this.surfaceId !== '') {
-        player.surfaceId = this.surfaceId;
+        try {
+          player.surfaceId = this.surfaceId;
+        } catch (error) { /* surface already attached */ }
       }
-      player.videoScaleType = this.scale;
       player.prepare().catch((error: BusinessError) => {
         this.callbacks.onError('Prepare failed: ' + error.code);
       });
     } else if (state === 'prepared') {
       this.ready = true;
-      if (this.surfaceId !== '') {
-        player.surfaceId = this.surfaceId;
-      }
+      try {
+        player.videoScaleType = this.scale;
+      } catch (error) { /* scale can be re-applied later */ }
       player.setPlaybackRate(this.rate);
       let startMs = this.nextStartMs;
       const durationMs = player.duration;
@@ -201,8 +239,30 @@ export class PlayerEngine {
     this.scale = scale;
     const player = this.player;
     if (player !== null) {
-      player.videoScaleType = scale;
+      try {
+        if (player.state === 'prepared' || player.state === 'playing' ||
+            player.state === 'paused' || player.state === 'completed') {
+          player.videoScaleType = scale;
+        }
+      } catch (error) { /* applied again on prepared */ }
     }
+  }
+
+  detach(): void {
+    const player = this.player;
+    this.callbacks = NOOP_CALLBACKS;
+    this.pendingUri = '';
+    this.ready = false;
+    this.closeSource();
+    if (player === null) {
+      return;
+    }
+    try {
+      if (player.state === 'playing') {
+        player.pause().catch(() => {
+        });
+      }
+    } catch (error) { /* already paused */ }
   }
 
   release(): void {
@@ -210,10 +270,27 @@ export class PlayerEngine {
     this.player = null;
     this.ready = false;
     this.closeSource();
-    if (player !== null) {
+    this.surfaceId = '';
+    if (player === null) {
+      return;
+    }
+    try {
+      player.off('error');
+    } catch (error) { /* listener already gone */ }
+    try {
+      player.off('timeUpdate');
+    } catch (error) { /* listener already gone */ }
+    try {
+      player.off('durationUpdate');
+    } catch (error) { /* listener already gone */ }
+    try {
+      player.off('stateChange');
+    } catch (error) { /* listener already gone */ }
+    const finish = () => {
       player.release().catch(() => {
       });
-    }
+    };
+    this.resetIfNeeded(player).then(finish).catch(finish);
   }
 
   private closeSource(): void {

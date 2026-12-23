@@ -38,6 +38,12 @@ export struct PlaybackSettingsPage {
                 onToggle: (v: boolean) => this.store.updatePreference('longPressSpeed',
                   v ? 2.0 : 1.0)
               })
+              SwitchRow({
+                label: I18n.text(this.store.currentLanguage, 'autoPlayNext'),
+                description: I18n.text(this.store.currentLanguage, 'autoPlayNextDesc'),
+                isOn: this.store.preferences.autoPlayNext,
+                onToggle: (v: boolean) => this.store.updatePreference('autoPlayNext', v)
+              })
             }
           }
 

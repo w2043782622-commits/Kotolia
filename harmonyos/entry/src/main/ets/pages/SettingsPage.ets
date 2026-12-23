@@ -1,4 +1,4 @@
-// SettingsPage - Settings main page with navigation to sub-pages
+﻿// SettingsPage - Settings main page with navigation to sub-pages
 // Matches Android Settings.kt architecture
 
 import { LibraryStore } from '../model/LibraryStore';
@@ -71,6 +71,14 @@ export struct SettingsPage {
             $r('sys.media.ohos_ic_public_arrow_down'),
             () => { this.store.showSettings(SettingsPageType.Downloads); })
 
+          // Media servers (NAS)
+          this.SettingsItem(I18n.text(this.store.currentLanguage, 'mediaServers'),
+            this.store.serverProfiles.length > 0 ?
+              `${this.store.serverProfiles.length} servers configured` :
+              I18n.text(this.store.currentLanguage, 'mediaServersDesc'),
+            $r('sys.media.ohos_ic_public_web'),
+            () => { this.store.showSettings(SettingsPageType.MediaServers); })
+
           SectionDivider({ label: I18n.text(this.store.currentLanguage, 'system') })
 
           // Diagnostics
@@ -128,6 +136,9 @@ export struct SettingsPage {
       top: KotoliaTheme.spacingMd, bottom: KotoliaTheme.spacingMd
     })
     .alignItems(VerticalAlign.Center)
+    .accessibilityGroup(true)
+    .accessibilityText(title)
+    .accessibilityDescription(title)
     .onClick(onTap)
   }
 

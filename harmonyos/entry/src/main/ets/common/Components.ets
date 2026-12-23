@@ -1,4 +1,4 @@
-// Common reusable ArkUI components for Kotolia
+﻿// Common reusable ArkUI components for Kotolia
 
 import { KotoliaTheme } from './Theme';
 
@@ -19,10 +19,12 @@ export struct PageHeader {
             .height(KotoliaTheme.iconMedium)
             .fillColor(KotoliaTheme.primary)
         }
-        .width(40)
-        .height(40)
+        .width(48)
+        .height(48)
         .justifyContent(FlexAlign.Center)
-        .margin({ left: -KotoliaTheme.spacingSm, right: KotoliaTheme.spacingSm })
+        .margin({ left: -KotoliaTheme.spacingMd, right: KotoliaTheme.spacingSm })
+        .accessibilityText('Back')
+        .accessibilityDescription('Back')
         .onClick(() => {
           if (this.onBack) this.onBack();
         })
@@ -79,7 +81,7 @@ export struct GroupCard {
       }
       .width('100%')
       .backgroundColor(KotoliaTheme.cardBg)
-      .borderRadius(21)
+      .borderRadius(KotoliaTheme.cardRadiusLarge)
       .padding(KotoliaTheme.spacingLg)
     }
     .width('100%')
@@ -292,17 +294,20 @@ export struct Chip {
 
   build() {
     Text(this.label)
-      .fontSize(KotoliaTheme.bodySmall)
+      .fontSize(KotoliaTheme.bodyMedium)
       .fontColor(this.isSelected ? Color.White : this.color)
       .backgroundColor(this.isSelected ? this.color : Color.Transparent)
-      .borderRadius(KotoliaTheme.chipRadius)
+      .borderRadius(24)
       .border({ width: 1, color: this.color })
+      .height(48)
+      .constraintSize({ minWidth: 48 })
+      .textAlign(TextAlign.Center)
       .padding({
-        left: KotoliaTheme.spacingMd,
-        right: KotoliaTheme.spacingMd,
-        top: KotoliaTheme.spacingXs,
-        bottom: KotoliaTheme.spacingXs
+        left: KotoliaTheme.spacingLg,
+        right: KotoliaTheme.spacingLg
       })
+      .accessibilityText(this.label)
+      .accessibilityDescription(this.label)
       .onClick(() => {
         if (this.onTap) this.onTap();
       })

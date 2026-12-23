@@ -1,6 +1,6 @@
-// Time and size formatting utilities
+﻿// Time and size formatting utilities
 
-import ohosUrl from '@ohos.url';
+import { url as UrlKit } from '@kit.ArkTS';
 
 export class Format {
   // Format milliseconds to clock display
@@ -110,7 +110,7 @@ export class Format {
 export class WebAddress {
   static isValid(url: string): boolean {
     try {
-      const parsed = new ohosUrl.URL(url);
+      const parsed = new UrlKit.URL(url);
       return (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
              !parsed.username && !parsed.password;
     } catch {
@@ -128,7 +128,7 @@ export class WebAddress {
 
   static domain(url: string): string {
     try {
-      return new ohosUrl.URL(url).hostname;
+      return new UrlKit.URL(url).hostname;
     } catch {
       return '';
     }
@@ -144,3 +144,4 @@ export class WebAddress {
     return engines[engine] || engines['bing'];
   }
 }
+

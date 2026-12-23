@@ -1,31 +1,34 @@
-// Kotolia Theme - ArkUI design tokens matching Android Compose theme
+﻿// Kotolia Theme - ArkUI design tokens matching Android Compose theme
 
 export class KotoliaTheme {
   // Primary brand colors
-  static readonly primary: string = '#205FD5';
-  static readonly primaryDark: string = '#1748A6';
-  static readonly primaryLight: string = '#5B8EE6';
-  static readonly accent: string = '#FF9500';
+  static readonly primary: string = '#0F5CB0';
+  static readonly primaryDark: string = '#8CCBFF';
+  static readonly primaryLight: string = '#8CCBFF';
+  static readonly accent: string = '#C9402C';
 
   // Background colors
-  static readonly background: string = '#F4F6FB';
-  static readonly backgroundDark: string = '#000000';
+  static readonly background: string = '#F3F6FB';
+  static readonly backgroundDark: string = '#080E18';
   static readonly surface: string = '#FFFFFF';
-  static readonly surfaceDark: string = '#2A2A2A';
+  static readonly onPrimary: string = '#FFFFFF';
+  static readonly onSurface: string = '#0B1F38';
+  static readonly onSurfaceDark: string = '#EAF0F9';
+  static readonly surfaceDark: string = '#131C2A';
   static readonly cardBg: string = '#FFFFFF';
-  static readonly cardBgDark: string = '#333333';
+  static readonly cardBgDark: string = '#182334';
 
   // Text colors
-  static readonly textPrimary: string = '#1B1B1F';
-  static readonly textPrimaryDark: string = '#C6C6C8';
-  static readonly textSecondary: string = '#44464F';
-  static readonly textSecondaryDark: string = '#AAAAAA';
-  static readonly textHint: string = '#74777F';
-  static readonly textHintDark: string = '#777777';
+  static readonly textPrimary: string = '#0B1F38';
+  static readonly textPrimaryDark: string = '#EAF0F9';
+  static readonly textSecondary: string = '#536175';
+  static readonly textSecondaryDark: string = '#ADB9CA';
+  static readonly textHint: string = '#5C6779';
+  static readonly textHintDark: string = '#8495AD';
 
   // Divider
-  static readonly divider: string = '#E0E2E9';
-  static readonly dividerDark: string = '#444444';
+  static readonly divider: string = '#C5CFDD';
+  static readonly dividerDark: string = '#435064';
 
   // Status colors
   static readonly error: string = '#FF3B30';
@@ -46,21 +49,21 @@ export class KotoliaTheme {
   ];
 
   // Tab colors
-  static readonly tabActive: string = '#205FD5';
-  static readonly tabInactive: string = '#44464F';
+  static readonly tabActive: string = '#0F5CB0';
+  static readonly tabInactive: string = '#536175';
 
   // Overlay
   static readonly overlayBg: string = '#B3000000';
 
   // Bottom bar
   static readonly bottomBarBg: string = '#FFFFFF';
-  static readonly secondaryContainer: string = '#DCE9FF';
-  static readonly onSecondaryContainer: string = '#154EAE';
-  static readonly bottomBarBgDark: string = '#2A2A2A';
+  static readonly secondaryContainer: string = '#DCEBFA';
+  static readonly onSecondaryContainer: string = '#083870';
+  static readonly bottomBarBgDark: string = '#131C2A';
 
   // Progress
-  static readonly progressTrack: string = '#E0E2E9';
-  static readonly progressTrackDark: string = '#444444';
+  static readonly progressTrack: string = '#E7EDF6';
+  static readonly progressTrackDark: string = '#293950';
 
   // Font sizes
   static readonly titleLarge: number = 24;
@@ -206,7 +209,10 @@ export enum SettingsPage {
   Models = 'models',
   Cloud = 'cloud',
   Browsing = 'browsing',
+  MediaServers = 'mediaServers',
   Downloads = 'downloads',
   Diagnostics = 'diagnostics',
   About = 'about'
 }
+
+

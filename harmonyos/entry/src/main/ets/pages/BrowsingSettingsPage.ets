@@ -1,7 +1,6 @@
 // BrowsingSettingsPage - Browser and web video settings
 
 import { LibraryStore } from '../model/LibraryStore';
-import { UserScript } from '../model/DataTypes';
 import { I18n } from '../common/I18n';
 import { KotoliaTheme, SearchEngine } from '../common/Theme';
 import { PageHeader, GroupCard, SwitchRow } from '../common/Components';
@@ -111,38 +110,58 @@ export struct BrowsingSettingsPage {
             }
           }
 
+          // Browsing history
+          GroupCard({ title: I18n.text(this.store.currentLanguage, 'history') }) {
+            Column() {
+              Row() {
+                Text(I18n.text(this.store.currentLanguage, 'history'))
+                  .fontSize(KotoliaTheme.bodyMedium)
+                  .fontColor(KotoliaTheme.textPrimary)
+                  .layoutWeight(1)
+                Button(I18n.text(this.store.currentLanguage, 'clear'))
+                  .fontSize(KotoliaTheme.bodySmall)
+                  .fontColor(this.store.browseHistory.length > 0 ?
+                    KotoliaTheme.error : KotoliaTheme.textHint)
+                  .backgroundColor(Color.Transparent)
+                  .enabled(this.store.browseHistory.length > 0)
+                  .onClick(() => { this.store.clearBrowseHistory(); })
+              }
+              .width('100%')
+              .padding({ top: KotoliaTheme.spacingSm, bottom: KotoliaTheme.spacingSm })
+              .alignItems(VerticalAlign.Center)
+            }
+          }
+
           // Web video scripts
           GroupCard({ title: I18n.text(this.store.currentLanguage, 'webVideoScripts') }) {
             Column() {
-              if (this.store.userScripts.length === 0) {
-                Text(I18n.text(this.store.currentLanguage, 'noScripts'))
-                  .fontSize(KotoliaTheme.bodySmall)
-                  .fontColor(KotoliaTheme.textSecondary)
-              } else {
-                ForEach(this.store.userScripts, (script: UserScript) => {
-                  Row() {
-                    Column() {
-                      Text(script.name)
-                        .fontSize(KotoliaTheme.bodyMedium)
-                        .fontColor(KotoliaTheme.textPrimary)
-                      Text(script.domain)
-                        .fontSize(KotoliaTheme.caption)
-                        .fontColor(KotoliaTheme.textSecondary)
-                    }
-                    .alignItems(HorizontalAlign.Start)
-                    .layoutWeight(1)
+              Row() {
+                Column() {
+                  Text(I18n.text(this.store.currentLanguage, 'manageScripts'))
+                    .fontSize(KotoliaTheme.bodyMedium)
+                    .fontColor(KotoliaTheme.textPrimary)
+                  Text(this.store.userScripts.length === 0 ?
+                    I18n.text(this.store.currentLanguage, 'noScripts') :
+                    `${this.store.userScripts.length} ` +
+                      I18n.text(this.store.currentLanguage, 'scriptsInstalled'))
+                    .fontSize(KotoliaTheme.caption)
+                    .fontColor(KotoliaTheme.textSecondary)
+                    .margin({ top: 2 })
+                    .maxLines(2)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
 
-                    Toggle({ type: ToggleType.Switch, isOn: script.isEnabled })
-                      .selectedColor(KotoliaTheme.primary)
-                      .onChange((value: boolean) => {
-                        script.isEnabled = value;
-                        this.store.persistUserScripts();
-                      })
-                  }
-                  .width('100%')
-                  .padding({ top: KotoliaTheme.spacingSm, bottom: KotoliaTheme.spacingSm })
-                }, (script: UserScript) => script.id)
+                Image($r('sys.media.ohos_ic_public_arrow_right'))
+                  .width(KotoliaTheme.iconSmall)
+                  .height(KotoliaTheme.iconSmall)
+                  .fillColor(KotoliaTheme.textHint)
               }
+              .width('100%')
+              .padding({ top: KotoliaTheme.spacingSm, bottom: KotoliaTheme.spacingSm })
+              .alignItems(VerticalAlign.Center)
+              .onClick(() => { this.store.showSettings('userScripts'); })
             }
           }
         }

@@ -35,6 +35,13 @@ else()
     target_sources(kotolia PRIVATE core_fallback.cpp)
 endif()
 
+# Optional Go-built remote media library adapter (NAS / media servers).
+set(KOTOLIA_REMOTE_LIB "${KOTOLIA_LIBS_DIR}/libkotolia_remote.so")
+if(EXISTS "${KOTOLIA_REMOTE_LIB}")
+    target_link_libraries(kotolia PRIVATE ${KOTOLIA_REMOTE_LIB})
+    target_compile_definitions(kotolia PRIVATE KOTOLIA_HAS_REMOTE=1)
+endif()
+
 # Add compile definitions
 target_compile_definitions(kotolia PRIVATE
     _FILE_OFFSET_BITS=64

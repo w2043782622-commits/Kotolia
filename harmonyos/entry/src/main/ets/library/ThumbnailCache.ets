@@ -13,6 +13,18 @@ export class ThumbnailCache {
     return ThumbnailCache.frames.get(uri);
   }
 
+  static loadFile(path: string): Promise<image.PixelMap | null> {
+    const key = path.startsWith('file://') ? path : 'file://' + path;
+    const cached = ThumbnailCache.frames.get(key);
+    if (cached) {
+      return Promise.resolve(cached);
+    }
+    return ThumbnailCache.generate(key).then((frame: image.PixelMap | null) => {
+      if (frame) ThumbnailCache.frames.set(key, frame);
+      return frame;
+    }).catch(() => null);
+  }
+
   static load(uri: string): Promise<image.PixelMap | null> {
     const cached = ThumbnailCache.frames.get(uri);
     if (cached) {

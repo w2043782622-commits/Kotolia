@@ -26,6 +26,7 @@ export interface VideoItem {
   subtitleVersionCount: number;
   sourceTrackCount: number;
   importTimestamp: number;
+  captionPolicy?: string;
 }
 
 // Series (collection of related videos)
@@ -34,6 +35,7 @@ export interface Series {
   name: string;
   coverUri?: string;
   videoCount: number;
+  isFavorite: boolean;
   autoPlayNext: boolean;
   createdAt: number;
 }
@@ -229,6 +231,15 @@ export interface UserScript {
   createdAt: number;
 }
 
+// Remote media server (NAS) profile
+export interface ServerProfile {
+  id: string;
+  name: string;
+  address: string;
+  username: string;
+  token: string;
+}
+
 // Diagnostic event
 export interface DiagnosticEvent {
   timestamp: number;
@@ -262,6 +273,7 @@ export interface AppPreferences {
   longPressSpeed: number;
   doubleTapSeek: boolean;
   swipeSeek: boolean;
+  autoPlayNext: boolean;
   adBlockEnabled: boolean;
   inlinePlayerDefault: boolean;
   defaultSearchEngine: string;

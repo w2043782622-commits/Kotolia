@@ -1,4 +1,4 @@
-// Index - Main page with bottom tab navigation (Explore/Library/Settings)
+﻿// Index - Main page with bottom tab navigation (Explore/Library/Settings)
 // Matches Android Shell.kt architecture
 
 import { LibraryStore } from '../model/LibraryStore';
@@ -15,11 +15,17 @@ import { PlaybackSettingsPage } from './PlaybackSettingsPage';
 import { SubtitleSettingsPage } from './SubtitleSettingsPage';
 import { TranslationSettingsPage } from './TranslationSettingsPage';
 import { ModelSettingsPage } from './ModelSettingsPage';
+import { InstalledModelsPage } from './InstalledModelsPage';
 import { CloudSettingsPage } from './CloudSettingsPage';
 import { BrowsingSettingsPage } from './BrowsingSettingsPage';
+import { UserScriptsPage } from './UserScriptsPage';
+import { MediaServersPage } from './MediaServersPage';
 import { DownloadsPage } from './DownloadsPage';
 import { DiagnosticsPage } from './DiagnosticsPage';
 import { AboutPage } from './AboutPage';
+import { ModelLicensesPage } from './ModelLicensesPage';
+import { SeriesDetailPage } from './SeriesDetailPage';
+import { CoverEditorPage } from './CoverEditorPage';
 import { pageFade, overlayFade } from '../common/Motion';
 
 @Entry
@@ -28,15 +34,26 @@ struct Index {
   @Local store: LibraryStore = new LibraryStore();
   @Local bottomInset: number = 0;
 
+
   aboutToAppear(): void {
     this.bottomInset = Number(AppStorage.get<number>('bottomInset') ?? 0);
     this.store.initPreferences(getContext(this));
     this.store.loadLibrary();
-    this.store.loadModels();
-    this.store.loadCloudProfiles();
+    setTimeout(() => {
+      this.store.loadModels();
+      this.store.loadCloudProfiles();
+    }, 120);
   }
 
   onBackPress(): boolean {
+    if (this.store.coverEditorVideoId !== '') {
+      this.store.coverEditorVideoId = '';
+      return true;
+    }
+    if (this.store.seriesDetailId !== '') {
+      this.store.seriesDetailId = '';
+      return true;
+    }
     if (this.store.isPlaybackVisible) {
       this.store.hidePlayback();
       return true;
@@ -84,9 +101,28 @@ struct Index {
         BrowserPage({ store: this.store }).transition(overlayFade())
       }
 
-      // Playback stays on top of every other surface.
-      if (this.store.isPlaybackVisible) {
-        PlaybackPage({ store: this.store }).transition(overlayFade())
+      if (this.store.seriesDetailId !== '') {
+        SeriesDetailPage({
+          store: this.store,
+          seriesId: this.store.seriesDetailId,
+          onBack: () => { this.store.seriesDetailId = ''; }
+        }).transition(overlayFade())
+      }
+
+      if (this.store.coverEditorVideoId !== '') {
+        CoverEditorPage({
+          store: this.store,
+          videoId: this.store.coverEditorVideoId,
+          onBack: () => { this.store.coverEditorVideoId = ''; }
+        }).transition(overlayFade())
+      }
+
+      // Playback stays on top of every other surface. Once a video has been
+      // opened it stays mounted (hidden) so the player engine and video surface
+      // are reused instead of re-created on every open/close cycle.
+      if (this.store.currentVideo !== null || this.store.isPlaybackVisible) {
+        PlaybackPage({ store: this.store })
+          .visibility(this.store.isPlaybackVisible ? Visibility.Visible : Visibility.None)
       }
 
       // Transient messages must stay visible above every surface.
@@ -120,6 +156,14 @@ struct Index {
       DiagnosticsPage({ store: this.store }).transition(pageFade())
     } else if (this.store.currentSettingsPage === SettingsPageType.About) {
       AboutPage({ store: this.store }).transition(pageFade())
+    } else if (this.store.currentSettingsPage === 'modelLicenses') {
+      ModelLicensesPage({ store: this.store }).transition(pageFade())
+    } else if (this.store.currentSettingsPage === 'installedModels') {
+      InstalledModelsPage({ store: this.store }).transition(pageFade())
+    } else if (this.store.currentSettingsPage === 'userScripts') {
+      UserScriptsPage({ store: this.store }).transition(pageFade());
+    } else if (this.store.currentSettingsPage === SettingsPageType.MediaServers) {
+      MediaServersPage({ store: this.store }).transition(pageFade());
     }
   }
 
@@ -176,20 +220,33 @@ struct Index {
         .margin({ top: KotoliaTheme.spacingXs })
     }
     .layoutWeight(1)
-    .height(KotoliaTheme.tabHeight)
+    .height(64)
     .justifyContent(FlexAlign.Center)
+    .accessibilityGroup(true)
+    .accessibilityText(I18n.text(this.store.currentLanguage, labelKey))
+    .accessibilityDescription(I18n.text(this.store.currentLanguage, labelKey))
     .onClick(() => this.store.setTab(tab))
   }
 
   @Builder
   BottomBar() {
     Row() {
-      this.NavItem($r('sys.symbol.compass'), 'explore', MainTab.Explore)
-      this.NavItem($r('sys.symbol.video'), 'library', MainTab.Library)
-      this.NavItem($r('sys.symbol.gearshape'), 'settings', MainTab.Settings)
+      Row() {
+        this.NavItem($r('sys.symbol.compass'), 'explore', MainTab.Explore)
+        this.NavItem($r('sys.symbol.video'), 'library', MainTab.Library)
+        this.NavItem($r('sys.symbol.gearshape'), 'settings', MainTab.Settings)
+      }
+      .constraintSize({ maxWidth: 440 })
+      .height(64)
+      .borderRadius(32)
+      .backgroundColor(KotoliaTheme.bottomBarBg)
+      .backgroundBlurStyle(BlurStyle.Thick)
+      .shadow({ radius: 24, color: '#22000000', offsetY: 8 })
+      .clip(true)
     }
     .width('100%')
-    .height(KotoliaTheme.tabHeight)
-    .backgroundColor(KotoliaTheme.bottomBarBg)
+    .padding({ left: 24, right: 24, top: 8, bottom: 8 })
+    .justifyContent(FlexAlign.Center)
   }
 }
+

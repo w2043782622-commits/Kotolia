@@ -1,11 +1,11 @@
-// LibraryStore - Central state management for Kotolia HarmonyOS
+﻿// LibraryStore - Central state management for Kotolia HarmonyOS
 // Matches Android LibraryStore.kt architecture
 
 import {
   VideoItem, Series, Folder, SubtitleCue, SubtitleVersion, SourceTrack,
   ModelInfo, ModelPack, CloudProfile, DownloadTask, BrowserTab,
   Bookmark, BookmarkFolder, PlayHistoryEntry, BrowseHistoryEntry,
-  WebVideo, WebSubtitle, UserScript, AppPreferences, TaskInfo,
+  WebVideo, WebSubtitle, UserScript, ServerProfile, AppPreferences, TaskInfo,
   ImportStatus, ToastMessage, CaptionStatus, FilmSettings,
   DiagnosticEvent
 } from './DataTypes';
@@ -19,6 +19,9 @@ import { common } from '@kit.AbilityKit';
 import { http } from '@kit.NetworkKit';
 import { picker } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
+import { image } from '@kit.ImageKit';
+import { media } from '@kit.MediaKit';
+import { DownloadPlayback, CoreLike, DownloadPlaybackOptions } from '../playback/DownloadPlayback';
 
 interface CueSaveRow {
   start: number;
@@ -35,6 +38,15 @@ export class LibraryStore {
   @Trace currentTab: MainTab = MainTab.Library;
   @Trace isPlaybackVisible: boolean = false;
   @Trace isBrowserVisible: boolean = false;
+  @Trace seriesDetailId: string = '';
+  @Trace coverEditorVideoId: string = '';
+  @Trace coverRevision: number = 0;
+  @Trace edgePlayActive: boolean = false;
+  private edgeSession: DownloadPlayback | null = null;
+  private edgeSource: string = '';
+  private edgeEndpoint: string = '';
+  private downloadClients: Map<string, http.HttpRequest> = new Map();
+  private cancelledDownloads: Set<string> = new Set();
   @Trace currentSettingsPage: string = '';
   @Trace isSettingsVisible: boolean = false;
   @Trace isSubtitlePanelVisible: boolean = false;
@@ -66,6 +78,12 @@ export class LibraryStore {
   @Trace subtitleCues: SubtitleCue[] = [];
   @Trace currentSubtitleVersionId: string = '';
   @Trace subtitleVersions: SubtitleVersion[] = [];
+  @Trace subtitleTranslations: SubtitleVersion[] = [];
+  @Trace currentTranslationId: string = '';
+  @Trace subtitleOffsetMs: number = 0;
+  @Trace subtitleCaptionRanges: number = 0;
+  @Trace subtitlePlaybackAction: string = 'none';
+  @Trace subtitleNeedsTranslation: boolean = false;
   @Trace sourceTracks: SourceTrack[] = [];
   @Trace currentCueIndex: number = -1;
   @Trace captionStatus: CaptionStatus = {
@@ -91,6 +109,7 @@ export class LibraryStore {
 
   // Cloud translation
   @Trace cloudProfiles: CloudProfile[] = [];
+  @Trace serverProfiles: ServerProfile[] = [];
   @Trace isCloudEnabled: boolean = false;
   @Trace isCloudPaused: boolean = false;
 
@@ -139,6 +158,7 @@ export class LibraryStore {
     longPressSpeed: 2.0,
     doubleTapSeek: true,
     swipeSeek: true,
+    autoPlayNext: true,
     adBlockEnabled: true,
     inlinePlayerDefault: false,
     defaultSearchEngine: SearchEngine.Bing,
@@ -163,6 +183,8 @@ export class LibraryStore {
   private coreClient: CoreClient = CoreClient.getInstance();
   private prefs: preferences.Preferences | null = null;
   private appContext: common.Context | null = null;
+  private captionPollTimer: number = -1;
+  private captionPollTicks: number = 0;
 
   initPreferences(context: common.Context): void {
     this.appContext = context;
@@ -203,6 +225,7 @@ export class LibraryStore {
             });
           } catch (e) { /* ignore corrupt scripts */ }
         }
+        this.loadServerProfiles();
       })
       .catch(() => { /* preferences unavailable */ });
   }
@@ -234,6 +257,196 @@ export class LibraryStore {
       this.prefs.flush();
     } catch (e) { /* ignore persistence failure */ }
   }
+
+  // ===== Remote media servers =====
+
+  loadServerProfiles(): void {
+    const raw = this.storedString('serverProfiles', '');
+    if (raw === '') {
+      this.serverProfiles = [];
+      return;
+    }
+    try {
+      const list = JSON.parse(raw) as Record<string, Object>[];
+      this.serverProfiles = list.map((item: Record<string, Object>) => {
+        const profile: ServerProfile = {
+          id: String(item['id'] ?? ''),
+          name: String(item['name'] ?? ''),
+          address: String(item['address'] ?? ''),
+          username: String(item['username'] ?? ''),
+          token: String(item['token'] ?? '')
+        };
+        return profile;
+      });
+    } catch (e) {
+      this.serverProfiles = [];
+    }
+  }
+
+  private persistServerProfiles(): void {
+    if (!this.prefs) return;
+    try {
+      this.prefs.putSync('serverProfiles', JSON.stringify(this.serverProfiles));
+      this.prefs.flush();
+    } catch (e) { /* ignore persistence failure */ }
+  }
+
+  addServerProfile(name: string, address: string, username: string, token: string): string {
+    if (name.trim() === '' || address.trim() === '') {
+      this.showToast('Name and address are required', 'error');
+      return '';
+    }
+    const profile: ServerProfile = {
+      id: 'server:' + Date.now().toString(),
+      name: name.trim(),
+      address: address.trim(),
+      username: username.trim(),
+      token: token
+    };
+    this.serverProfiles = this.serverProfiles.concat([profile]);
+    this.persistServerProfiles();
+    this.showToast('Media server saved', 'success');
+    return profile.id;
+  }
+
+  updateServerProfile(id: string, name: string, address: string, username: string, token: string): void {
+    if (name.trim() === '' || address.trim() === '') {
+      this.showToast('Name and address are required', 'error');
+      return;
+    }
+    this.serverProfiles = this.serverProfiles.map((profile: ServerProfile) => {
+      if (profile.id !== id) return profile;
+      const updated: ServerProfile = {
+        id: profile.id,
+        name: name.trim(),
+        address: address.trim(),
+        username: username.trim(),
+        token: token
+      };
+      return updated;
+    });
+    this.persistServerProfiles();
+    this.showToast('Media server updated', 'success');
+  }
+
+  removeServerProfile(id: string): void {
+    this.serverProfiles = this.serverProfiles.filter((profile: ServerProfile) => profile.id !== id);
+    this.persistServerProfiles();
+    this.showToast('Media server removed', 'info');
+  }
+
+  browseServer(profile: ServerProfile): void {
+    let url = profile.address.trim();
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      url = 'http://' + url;
+    }
+    this.showBrowser(url);
+  }
+
+  private validUserScript(name: string, domain: string, code: string): boolean {
+    return name.trim() !== '' && domain.trim() !== '' && code.trim() !== '';
+  }
+
+  addUserScript(name: string, domain: string, code: string, isTrusted: boolean): string {
+    if (!this.validUserScript(name, domain, code)) {
+      this.showToast('Name, domain and code are required', 'error');
+      return '';
+    }
+    const now = Date.now();
+    let id = 'script:' + now.toString();
+    let suffix = 1;
+    let exists = true;
+    while (exists) {
+      exists = false;
+      for (let i = 0; i < this.userScripts.length; i++) {
+        if (this.userScripts[i].id === id) {
+          exists = true;
+          break;
+        }
+      }
+      if (exists) {
+        id = 'script:' + now.toString() + ':' + suffix.toString();
+        suffix++;
+      }
+    }
+    const script: UserScript = {
+      id: id,
+      name: name.trim(),
+      domain: domain.trim(),
+      code: code,
+      isEnabled: false,
+      isTrusted: isTrusted,
+      createdAt: now
+    };
+    this.userScripts = this.userScripts.concat([script]);
+    this.persistUserScripts();
+    return id;
+  }
+
+  updateUserScript(id: string, name: string, domain: string, code: string, isTrusted: boolean): void {
+    if (!this.validUserScript(name, domain, code)) {
+      this.showToast('Name, domain and code are required', 'error');
+      return;
+    }
+    let found = false;
+    this.userScripts = this.userScripts.map((script: UserScript) => {
+      if (script.id !== id) return script;
+      found = true;
+      const updated: UserScript = {
+        id: script.id,
+        name: name.trim(),
+        domain: domain.trim(),
+        code: code,
+        isEnabled: script.isEnabled,
+        isTrusted: isTrusted,
+        createdAt: script.createdAt
+      };
+      return updated;
+    });
+    if (found) this.persistUserScripts();
+  }
+
+  removeUserScript(id: string): void {
+    const next = this.userScripts.filter((script: UserScript) => script.id !== id);
+    if (next.length === this.userScripts.length) return;
+    this.userScripts = next;
+    this.persistUserScripts();
+  }
+
+  setUserScriptEnabled(id: string, enabled: boolean): void {
+    this.userScripts = this.userScripts.map((script: UserScript) => {
+      if (script.id !== id) return script;
+      const updated: UserScript = {
+        id: script.id,
+        name: script.name,
+        domain: script.domain,
+        code: script.code,
+        isEnabled: enabled,
+        isTrusted: script.isTrusted,
+        createdAt: script.createdAt
+      };
+      return updated;
+    });
+    this.persistUserScripts();
+  }
+
+  toggleUserScriptTrust(id: string): void {
+    this.userScripts = this.userScripts.map((script: UserScript) => {
+      if (script.id !== id) return script;
+      const updated: UserScript = {
+        id: script.id,
+        name: script.name,
+        domain: script.domain,
+        code: script.code,
+        isEnabled: script.isEnabled,
+        isTrusted: !script.isTrusted,
+        createdAt: script.createdAt
+      };
+      return updated;
+    });
+    this.persistUserScripts();
+  }
+
   private persistActiveModels(): void {
     if (!this.prefs) return;
     try {
@@ -283,6 +496,7 @@ export class LibraryStore {
     this.preferences.longPressSpeed = this.prefNumber(p, 'longPressSpeed', this.preferences.longPressSpeed);
     this.preferences.doubleTapSeek = this.prefBoolean(p, 'doubleTapSeek', this.preferences.doubleTapSeek);
     this.preferences.swipeSeek = this.prefBoolean(p, 'swipeSeek', this.preferences.swipeSeek);
+    this.preferences.autoPlayNext = this.prefBoolean(p, 'autoPlayNext', this.preferences.autoPlayNext);
     this.preferences.adBlockEnabled = this.prefBoolean(p, 'adBlockEnabled', this.preferences.adBlockEnabled);
     this.preferences.inlinePlayerDefault = this.prefBoolean(p, 'inlinePlayerDefault', this.preferences.inlinePlayerDefault);
     this.preferences.defaultSearchEngine = this.prefString(p, 'defaultSearchEngine', this.preferences.defaultSearchEngine);
@@ -310,13 +524,54 @@ export class LibraryStore {
   showPlayback(videoId: string): void {
     this.currentVideoId = videoId;
     this.currentVideo = this.videos.find(v => v.id === videoId) || null;
+    const duration = this.currentVideo !== null ? this.currentVideo.durationMs : 0;
+    let resume = this.currentVideo !== null ? this.currentVideo.lastPlayedPositionMs : 0;
+    if (!Number.isFinite(resume) || resume < 0) resume = 0;
+    if (duration > 0 && resume > duration - 1000) resume = 0;
+    this.playbackPositionMs = resume;
+    this.playbackDurationMs = duration;
+    this.updateCurrentCueIndex();
     this.isPlaybackVisible = true;
   }
 
   hidePlayback(): void {
+    this.savePlaybackPosition();
     this.isPlaybackVisible = false;
     this.isPlaying = false;
     this.isFullscreen = false;
+  }
+
+  savePlaybackPosition(): void {
+    if (this.currentVideoId === '' || this.currentVideo === null) return;
+    const position = Math.max(0, this.playbackPositionMs);
+    const video = this.videos.find(v => v.id === this.currentVideoId);
+    if (video !== undefined) video.lastPlayedPositionMs = position;
+    if (this.currentVideo !== null) this.currentVideo.lastPlayedPositionMs = position;
+    try {
+      this.coreClient.call(this.coreClient.buildRequest('position', {
+        'id': this.currentVideoId,
+        'position': position,
+        'duration': this.playbackDurationMs
+      }));
+    } catch (e) { /* ignore */ }
+  }
+
+  showSeriesDetail(seriesId: string): void {
+    if (seriesId === '') return;
+    this.seriesDetailId = seriesId;
+  }
+
+  hideSeriesDetail(): void {
+    this.seriesDetailId = '';
+  }
+
+  showCoverEditor(videoId: string): void {
+    if (videoId === '') return;
+    this.coverEditorVideoId = videoId;
+  }
+
+  hideCoverEditor(): void {
+    this.coverEditorVideoId = '';
   }
 
   showBrowser(url?: string): void {
@@ -624,6 +879,22 @@ export class LibraryStore {
     this.showPlayback(videoId);
     this.isPlaying = true;
     this.loadSubtitles(videoId);
+    this.maybeAutoGenerate(videoId);
+  }
+
+  private maybeAutoGenerate(videoId: string): void {
+    if (this.subtitleCues.length > 0) return;
+    if (this.captionStatus.isGenerating || this.captionStatus.isTranslating) return;
+    let policy = 'inherit';
+    if (this.currentVideo !== null) policy = this.currentVideo.captionPolicy ?? 'inherit';
+    else {
+      const found = this.videos.filter((video: VideoItem) => video.id === videoId);
+      if (found.length > 0) policy = found[0].captionPolicy ?? 'inherit';
+    }
+    const enabled = policy === 'on' ||
+      (policy === 'inherit' && this.preferences.autoGenerateSubtitles);
+    if (!enabled) return;
+    this.generateSubtitles(videoId, 'auto', this.preferences.speakerSeparation);
   }
 
   getEpisodes(): VideoItem[] {
@@ -647,12 +918,17 @@ export class LibraryStore {
     return true;
   }
 
-  renameMedia(videoId: string, title: string): void {
+  renameMedia(videoId: string, name: string): void {
     try {
-      this.coreClient.call(this.coreClient.buildRequest('renameMedia', {
-        'id': videoId, 'title': title
+      const response = this.coreClient.call(this.coreClient.buildRequest('renameMedia', {
+        'id': videoId, 'name': name
       }));
+      if (this.coreClient.hasError(this.coreClient.parseResponse(response))) {
+        this.showToast('Failed to rename video', 'error');
+        return;
+      }
       this.loadLibrary();
+      this.showToast('Renamed', 'success');
     } catch (e) {
       this.showToast('Failed to rename video', 'error');
     }
@@ -660,9 +936,14 @@ export class LibraryStore {
 
   deleteMedia(videoId: string): void {
     try {
-      this.coreClient.call(this.coreClient.buildRequest('delete', { 'id': videoId }));
-      this.videos = this.videos.filter((item: VideoItem) => item.id !== videoId);
+      const response = this.coreClient.call(this.coreClient.buildRequest('delete', { 'id': videoId }));
+      if (this.coreClient.hasError(this.coreClient.parseResponse(response))) {
+        this.showToast('Failed to remove video', 'error');
+        return;
+      }
       if (this.currentVideoId === videoId) this.hidePlayback();
+      this.loadLibrary();
+      this.showToast('Video removed', 'info');
     } catch (e) {
       this.showToast('Failed to remove video', 'error');
     }
@@ -674,6 +955,7 @@ export class LibraryStore {
         'id': videoId, 'folder': folderId
       }));
       this.loadLibrary();
+      this.showToast('Moved', 'success');
     } catch (e) {
       this.showToast('Failed to move video', 'error');
     }
@@ -683,23 +965,70 @@ export class LibraryStore {
     try {
       this.coreClient.call(this.coreClient.buildRequest('seriesDetach', { 'id': videoId }));
       this.loadLibrary();
+      this.showToast('Removed from series', 'info');
     } catch (e) {
       this.showToast('Failed to detach episode', 'error');
     }
   }
 
+  private applyForEach(ids: string[], op: string,
+    paramsFor: (id: string) => Record<string, Object>): boolean {
+    let failed = 0;
+    for (let i = 0; i < ids.length; i++) {
+      try {
+        const response = this.coreClient.call(
+          this.coreClient.buildRequest(op, paramsFor(ids[i])));
+        if (this.coreClient.hasError(this.coreClient.parseResponse(response))) failed++;
+      } catch (e) {
+        failed++;
+      }
+    }
+    return failed === 0;
+  }
+
+  deleteMediaBatch(ids: string[]): void {
+    const ok = this.applyForEach(ids, 'delete', (id: string) => {
+      const params: Record<string, Object> = { 'id': id };
+      return params;
+    });
+    if (this.currentVideoId !== '' && ids.indexOf(this.currentVideoId) >= 0) this.hidePlayback();
+    this.loadLibrary();
+    this.showToast(ok ? 'Videos removed' : 'Some videos could not be removed',
+      ok ? 'info' : 'error');
+  }
+
+  moveMediaBatch(ids: string[], folderId: string): void {
+    const ok = this.applyForEach(ids, 'moveMedia', (id: string) => {
+      const params: Record<string, Object> = { 'id': id, 'folder': folderId };
+      return params;
+    });
+    this.loadLibrary();
+    this.showToast(ok ? 'Moved' : 'Some videos could not be moved', ok ? 'success' : 'error');
+  }
+
+  favoriteBatch(ids: string[]): void {
+    const ok = this.applyForEach(ids, 'favorite', (id: string) => {
+      const params: Record<string, Object> = { 'id': id };
+      return params;
+    });
+    this.loadLibrary();
+    if (!ok) this.showToast('Some favorites could not be updated', 'error');
+  }
+
+  detachFromSeriesBatch(ids: string[]): void {
+    const ok = this.applyForEach(ids, 'seriesDetach', (id: string) => {
+      const params: Record<string, Object> = { 'id': id };
+      return params;
+    });
+    this.loadLibrary();
+    this.showToast(ok ? 'Removed from series' : 'Some episodes could not be detached',
+      ok ? 'info' : 'error');
+  }
+
   updatePlaybackPosition(positionMs: number): void {
     this.playbackPositionMs = positionMs;
     this.updateCurrentCueIndex();
-    if (this.currentVideoId !== '') {
-      try {
-        this.coreClient.call(this.coreClient.buildRequest('position', {
-          'id': this.currentVideoId,
-          'position': positionMs,
-          'duration': this.playbackDurationMs
-        }));
-      } catch (e) { /* ignore */ }
-    }
+    if (this.currentVideo !== null) this.currentVideo.lastPlayedPositionMs = positionMs;
   }
 
   updatePlaybackDuration(durationMs: number): void {
@@ -707,6 +1036,9 @@ export class LibraryStore {
   }
 
   setPlaying(playing: boolean): void {
+    if (this.isPlaying && !playing) {
+      this.savePlaybackPosition();
+    }
     this.isPlaying = playing;
   }
 
@@ -736,13 +1068,17 @@ export class LibraryStore {
 
   // ===== Subtitles =====
 
-  loadSubtitles(videoId: string, run: string = ''): void {
+  loadSubtitles(videoId: string, run: string = '', translation: string = ''): void {
     try {
-      const request = this.coreClient.buildRequest('studio', {
+      const params: Record<string, Object> = {
         'id': videoId,
         'run': run,
         'target': this.preferences.translationTarget
-      });
+      };
+      if (translation !== '') {
+        params['translation'] = translation;
+      }
+      const request = this.coreClient.buildRequest('studio', params);
       const response = this.coreClient.call(request);
       const parsed = this.coreClient.parseResponse(response);
       if (this.coreClient.hasError(parsed)) {
@@ -753,18 +1089,40 @@ export class LibraryStore {
       }
       const selectedRun = String(parsed['run'] ?? '');
       this.currentSubtitleVersionId = selectedRun;
+      this.currentTranslationId = String(parsed['translation'] ?? '');
+      this.subtitleOffsetMs = Number(parsed['offset'] ?? 0);
+      this.subtitlePlaybackAction = String(parsed['playbackAction'] ?? 'none');
+      this.subtitleNeedsTranslation = Boolean(parsed['needsTranslation'] ?? false);
+      const ranges = parsed['captionRanges'];
+      this.subtitleCaptionRanges = Array.isArray(ranges) ?
+        (ranges as Record<string, Object>[]).length : 0;
       const runs = this.toRecords(parsed['runs']);
       this.subtitleVersions = runs.map((r: Record<string, Object>) => {
         const version: SubtitleVersion = {
           id: String(r['id'] ?? ''),
           videoId: videoId,
           name: String(r['name'] ?? ''),
-          language: this.preferences.translationTarget,
+          language: '',
           isGenerated: true,
           isImported: false,
           isManualEdit: false,
           cueCount: 0,
           createdAt: Number(r['created_at'] ?? 0)
+        };
+        return version;
+      });
+      const translations = this.toRecords(parsed['versions']);
+      this.subtitleTranslations = translations.map((t: Record<string, Object>) => {
+        const version: SubtitleVersion = {
+          id: String(t['id'] ?? ''),
+          videoId: videoId,
+          name: String(t['name'] ?? ''),
+          language: String(t['target_lang'] ?? ''),
+          isGenerated: true,
+          isImported: false,
+          isManualEdit: false,
+          cueCount: 0,
+          createdAt: 0
         };
         return version;
       });
@@ -787,6 +1145,7 @@ export class LibraryStore {
     } catch (e) {
       this.subtitleCues = [];
       this.subtitleVersions = [];
+      this.subtitleTranslations = [];
       this.sourceTracks = [];
     }
   }
@@ -794,6 +1153,201 @@ export class LibraryStore {
   selectSubtitleVersion(videoId: string, run: string): void {
     this.currentSubtitleVersionId = run;
     this.loadSubtitles(videoId, run);
+  }
+
+  selectSubtitleTranslation(videoId: string, translationId: string): void {
+    this.currentTranslationId = translationId;
+    this.loadSubtitles(videoId, this.currentSubtitleVersionId, translationId);
+  }
+
+  deleteSubtitleRun(): void {
+    if (this.currentVideoId === '' || this.currentSubtitleVersionId === '') return;
+    const params: Record<string, Object> = {
+      'id': this.currentVideoId,
+      'run': this.currentSubtitleVersionId,
+      'target': this.preferences.translationTarget
+    };
+    this.runStudioAction('deleteRun', params, 'Subtitle version deleted');
+  }
+
+  deleteSubtitleTranslation(): void {
+    if (this.currentVideoId === '' || this.currentTranslationId === '') return;
+    const params: Record<string, Object> = {
+      'id': this.currentVideoId,
+      'run': this.currentSubtitleVersionId,
+      'translation': this.currentTranslationId,
+      'target': this.preferences.translationTarget
+    };
+    this.runStudioAction('deleteTranslation', params, 'Translation deleted');
+  }
+
+  applySubtitleOffset(offsetMs: number): void {
+    if (this.currentVideoId === '' || this.currentSubtitleVersionId === '') return;
+    const params: Record<string, Object> = {
+      'id': this.currentVideoId,
+      'run': this.currentSubtitleVersionId,
+      'offset': Math.round(offsetMs),
+      'target': this.preferences.translationTarget
+    };
+    this.runStudioAction('offset', params, 'Timing updated');
+  }
+
+  clearSubtitleTranslation(): void {
+    if (this.currentVideoId === '' || this.currentTranslationId === '') return;
+    const params: Record<string, Object> = {
+      'id': this.currentVideoId,
+      'run': this.currentSubtitleVersionId,
+      'translation': this.currentTranslationId,
+      'target': this.preferences.translationTarget
+    };
+    this.runStudioAction('clearTranslation', params, 'Translation cleared');
+  }
+
+  private runStudioAction(op: string, params: Record<string, Object>, message: string): void {
+    try {
+      const response = this.coreClient.call(this.coreClient.buildRequest(op, params));
+      const parsed = this.coreClient.parseResponse(response);
+      if (this.coreClient.hasError(parsed)) {
+        const err = this.coreClient.getError(parsed);
+        this.showToast(err ? err.message : 'Action failed', 'error');
+        return;
+      }
+      this.loadSubtitles(this.currentVideoId);
+      this.showToast(message, 'success');
+    } catch (e) {
+      this.showToast('Action failed', 'error');
+    }
+  }
+
+  setCaptionPolicy(videoId: string, mode: string): void {
+    try {
+      const response = this.coreClient.call(this.coreClient.buildRequest('captionPolicy', {
+        'id': videoId, 'mode': mode
+      }));
+      if (this.coreClient.hasError(this.coreClient.parseResponse(response))) {
+        this.showToast('Failed to save setting', 'error');
+        return;
+      }
+      const found = this.videos.filter((video: VideoItem) => video.id === videoId);
+      if (found.length > 0) found[0].captionPolicy = mode;
+      if (this.currentVideo !== null && this.currentVideo.id === videoId) {
+        this.currentVideo.captionPolicy = mode;
+      }
+    } catch (e) {
+      this.showToast('Failed to save setting', 'error');
+    }
+  }
+
+  loadSourceTracks(videoId: string): void {
+    this.sourceTracks = [];
+    try {
+      const response = this.coreClient.call(this.coreClient.buildRequest('embeddedTracks', {
+        'id': videoId, 'target': this.preferences.translationTarget
+      }));
+      const parsed = this.coreClient.parseResponse(response);
+      if (this.coreClient.hasError(parsed)) return;
+      const tracks = this.toRecords(parsed['tracks']);
+      this.sourceTracks = tracks.map((t: Record<string, Object>) => {
+        const track: SourceTrack = {
+          id: String(t['index'] ?? ''),
+          videoId: videoId,
+          language: String(t['language'] ?? ''),
+          type: Number(t['picture'] ?? 0) === 1 ? 'image' : 'text',
+          isDefault: false,
+          isSelected: false
+        };
+        return track;
+      });
+    } catch (e) {
+      this.sourceTracks = [];
+    }
+    const video = this.videos.find(v => v.id === videoId);
+    if (video !== undefined) this.discoverHlsTracks(video);
+  }
+
+  private async discoverHlsTracks(video: VideoItem): Promise<void> {
+    const source = video.uri;
+    if (source.indexOf('.m3u8') < 0) return;
+    const text = await this.fetchText(source);
+    if (text === '') return;
+    const parsed = this.coreClient.parseResponse(this.coreClient.call(
+      this.coreClient.buildRequest('playlist', { 'content': text, 'inspectLive': false })));
+    if (this.coreClient.hasError(parsed)) return;
+    const tracks = this.toRecords(parsed['subtitleTracks']);
+    const extra: SourceTrack[] = [];
+    for (let i = 0; i < tracks.length; i++) {
+      const url = this.resolveHlsUrl(source, String(tracks[i]['url'] ?? ''));
+      if (url === '') continue;
+      extra.push({
+        id: 'hls:' + url,
+        videoId: video.id,
+        language: String(tracks[i]['language'] ?? ''),
+        type: 'text',
+        isDefault: Boolean(tracks[i]['default'] ?? false),
+        isSelected: false
+      });
+    }
+    if (extra.length > 0 && this.currentVideoId === video.id) {
+      this.sourceTracks = this.sourceTracks.concat(extra);
+    }
+  }
+
+  chooseSourceTrack(track: SourceTrack): void {
+    if (this.currentVideoId === '') return;
+    if (track.id.startsWith('hls:')) {
+      const url = track.id.substring(4);
+      const videoId = this.currentVideoId;
+      this.fetchText(url).then((content: string) => {
+        if (content !== '') this.importSubtitleText(videoId, content);
+      });
+      return;
+    }
+    if (track.type === 'image') {
+      this.showToast('Bitmap subtitle tracks are not supported', 'info');
+      return;
+    }
+    try {
+      const response = this.coreClient.call(this.coreClient.buildRequest('embeddedTracks', {
+        'id': this.currentVideoId,
+        'index': Number(track.id),
+        'manualTrack': true,
+        'target': this.preferences.translationTarget
+      }));
+      const parsed = this.coreClient.parseResponse(response);
+      if (this.coreClient.hasError(parsed) || Boolean(parsed['saved']) === false) {
+        const err = this.coreClient.getError(parsed);
+        this.showToast(err ? err.message : 'Failed to read track', 'error');
+        return;
+      }
+      this.loadSubtitles(this.currentVideoId);
+      this.showToast('Subtitle track imported', 'success');
+    } catch (e) {
+      this.showToast('Failed to read track', 'error');
+    }
+  }
+
+  importSubtitleText(videoId: string, content: string): void {
+    try {
+      const response = this.coreClient.call(this.coreClient.buildRequest('import', {
+        'id': videoId,
+        'target': this.preferences.translationTarget,
+        'content': content
+      }));
+      const parsed = this.coreClient.parseResponse(response);
+      if (this.coreClient.hasError(parsed)) {
+        const err = this.coreClient.getError(parsed);
+        this.showToast(err ? err.message : 'Import failed', 'error');
+        return;
+      }
+      this.loadSubtitles(videoId);
+      this.showToast('Subtitles imported', 'success');
+    } catch (e) {
+      this.showToast('Import failed', 'error');
+    }
+  }
+
+  regenerateSubtitles(videoId: string): void {
+    this.generateSubtitles(videoId, 'auto', this.preferences.speakerSeparation, true);
   }
 
   updateCurrentCueIndex(): void {
@@ -821,7 +1375,7 @@ export class LibraryStore {
   }
 
   generateSubtitles(videoId: string, language: string,
-                    speakerSeparation: boolean): void {
+                    speakerSeparation: boolean, fresh: boolean = false): void {
     console.info('[Kotolia] asr start id=' + videoId);
     this.captionStatus = {
       isGenerating: true,
@@ -831,14 +1385,17 @@ export class LibraryStore {
       windowReady: this.captionStatus.windowReady,
       statusText: 'Preparing subtitles...'
     };
-    this.coreClient.callAsync(this.coreClient.buildRequest('asr', {
+    const params: Record<string, Object> = {
       'id': videoId,
       'model': this.activeAsrModelId,
       'vad': this.activeVadModelId,
       'target': this.preferences.translationTarget,
       'language': language,
       'separation': speakerSeparation
-    })).then((response: string) => {
+    };
+    if (fresh) params['edition'] = 'fresh-' + Date.now().toString();
+    this.startCaptionPolling();
+    this.coreClient.callAsync(this.coreClient.buildRequest('asr', params)).then((response: string) => {
       const parsed = this.coreClient.parseResponse(response);
       if (this.coreClient.hasError(parsed)) {
         const err = this.coreClient.getError(parsed);
@@ -888,6 +1445,7 @@ export class LibraryStore {
       windowReady: this.captionStatus.windowReady,
       statusText: 'Translating...'
     };
+    this.startCaptionPolling();
     this.coreClient.callAsync(this.coreClient.buildRequest('translate', {
       'id': videoId,
       'run': versionId !== '' ? versionId : this.currentSubtitleVersionId,
@@ -934,10 +1492,58 @@ export class LibraryStore {
     });
   }
 
+  private startCaptionPolling(): void {
+    if (this.captionPollTimer >= 0) return;
+    this.captionPollTicks = 0;
+    this.captionPollTimer = setInterval(() => {
+      this.pollCaptionStatus();
+    }, 500);
+  }
+
+  private stopCaptionPolling(): void {
+    if (this.captionPollTimer >= 0) {
+      clearInterval(this.captionPollTimer);
+      this.captionPollTimer = -1;
+    }
+    this.captionPollTicks = 0;
+  }
+
+  private pollCaptionStatus(): void {
+    let running = false;
+    try {
+      const parsed = this.coreClient.parseResponse(
+        this.coreClient.call(this.coreClient.buildRequest('status', {})));
+      running = Boolean(parsed['running'] ?? false);
+      if (running) {
+        const percent = Number(parsed['percent'] ?? 0);
+        const translating = this.captionStatus.isTranslating;
+        this.captionStatus = {
+          isGenerating: this.captionStatus.isGenerating,
+          isTranslating: translating,
+          generationProgress: translating ? 100 : percent,
+          translationProgress: translating ? percent : this.captionStatus.translationProgress,
+          windowReady: Number(parsed['readyWindowEnd'] ?? 0) > 0,
+          statusText: (translating ? 'Translating ' : 'Transcribing ') + Math.round(percent) + '%'
+        };
+        this.captionPollTicks++;
+        if (this.captionPollTicks % 4 === 0 && this.currentVideoId !== '') {
+          this.loadSubtitles(this.currentVideoId, this.currentSubtitleVersionId,
+            this.currentTranslationId);
+        }
+      }
+    } catch (e) {
+      running = false;
+    }
+    if (!running && !this.captionStatus.isGenerating && !this.captionStatus.isTranslating) {
+      this.stopCaptionPolling();
+    }
+  }
+
   cancelCaptionTask(): void {
     if (!this.captionStatus.isGenerating && !this.captionStatus.isTranslating) {
       return;
     }
+    this.stopCaptionPolling();
     try {
       this.coreClient.call(this.coreClient.buildRequest('cancel', {}));
     } catch (e) { /* ignore */ }
@@ -1380,7 +1986,8 @@ export class LibraryStore {
     const incoming = support + '/incoming';
     const partsDir = incoming + '/' + id + '.parts';
     let downloaded = 0;
-    this.recordTaskStatus(id, source, title, 'active', 0, 0, '');
+    this.cancelledDownloads.delete(id);
+    this.recordTaskStatus(id, source, title, 'active', 0, 0, '', 'hls');
     try {
       let base = source;
       let text = await this.fetchText(base);
@@ -1404,6 +2011,7 @@ export class LibraryStore {
       try { fs.mkdirSync(incoming); } catch (e) { /* exists */ }
       try { fs.mkdirSync(partsDir); } catch (e) { /* exists */ }
       for (let i = 0; i < parts.length; i++) {
+        if (this.cancelledDownloads.has(id)) throw new Error('canceled');
         const part = parts[i];
         if (String(part['key'] ?? '') !== '') throw new Error('encrypted');
         const segment = this.resolveHlsUrl(base, String(part['url'] ?? ''));
@@ -1417,7 +2025,7 @@ export class LibraryStore {
           fs.closeSync(file);
         }
         downloaded += bytes.byteLength;
-        this.recordTaskStatus(id, source, title, 'active', downloaded, downloaded, '');
+        this.recordTaskStatus(id, source, title, 'active', downloaded, downloaded, '', 'hls');
       }
       const merged = await this.coreClient.callAsync(
         this.coreClient.buildRequest('merge', { 'id': id, 'plan': plan }));
@@ -1435,17 +2043,19 @@ export class LibraryStore {
       }));
       const addResult = this.coreClient.parseResponse(added);
       if (this.coreClient.hasError(addResult)) throw new Error('add');
-      this.recordTaskStatus(id, source, title, 'completed', downloaded, downloaded, '');
+      this.recordTaskStatus(id, source, title, 'completed', downloaded, downloaded, '', 'hls');
       this.loadLibrary();
       this.showToast('Download complete', 'success');
     } catch (e) {
-      this.recordTaskStatus(id, source, title, 'failed', downloaded, downloaded, '');
-      this.showToast('HLS download failed', 'error');
+      const canceled = this.cancelledDownloads.has(id);
+      this.recordTaskStatus(id, source, title, canceled ? 'paused' : 'failed',
+        downloaded, downloaded, '', 'hls');
+      if (!canceled) this.showToast('HLS download failed', 'error');
     }
   }
   startDownload(url: string, title: string): void {
     if (url.indexOf('.m3u8') >= 0) {
-      this.showToast('HLS download is not supported yet', 'info');
+      this.downloadHls(url, title);
       return;
     }
     const id = 'dl-' + Date.now().toString();
@@ -1458,6 +2068,8 @@ export class LibraryStore {
       }));
     } catch (e) { /* ignore */ }
     const client = http.createHttp();
+    this.cancelledDownloads.delete(id);
+    this.downloadClients.set(id, client);
     const options: http.HttpRequestOptions = {
       method: http.RequestMethod.GET,
       expectDataType: http.HttpDataType.ARRAY_BUFFER,
@@ -1465,6 +2077,7 @@ export class LibraryStore {
       readTimeout: 0
     };
     client.request(url, options).then((response: http.HttpResponse) => {
+      if (this.cancelledDownloads.has(id)) return;
       const data = response.result;
       if (!(data instanceof ArrayBuffer)) {
         this.updateDownloadStatus(id, 'failed');
@@ -1504,15 +2117,17 @@ export class LibraryStore {
       this.showToast('Download failed', 'error');
     }).finally(() => {
       client.destroy();
+      this.downloadClients.delete(id);
     });
   }
 
   private recordTaskStatus(id: string, url: string, title: string, status: string,
-                           bytes: number, total: number, path: string): void {
+                           bytes: number, total: number, path: string,
+                           kind: string = 'direct'): void {
     try {
       const params: Record<string, Object> = {
         'id': id, 'url': url, 'title': title, 'status': status,
-        'kind': 'direct', 'bytes': bytes, 'total': total
+        'kind': kind, 'bytes': bytes, 'total': total
       };
       if (path !== '') params['path'] = path;
       this.coreClient.call(this.coreClient.buildRequest('task', params));
@@ -1543,14 +2158,29 @@ export class LibraryStore {
     }
   }
   pauseDownload(taskId: string): void {
+    this.cancelledDownloads.add(taskId);
+    const client = this.downloadClients.get(taskId);
+    if (client !== undefined) {
+      client.destroy();
+      this.downloadClients.delete(taskId);
+    }
     this.updateDownloadStatus(taskId, 'paused');
   }
 
   resumeDownload(taskId: string): void {
-    this.updateDownloadStatus(taskId, 'active');
+    const task = this.downloadTasks.find(t => t.id === taskId);
+    if (task === undefined) return;
+    this.cancelledDownloads.delete(taskId);
+    this.startDownload(task.url, task.title);
   }
 
   cancelDownload(taskId: string): void {
+    this.cancelledDownloads.add(taskId);
+    const client = this.downloadClients.get(taskId);
+    if (client !== undefined) {
+      client.destroy();
+      this.downloadClients.delete(taskId);
+    }
     this.updateDownloadStatus(taskId, 'canceled');
   }
   // ===== Browser =====
@@ -1632,12 +2262,31 @@ export class LibraryStore {
   }
 
   visitPage(url: string, title: string): void {
+    if (url === '') return;
     try {
       this.coreClient.call(this.coreClient.buildRequest('visit', {
         'url': url,
         'title': title
       }));
     } catch (e) { /* ignore */ }
+    const entry: BrowseHistoryEntry = {
+      id: url,
+      url: url,
+      title: title !== '' ? title : url,
+      visitedAt: Date.now()
+    };
+    this.browseHistory = [entry].concat(
+      this.browseHistory.filter(h => h.url !== url)).slice(0, 200);
+  }
+
+  clearBrowseHistory(): void {
+    try {
+      this.coreClient.call(this.coreClient.buildRequest('clearHistory', {}));
+      this.browseHistory = [];
+      this.showToast('History cleared', 'success');
+    } catch (e) {
+      this.showToast('Failed to clear history', 'error');
+    }
   }
 
   selectBrowserTab(tabId: string): void {
@@ -1695,6 +2344,7 @@ export class LibraryStore {
       case 'longPressSpeed': this.preferences.longPressSpeed = Number(value); break;
       case 'doubleTapSeek': this.preferences.doubleTapSeek = Boolean(value); break;
       case 'swipeSeek': this.preferences.swipeSeek = Boolean(value); break;
+      case 'autoPlayNext': this.preferences.autoPlayNext = Boolean(value); break;
       case 'adBlockEnabled': this.preferences.adBlockEnabled = Boolean(value); break;
       case 'inlinePlayerDefault': this.preferences.inlinePlayerDefault = Boolean(value); break;
       case 'defaultSearchEngine': this.preferences.defaultSearchEngine = String(value); break;
@@ -1748,10 +2398,44 @@ export class LibraryStore {
       const response = this.coreClient.call(
         this.coreClient.buildRequest('diagnosticExport'));
       const parsed = this.coreClient.parseResponse(response);
-      return String(parsed['data'] || '');
+      const text = parsed['text'] !== undefined ? parsed['text'] : parsed['data'];
+      return text !== undefined ? String(text) : '';
     } catch (e) {
       return '';
     }
+  }
+
+  exportDiagnosticsToFile(): void {
+    const report = this.exportDiagnostics();
+    if (report === '') {
+      this.showToast('Export failed', 'error');
+      return;
+    }
+    const options = new picker.DocumentSaveOptions();
+    options.newFileNames = ['Kotolia-diagnostics.txt'];
+    options.fileSuffixChoices = ['.txt'];
+    const documentPicker = this.appContext !== null
+      ? new picker.DocumentViewPicker(this.appContext)
+      : new picker.DocumentViewPicker();
+    documentPicker.save(options).then((uris: string[]) => {
+      if (uris.length === 0) {
+        this.showToast('Export cancelled', 'info');
+        return;
+      }
+      try {
+        const file = fs.openSync(uris[0], fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+        try {
+          fs.writeSync(file.fd, report);
+        } finally {
+          fs.closeSync(file);
+        }
+        this.showToast('Diagnostics saved', 'success');
+      } catch (e) {
+        this.showToast('Export failed', 'error');
+      }
+    }).catch((error: BusinessError) => {
+      this.showToast('Export failed: ' + error.code, 'error');
+    });
   }
 
   // ===== Series =====
@@ -1763,6 +2447,33 @@ export class LibraryStore {
       this.showToast('Folder created', 'success');
     } catch (e) {
       this.showToast('Failed to create folder', 'error');
+    }
+  }
+
+  renameFolder(folderId: string, name: string): void {
+    try {
+      const response = this.coreClient.call(this.coreClient.buildRequest('folder', {
+        'id': folderId, 'title': name
+      }));
+      if (this.coreClient.hasError(this.coreClient.parseResponse(response))) {
+        this.showToast('Folder name already in use', 'error');
+        return;
+      }
+      this.loadLibrary();
+      this.showToast('Folder renamed', 'success');
+    } catch (e) {
+      this.showToast('Failed to rename folder', 'error');
+    }
+  }
+
+  deleteFolder(folderId: string): void {
+    try {
+      this.coreClient.call(this.coreClient.buildRequest('removeFolder', { 'id': folderId }));
+      if (this.currentFolderId === folderId) this.currentFolderId = '';
+      this.loadLibrary();
+      this.showToast('Folder deleted', 'info');
+    } catch (e) {
+      this.showToast('Failed to delete folder', 'error');
     }
   }
 
@@ -1782,16 +2493,326 @@ export class LibraryStore {
 
   addToSeries(videoId: string, seriesId: string): void {
     try {
-      this.coreClient.call(this.coreClient.buildRequest('series.addVideo', {
-        'videoId': videoId, 'seriesId': seriesId
+      const response = this.coreClient.call(this.coreClient.buildRequest('seriesAdd', {
+        'id': seriesId, 'mediaIds': [videoId]
       }));
+      if (this.coreClient.hasError(this.coreClient.parseResponse(response))) {
+        this.showToast('Failed to add to series', 'error');
+        return;
+      }
       this.loadLibrary();
+      this.showToast('Added to series', 'success');
     } catch (e) {
       this.showToast('Failed to add to series', 'error');
     }
   }
 
+  renameSeries(seriesId: string, name: string): void {
+    try {
+      const response = this.coreClient.call(this.coreClient.buildRequest('series', {
+        'id': seriesId, 'title': name
+      }));
+      if (this.coreClient.hasError(this.coreClient.parseResponse(response))) {
+        this.showToast('Failed to rename series', 'error');
+        return;
+      }
+      this.loadLibrary();
+      this.showToast('Series renamed', 'success');
+    } catch (e) {
+      this.showToast('Failed to rename series', 'error');
+    }
+  }
+
+  favoriteSeries(seriesId: string): void {
+    try {
+      this.coreClient.call(this.coreClient.buildRequest('seriesFavorite', { 'id': seriesId }));
+      this.loadLibrary();
+    } catch (e) {
+      this.showToast('Failed to update series', 'error');
+    }
+  }
+
+  dissolveSeries(seriesId: string): void {
+    try {
+      const response = this.coreClient.call(
+        this.coreClient.buildRequest('seriesDissolve', { 'id': seriesId }));
+      if (this.coreClient.hasError(this.coreClient.parseResponse(response))) {
+        this.showToast('Failed to dissolve series', 'error');
+        return;
+      }
+      this.hideSeriesDetail();
+      this.loadLibrary();
+      this.showToast('Series dissolved', 'success');
+    } catch (e) {
+      this.showToast('Failed to dissolve series', 'error');
+    }
+  }
+
+  reorderSeries(seriesId: string, mediaIds: string[]): void {
+    try {
+      const response = this.coreClient.call(this.coreClient.buildRequest('seriesOrder', {
+        'id': seriesId, 'mediaIds': mediaIds
+      }));
+      if (this.coreClient.hasError(this.coreClient.parseResponse(response))) {
+        this.showToast('Failed to reorder series', 'error');
+        return;
+      }
+      this.loadLibrary();
+    } catch (e) {
+      this.showToast('Failed to reorder series', 'error');
+    }
+  }
+
+  // ===== Edge playback (HLS play-while-downloading) =====
+
+  private uuid4(): string {
+    let out = '';
+    const hex = '0123456789abcdef';
+    for (let i = 0; i < 32; i++) {
+      if (i === 8 || i === 12 || i === 16 || i === 20) out += '-';
+      let digit = Math.floor(Math.random() * 16);
+      if (i === 12) digit = 4;
+      if (i === 16) digit = 8 + (digit % 4);
+      out += hex.charAt(digit);
+    }
+    return out;
+  }
+
+  playbackUri(video: VideoItem): string {
+    if (this.edgeSession !== null && this.edgeSource === video.uri &&
+        this.edgeEndpoint !== '') {
+      return this.edgeEndpoint;
+    }
+    return this.resolveMediaUri(video.uri);
+  }
+
+  releasePlaybackSession(): void {
+    const session = this.edgeSession;
+    this.edgeSession = null;
+    this.edgeSource = '';
+    this.edgeEndpoint = '';
+    this.edgePlayActive = false;
+    if (session !== null) {
+      session.cancel().catch(() => {
+      });
+    }
+  }
+
+  async preparePlaybackUri(video: VideoItem): Promise<void> {
+    const uri = this.resolveMediaUri(video.uri);
+    if (this.edgeSession !== null && this.edgeSource !== video.uri) {
+      this.releasePlaybackSession();
+    }
+    if (uri.indexOf('.m3u8') < 0) return;
+    if (this.edgeSession !== null && this.edgeSource === video.uri &&
+        this.edgeEndpoint !== '') {
+      return;
+    }
+    this.releasePlaybackSession();
+    try {
+      let base = uri;
+      let text = await this.fetchText(base);
+      if (text === '') return;
+      let parsed = this.coreClient.parseResponse(this.coreClient.call(
+        this.coreClient.buildRequest('playlist', { 'content': text, 'inspectLive': false })));
+      if (this.coreClient.hasError(parsed)) return;
+      const variants = this.toRecords(parsed['variants']);
+      if (variants.length > 0) {
+        const variant = String(variants[0]['url'] ?? '');
+        if (variant === '') return;
+        base = this.resolveHlsUrl(base, variant);
+        text = await this.fetchText(base);
+        if (text === '') return;
+        parsed = this.coreClient.parseResponse(this.coreClient.call(
+          this.coreClient.buildRequest('playlist', { 'content': text, 'inspectLive': false })));
+        if (this.coreClient.hasError(parsed)) return;
+      }
+      if (Boolean(parsed['live'] ?? false)) return;
+      const options: DownloadPlaybackOptions = {
+        id: this.uuid4(),
+        token: this.uuid4(),
+        sourceUrl: uri,
+        title: video.title,
+        kind: 'hls',
+        ext: 'mp4',
+        length: 0,
+        validator: '',
+        onDemand: true
+      };
+      const bridge = new StoreCoreBridge(this.coreClient,
+        this.coreClient.getAppSupportDir());
+      const session = new DownloadPlayback(bridge, options);
+      const opened = await session.runHlsPlan(parsed);
+      if (!opened) {
+        await session.cancel();
+        return;
+      }
+      this.edgeSession = session;
+      this.edgeSource = video.uri;
+      this.edgeEndpoint = session.getEndpoint();
+      this.edgePlayActive = true;
+      session.loop().catch(() => {
+      });
+    } catch (e) {
+      this.releasePlaybackSession();
+    }
+  }
+
+  // ===== Covers =====
+
+  coverPathOf(videoId: string): string {
+    return this.coreClient.getAppSupportDir() + '/covers/' + videoId + '.jpg';
+  }
+
+  private writeCoverBytes(videoId: string, data: ArrayBuffer): boolean {
+    try {
+      const dir = this.coreClient.getAppSupportDir() + '/covers';
+      try {
+        fs.mkdirSync(dir);
+      } catch (e) { /* already exists */ }
+      const target = this.coverPathOf(videoId);
+      const file = fs.openSync(target,
+        fs.OpenMode.WRITE_ONLY | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+      try {
+        fs.writeSync(file.fd, data);
+      } finally {
+        fs.closeSync(file);
+      }
+      const video = this.videos.find(v => v.id === videoId);
+      if (video !== undefined) video.coverUri = 'file://' + target;
+      this.coverRevision++;
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  captureCoverAt(videoId: string, positionMs: number): Promise<boolean> {
+    const video = this.videos.find(v => v.id === videoId);
+    if (video === undefined) return Promise.resolve(false);
+    const uri = this.resolveMediaUri(video.uri);
+    if (uri === '' || uri.startsWith('http') || uri.startsWith('data:')) {
+      return Promise.resolve(false);
+    }
+    const path = uri.startsWith('file://') ? uri.substring(7) : uri;
+    return new Promise<boolean>((resolve) => {
+      let file: fs.File | null = null;
+      let generator: media.AVImageGenerator | null = null;
+      let packer: image.ImagePacker | null = null;
+      const cleanup = (): void => {
+        if (packer !== null) {
+          packer.release().catch(() => {
+          });
+          packer = null;
+        }
+        if (generator !== null) {
+          generator.release().catch(() => {
+          });
+          generator = null;
+        }
+        if (file !== null) {
+          try {
+            fs.closeSync(file);
+          } catch (e) { /* ignore */ }
+          file = null;
+        }
+      };
+      try {
+        file = fs.openSync(path, fs.OpenMode.READ_ONLY);
+        const size = fs.statSync(path).size;
+        media.createAVImageGenerator().then((gen: media.AVImageGenerator) => {
+          generator = gen;
+          try {
+            gen.fdSrc = { fd: file !== null ? file.fd : -1, offset: 0, length: size };
+          } catch (e) {
+            cleanup();
+            resolve(false);
+            return;
+          }
+          const params: media.PixelMapParams = { width: 960, height: 540 };
+          gen.fetchFrameByTime(Math.max(0, positionMs) * 1000,
+            media.AVImageQueryOptions.AV_IMAGE_QUERY_CLOSEST, params)
+            .then((pixelMap: image.PixelMap) => {
+              const created: image.ImagePacker = image.createImagePacker();
+              packer = created;
+              const options: image.PackingOption = { format: 'image/jpeg', quality: 85 };
+              created.packing(pixelMap, options).then((data: ArrayBuffer) => {
+                const ok = this.writeCoverBytes(videoId, data);
+                cleanup();
+                resolve(ok);
+              }).catch(() => {
+                cleanup();
+                resolve(false);
+              });
+            })
+            .catch(() => {
+              cleanup();
+              resolve(false);
+            });
+        }).catch(() => {
+          cleanup();
+          resolve(false);
+        });
+      } catch (e) {
+        cleanup();
+        resolve(false);
+      }
+    });
+  }
+
+  setCoverFromFile(videoId: string, sourceUri: string): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+      let file: fs.File | null = null;
+      try {
+        file = fs.openSync(sourceUri, fs.OpenMode.READ_ONLY);
+        const size = fs.statSync(sourceUri).size;
+        if (size <= 0 || size > 12 * 1024 * 1024) {
+          fs.closeSync(file);
+          resolve(false);
+          return;
+        }
+        const buffer = new ArrayBuffer(size);
+        const read = fs.readSync(file.fd, buffer);
+        fs.closeSync(file);
+        file = null;
+        if (read <= 0) {
+          resolve(false);
+          return;
+        }
+        resolve(this.writeCoverBytes(videoId, buffer));
+      } catch (e) {
+        if (file !== null) {
+          try {
+            fs.closeSync(file);
+          } catch (ignore) { /* ignore */ }
+        }
+        resolve(false);
+      }
+    });
+  }
+
+  removeCover(videoId: string): void {
+    try {
+      fs.unlinkSync(this.coverPathOf(videoId));
+    } catch (e) { /* ignore */ }
+    try {
+      fs.unlinkSync(this.coreClient.getAppSupportDir() + '/covers/' + videoId + '.time');
+    } catch (e) { /* ignore */ }
+    const video = this.videos.find(v => v.id === videoId);
+    if (video !== undefined) video.coverUri = undefined;
+    this.coverRevision++;
+  }
+
   // ===== Parsing helpers =====
+
+  private savedCoverUri(id: string): string | undefined {
+    if (id === '') return undefined;
+    const path = this.coverPathOf(id);
+    try {
+      if (fs.statSync(path).size > 0) return 'file://' + path;
+    } catch (e) { /* no saved cover */ }
+    return undefined;
+  }
 
   private parseVideoItem(v: Record<string, Object>): VideoItem {
     const url = String(v['url'] ?? '');
@@ -1814,7 +2835,7 @@ export class LibraryStore {
       sizeBytes: size,
       width: 0,
       height: 0,
-      coverUri: String(v['coverId'] ?? '') !== '' ? String(v['coverId']) : undefined,
+      coverUri: this.savedCoverUri(String(v['id'] ?? '')),
       seriesId: String(v['seriesId'] ?? '') !== '' ? String(v['seriesId']) : undefined,
       episodeNumber: Number(v['episode'] ?? 1),
       folderId: String(v['folder'] ?? '') !== '' ? String(v['folder']) : undefined,
@@ -1824,7 +2845,8 @@ export class LibraryStore {
       hasSubtitles: tracks > 0,
       subtitleVersionCount: tracks,
       sourceTrackCount: 0,
-      importTimestamp: 0
+      importTimestamp: 0,
+      captionPolicy: String(v['captionPolicy'] ?? 'inherit')
     };
   }
 
@@ -1832,8 +2854,9 @@ export class LibraryStore {
     return {
       id: String(s['id'] ?? ''),
       name: String(s['title'] ?? ''),
-      coverUri: String(s['coverId'] ?? '') !== '' ? String(s['coverId']) : undefined,
+      coverUri: this.savedCoverUri(String(s['id'] ?? '')),
       videoCount: 0,
+      isFavorite: Number(s['favorite'] ?? 0) !== 0,
       autoPlayNext: true,
       createdAt: 0
     };
@@ -1996,3 +3019,19 @@ export class LibraryStore {
       savedToLibrary: false
     };
   }}
+
+
+class StoreCoreBridge implements CoreLike {
+  appSupportDir: string;
+  private client: CoreClient;
+
+  constructor(client: CoreClient, root: string) {
+    this.client = client;
+    this.appSupportDir = root;
+  }
+
+  callAsync(request: string): Promise<string> {
+    return this.client.callAsync(request);
+  }
+}
+

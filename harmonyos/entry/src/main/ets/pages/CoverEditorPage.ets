@@ -4,21 +4,48 @@ import { LibraryStore } from '../model/LibraryStore';
 import { KotoliaTheme } from '../common/Theme';
 import { I18n } from '../common/I18n';
 import { PageHeader, GroupCard } from '../common/Components';
+import { picker } from '@kit.CoreFileKit';
 
 @ComponentV2
 export struct CoverEditorPage {
   @Require @Param store: LibraryStore;
-  @Local videoId: string = '';
+  @Param videoId: string = '';
+  @Param onBack: () => void = () => {};
 
   private currentCoverUri(): string {
     const video = this.store.videos.find(v => v.id === this.videoId);
     return video?.coverUri ?? '';
   }
 
+  private pickPhoto(): void {
+    const photoPicker = new picker.PhotoViewPicker();
+    photoPicker.select({
+      maxSelectNumber: 1,
+      MIMEType: picker.PhotoViewMIMETypes.IMAGE_TYPE
+    }).then((result: picker.PhotoSelectResult) => {
+      if (result.photoUris.length === 0) return;
+      this.store.setCoverFromFile(this.videoId, result.photoUris[0]).then((ok: boolean) => {
+        this.store.showToast(ok ? 'Cover saved' : 'Cover failed',
+          ok ? 'success' : 'error');
+      });
+    }).catch(() => {
+      this.store.showToast('Cover failed', 'error');
+    });
+  }
+
+  private captureFrame(): void {
+    const sameVideo = this.store.currentVideoId === this.videoId;
+    const position = sameVideo ? this.store.playbackPositionMs : 0;
+    this.store.captureCoverAt(this.videoId, position).then((ok: boolean) => {
+      this.store.showToast(ok ? 'Cover saved' : 'Cover failed',
+        ok ? 'success' : 'error');
+    });
+  }
+
   build() {
     Column() {
       PageHeader({ title: I18n.text(this.store.currentLanguage, 'cover'), showBack: true,
-        onBack: () => { /* Navigate back */ } })
+        onBack: () => { this.onBack(); } })
 
       Scroll() {
         Column() {
@@ -68,7 +95,7 @@ export struct CoverEditorPage {
               }
               .width('100%')
               .padding({ top: KotoliaTheme.spacingSm, bottom: KotoliaTheme.spacingSm })
-              .onClick(() => { /* Open photo picker */ })
+              .onClick(() => { this.pickPhoto(); })
 
               // Use current video frame
               Row() {
@@ -84,7 +111,7 @@ export struct CoverEditorPage {
               }
               .width('100%')
               .padding({ top: KotoliaTheme.spacingSm, bottom: KotoliaTheme.spacingSm })
-              .onClick(() => { /* Capture current frame */ })
+              .onClick(() => { this.captureFrame(); })
 
               // Remove cover
               Row() {
@@ -101,11 +128,8 @@ export struct CoverEditorPage {
               .width('100%')
               .padding({ top: KotoliaTheme.spacingSm, bottom: KotoliaTheme.spacingSm })
               .onClick(() => {
-                const video = this.store.videos.find(v => v.id === this.videoId);
-                if (video) {
-                  video.coverUri = undefined;
-                  this.store.showToast('Cover removed', 'info');
-                }
+                this.store.removeCover(this.videoId);
+                this.store.showToast('Cover removed', 'info');
               })
             }
           }

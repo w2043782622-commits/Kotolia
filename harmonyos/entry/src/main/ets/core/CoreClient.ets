@@ -2,6 +2,7 @@
 
 import kotolia from 'libkotolia.so';
 import { CoreError } from '../model/DataTypes';
+import { util } from '@kit.ArkTS';
 
 class CoreException extends Error {
   code: string;
@@ -37,6 +38,19 @@ export class CoreClient {
   call(request: string): string {
     try {
       return kotolia.ktCall(this.appSupportDir, request);
+    } catch (e) {
+      throw new CoreException(this.toError(e));
+    }
+  }
+
+  remote(request: string, output?: ArrayBuffer): string {
+    try {
+      const encoded = new util.TextEncoder().encodeInto(request);
+      const buffer = encoded.buffer as ArrayBuffer;
+      if (output !== undefined) {
+        return kotolia.ktRemote(buffer, output);
+      }
+      return kotolia.ktRemote(buffer);
     } catch (e) {
       throw new CoreException(this.toError(e));
     }

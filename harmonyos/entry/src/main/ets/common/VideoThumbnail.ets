@@ -7,19 +7,34 @@ import { ThumbnailCache } from '../library/ThumbnailCache';
 @ComponentV2
 export struct VideoThumbnail {
   @Require @Param uri: string;
+  @Param coverPath: string = '';
   @Local frame: image.PixelMap | undefined = undefined;
 
   aboutToAppear(): void {
     this.resolve();
   }
 
-  @Monitor('uri')
+  @Monitor('uri', 'coverPath')
   onUriChanged(): void {
     this.frame = undefined;
     this.resolve();
   }
 
   private resolve(): void {
+    if (this.coverPath !== '') {
+      ThumbnailCache.loadFile(this.coverPath).then((frame: image.PixelMap | null) => {
+        if (frame) {
+          this.frame = frame;
+        } else {
+          this.resolveFrame();
+        }
+      });
+      return;
+    }
+    this.resolveFrame();
+  }
+
+  private resolveFrame(): void {
     const cached = ThumbnailCache.peek(this.uri);
     if (cached) {
       this.frame = cached;

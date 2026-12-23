@@ -1,4 +1,4 @@
-// SubtitlePage - Standalone subtitle management page
+﻿// SubtitlePage - Standalone subtitle management page
 // Used when viewing subtitles outside of the playback context
 
 import { LibraryStore } from '../model/LibraryStore';
@@ -7,12 +7,18 @@ import { KotoliaTheme } from '../common/Theme';
 import { I18n } from '../common/I18n';
 import { PageHeader, EmptyState } from '../common/Components';
 import { Format } from '../common/Format';
+import { LazySource } from '../common/LazyData';
 
 @ComponentV2
 export struct SubtitlePage {
   @Require @Param store: LibraryStore;
   @Local searchQuery: string = '';
   @Local showVersionDialog: boolean = false;
+  private cueSource: LazySource<SubtitleCue> = new LazySource<SubtitleCue>();
+
+  aboutToAppear(): void {
+    this.cueSource.setItems(this.getFilteredCues());
+  }
 
   build() {
     Column() {
@@ -29,7 +35,8 @@ export struct SubtitlePage {
         TextInput({ placeholder: I18n.text(this.store.currentLanguage, 'searchSubtitles'), text: this.searchQuery })
           .layoutWeight(1)
           .fontSize(KotoliaTheme.bodyMedium)
-          .onChange((value: string) => { this.searchQuery = value; })
+          .onChange((value: string) => { this.searchQuery = value;
+            this.cueSource.setItems(this.getFilteredCues()); })
       }
       .width('100%')
       .padding({ left: KotoliaTheme.spacingLg, right: KotoliaTheme.spacingLg,
@@ -79,7 +86,7 @@ export struct SubtitlePage {
         }
       } else {
         List() {
-          ForEach(this.getFilteredCues(), (cue: SubtitleCue, index?: number) => {
+          LazyForEach(this.cueSource, (cue: SubtitleCue) => {
             ListItem() {
               this.CueRow(cue)
             }

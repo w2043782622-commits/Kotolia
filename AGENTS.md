@@ -37,6 +37,21 @@ Shared implementations live in [native/src/](native/src/).
   Run blocking calls off the UI thread and release returned buffers with `kt_free`.
 - Preserve UI behavior, saved preferences, existing databases, subtitle versions and original
   media during refactors. Keep model versions and hashes in [the manifest](native/resources/MODELS_MANIFEST.json).
+- Decide where each new feature lives before porting it across clients. Three layers differ in cost:
+  shared C++ core, platform adapter, and UI.
+  - **Shared core** (`native/src/**`, exposed as JSON ops in `bridge/dispatch.cpp`): protocol,
+    data, business rules and anything reusable. A feature implemented here reaches every client by
+    rebuilding the native library — no per-platform backend rewrite. Prefer this for new network
+    protocols or data workflows (for example a Jellyfin-style client).
+  - **Platform adapter** (Android `cloud/`, `browser/`, `downloads/`; iOS counterparts; ArkTS
+    `@kit.NetworkKit` / Web component / NAPI): transports, permissions, pickers, playback engines,
+    WebView injection and OS lifecycle. Features that live only in one platform's native code
+    must be ported separately to each other platform.
+  - **UI** is never shared: Compose, SwiftUI and ArkUI are mirrored by hand.
+  When upstream adds a feature, first classify it. If it was written in platform code, evaluate
+  moving the logic into the shared core, then add a thin per-platform wrapper and the UI. Do not
+  assume a rebuilt library delivers a Kotlin/Swift-only feature. Update the `dispatch.cpp` op list
+  and `CoreClient` together, and treat "core vs platform" placement as a review checkpoint.
 
 ## English source and multilingual UI
 

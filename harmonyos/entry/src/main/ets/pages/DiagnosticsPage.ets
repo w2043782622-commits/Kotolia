@@ -35,13 +35,8 @@ export struct DiagnosticsPage {
                   .enabled(!this.isExporting)
                   .onClick(() => {
                     this.isExporting = true;
-                    const data = this.store.exportDiagnostics();
+                    this.store.exportDiagnosticsToFile();
                     this.isExporting = false;
-                    if (data) {
-                      this.store.showToast('Diagnostics exported', 'success');
-                    } else {
-                      this.store.showToast('Export failed', 'error');
-                    }
                   })
 
                 if (this.isExporting) {

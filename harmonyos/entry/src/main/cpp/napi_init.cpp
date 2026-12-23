@@ -1,6 +1,9 @@
 #include "napi/native_api.h"
 #include "kotolia_core.h"
 #include "kotolia_audio.h"
+#ifdef KOTOLIA_HAS_REMOTE
+#include "kotolia_remote.h"
+#endif
 #include <string>
 #include <cstring>
 #include <memory>
@@ -236,6 +239,44 @@ static napi_value KtAudioWaveform(napi_env env, napi_callback_info info) {
     return float32Array;
 }
 
+// ktRemote(request: ArrayBuffer, output?: ArrayBuffer): string
+static napi_value KtRemote(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value args[2] = { nullptr, nullptr };
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+    if (argc < 1) {
+        napi_throw_type_error(env, nullptr, "Expected request ArrayBuffer");
+        return nullptr;
+    }
+    void *requestData = nullptr;
+    size_t requestLength = 0;
+    napi_get_arraybuffer_info(env, args[0], &requestData, &requestLength);
+    if (requestData == nullptr) {
+        napi_throw_type_error(env, nullptr, "request must be an ArrayBuffer");
+        return nullptr;
+    }
+    void *outputData = nullptr;
+    size_t outputLength = 0;
+    if (argc > 1 && args[1] != nullptr) {
+        napi_get_arraybuffer_info(env, args[1], &outputData, &outputLength);
+    }
+    if (outputLength > 1048576u) {
+        napi_throw_range_error(env, nullptr, "output buffer too large");
+        return nullptr;
+    }
+#ifdef KOTOLIA_HAS_REMOTE
+    std::string request(static_cast<const char *>(requestData), requestLength);
+    char *reply = kt_remote_call(request.c_str(), outputData, static_cast<int>(outputLength));
+    if (reply == nullptr) {
+        return CreateString(env, "{\"error\":\"failed\"}");
+    }
+    KtResultPtr ptr(reply);
+    return CreateString(env, std::string(ptr.get()));
+#else
+    return CreateString(env, "{\"error\":\"unsupported\",\"detail\":\"remote adapter not linked\"}");
+#endif
+}
+
 EXTERN_C_START
 static napi_value Init(napi_env env, napi_value exports) {
     napi_property_descriptor descriptors[] = {
@@ -244,6 +285,7 @@ static napi_value Init(napi_env env, napi_value exports) {
         { "ktCallMedia", nullptr, KtCallMedia, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "ktStreamPush", nullptr, KtStreamPush, nullptr, nullptr, nullptr, napi_default, nullptr },
         { "ktAudioWaveform", nullptr, KtAudioWaveform, nullptr, nullptr, nullptr, napi_default, nullptr },
+        { "ktRemote", nullptr, KtRemote, nullptr, nullptr, nullptr, napi_default, nullptr },
     };
     napi_define_properties(env, exports, sizeof(descriptors) / sizeof(descriptors[0]), descriptors);
     return exports;

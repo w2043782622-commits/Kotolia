@@ -18,6 +18,32 @@ export struct ModelSettingsPage {
 
       Scroll() {
         Column() {
+          GroupCard() {
+            Row() {
+              Column() {
+                Text(I18n.text(this.store.currentLanguage, 'installedModels'))
+                  .fontSize(KotoliaTheme.bodyMedium)
+                  .fontColor(KotoliaTheme.textPrimary)
+                  .fontWeight(FontWeight.Medium)
+                Text(I18n.text(this.store.currentLanguage, 'installedModelsDesc'))
+                  .fontSize(KotoliaTheme.caption)
+                  .fontColor(KotoliaTheme.textSecondary)
+                  .margin({ top: 2 })
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+
+              Image($r('sys.media.ohos_ic_public_arrow_right'))
+                .width(KotoliaTheme.iconSmall)
+                .height(KotoliaTheme.iconSmall)
+                .fillColor(KotoliaTheme.textHint)
+            }
+            .width('100%')
+            .padding({ top: KotoliaTheme.spacingSm, bottom: KotoliaTheme.spacingSm })
+            .alignItems(VerticalAlign.Center)
+            .onClick(() => { this.store.showSettings('installedModels'); })
+          }
+
           // Model packs (presets)
           if (this.store.modelPacks.length > 0) {
             GroupCard({ title: I18n.text(this.store.currentLanguage, 'modelPresets') }) {
