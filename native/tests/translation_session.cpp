@@ -92,6 +92,9 @@ static void test_playback() {
     rows[1]["end"] = 4700;
     TranslationQueue overlap(rows);
     require(overlap.next(4200, 1)[0] == 1, "overlapping active cue lost");
+    TranslationQueue batch(rows);
+    require(batch.next(4200, 3) == std::vector<size_t>({1, 5, 6}), "expired overlapping cues displaced upcoming lines");
+    require(batch.next(1500, 1) == std::vector<size_t>{2}, "skipped cues lost after seek");
     require(previous_lines(rows, 2, 5).empty(), "overlapping speech used as context");
     rows[7]["start"] = 20000;
     require(previous_lines(rows, 7, 20).empty(), "scene gap ignored");

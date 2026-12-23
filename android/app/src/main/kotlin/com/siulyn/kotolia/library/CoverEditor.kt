@@ -21,13 +21,13 @@ import kotlinx.coroutines.*
 
 private fun LibraryStore.cover(id: String, ext: String) = File(root, "covers/$id.$ext")
 
-internal fun sampled(read: (BitmapFactory.Options) -> Bitmap?): Bitmap? {
+internal fun sampled(limit: Int = 960, read: (BitmapFactory.Options) -> Bitmap?): Bitmap? {
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     read(options)
     if (options.outWidth <= 0 || options.outHeight <= 0) return null
     options.inJustDecodeBounds = false
     options.inSampleSize = 1
-    while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 960) options.inSampleSize *= 2
+    while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > limit) options.inSampleSize *= 2
     return read(options)
 }
 
@@ -43,6 +43,13 @@ private fun LibraryStore.writeCover(id: String, image: Bitmap) {
         file.failWrite(stream)
         throw error
     }
+}
+
+internal suspend fun LibraryStore.rememberServerPoster(id: String, bitmap: Bitmap) {
+    withContext(Dispatchers.IO) {
+        if (!cover(id, "jpg").exists() && !cover(id, "time").exists()) writeCover(id, bitmap)
+    }
+    coverRevision++
 }
 
 internal suspend fun LibraryStore.webCover(id: String, encoded: String, time: Long) {

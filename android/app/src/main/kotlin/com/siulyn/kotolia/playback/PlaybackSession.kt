@@ -36,7 +36,7 @@ internal class PlaybackSession(val player: Player, positionState: MutableLongSta
 
 // Keep headroom for a resident WebView, the decoder and a retiring player during source changes.
 internal fun playbackBufferBytes(heapBytes: Long): Int =
-    (heapBytes / 10).coerceIn(8L shl 20, 24L shl 20).toInt()
+    (heapBytes / 16).coerceIn(8L shl 20, 24L shl 20).toInt()
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 private fun playbackBuffer() = DefaultLoadControl.Builder()

@@ -14,16 +14,20 @@ struct SeriesVideoLabel: View {
     let duration = item.n("duration")
     let position = item.n("position")
     if position > 0 && (duration == 0 || position < duration) {
-      parts.append(timeLabel(position) + (duration > 0 ? " / " + timeLabel(duration) : ""))
+      parts.append(duration > 0 ? String(format: AppLanguage.text("%@ left"), timeLabel(duration - position)) : timeLabel(position))
     } else if duration > 0 {
       parts.append(timeLabel(duration))
     }
-    return parts.joined(separator: " · ")
+    return parts.joined(separator: "   ")
   }
 
   var body: some View {
     HStack(spacing: 12) {
-      if !typeSize.isAccessibilitySize { VideoCover(item: item).accessibilityHidden(true) }
+      if !typeSize.isAccessibilitySize {
+        VideoCover(item: item, fills: true).frame(width: 116, height: 72)
+          .overlay(alignment: .bottom) { if item.watched > 0 { WatchedBar(amount: item.watched, height: 3).padding(7) } }
+          .accessibilityHidden(true)
+      }
       VStack(alignment: .leading, spacing: 4) {
         Text(item.s("title")).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
           .font(.body.weight(.medium)).foregroundStyle(Color.primary)
@@ -54,7 +58,7 @@ struct SeriesBatch: View {
         || $0.displayTitle.localizedCaseInsensitiveContains(query)
     }
     NavigationStack {
-      List {
+      PageList {
         if candidates.isEmpty {
           Text("No additional videos in the library").foregroundStyle(.secondary)
         } else {
@@ -123,7 +127,7 @@ struct SeriesOrder: View {
 
   var body: some View {
     NavigationStack {
-      List {
+      PageList {
         Section {
           ForEach(Array(items.enumerated()), id: \.element.identifier) { index, item in
             SeriesVideoLabel(item: item, episode: index + 1)

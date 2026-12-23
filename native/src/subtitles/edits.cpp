@@ -63,12 +63,16 @@ void save_source(Database &db, const J &q, J rows, J *regenerated) {
     const auto selected = editing ? str(q, "translation") : "";
     const bool automaticTrack = str(q, "op") == "embeddedTracks" || str(q, "op") == "reuseText";
     const auto trackHash = automaticTrack ? hash_text(rows.dump()) : string{};
+    // Players mark the track in use, so a run remembers the one it was read from.
+    const auto trackSource = q.contains("index") ? std::to_string(q["index"].get<int>()) : str(q, "language");
+    const auto trackConfig = J{{"track", trackSource}}.dump();
     db.exec("BEGIN IMMEDIATE");
     if (automaticTrack && q.value("manualTrack",false)) {
         auto cached = db.query("SELECT id FROM transcription_runs WHERE media_id=? AND asr_model_id='Video subtitles' "
                                "AND asr_model_revision=? LIMIT 1", {media, trackHash});
         if (!cached.empty()) {
             supersede_translation(db,media);
+            db.query("UPDATE transcription_runs SET engine_config_json=? WHERE id=?", {trackConfig, cached.front()["id"]});
             db.choose(media,cached.front()["id"],"");
             db.exec("COMMIT");
             return;
@@ -92,7 +96,8 @@ void save_source(Database &db, const J &q, J rows, J *regenerated) {
              "VALUES(?,?,?,'done',?)",
              {run, media, editing ? "Edited manually" : automaticTrack ? "Video subtitles" : "Imported subtitles", q.value("offset", 0)});
     if (automaticTrack)
-        db.query("UPDATE transcription_runs SET asr_model_revision=? WHERE id=?", {trackHash, run});
+        db.query("UPDATE transcription_runs SET asr_model_revision=?,engine_config_json=? WHERE id=?",
+                 {trackHash, trackConfig, run});
     string tr;
     if (std::any_of(rows.begin(), rows.end(), [](const J &r) { return !str(r,"translation").empty(); })) {
         tr = db.uuid();

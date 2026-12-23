@@ -17,9 +17,9 @@ struct PlaybackActions: View {
     }
     .accessibilityIdentifier("player.favorite")
     if !live, current.s("kind") == "online_stream",
-       let url = try? webURL(media.s("url")), PlaybackDownload.supports(url) {
+       let url = try? PlaybackDownload.mediaURL(media.s("url")), PlaybackDownload.supports(url) {
       if let active = store.saving, active.source == url || active.mediaID == media.identifier {
-        PlaybackTransferProgress(active: active, percent: store.downloadPercent)
+        PlaybackTransferProgress(active: active)
       } else {
         let resume = store.state.list("tasks").contains { $0.s("url") == url.absoluteString }
         Button {
@@ -37,12 +37,12 @@ struct PlaybackActions: View {
 
 private struct PlaybackTransferProgress: View {
   @ObservedObject var active: PlaybackDownload
-  let percent: Int
+  var percent: Int { active.percent }
   var body: some View {
     if !active.completed {
       ProgressView(value: percent == 0 ? nil : Double(percent), total: 100)
         .progressViewStyle(.circular).frame(width: 38, height: 44)
-        .accessibilityLabel("Downloads")
+        .accessibilityLabel(active.queued ? AppLanguage.text("Queued") : AppLanguage.text("Downloads"))
     }
   }
 }

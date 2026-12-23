@@ -272,6 +272,30 @@ const inline = fs.readFileSync(__dirname + "/../resources/web/inline.js", "utf8"
     assert.equal((await scan()).time,0);
     await swipe(10,220);
     await swipe(80,110,65);
+    // A swipe that starts on a centre button must survive the pointer capture moving to the picture.
+    const cdpSwipe=await page.context().newCDPSession(page);
+    const drag=async (x,y,to)=>{
+      const send=(type,...points)=>cdpSwipe.send("Input.dispatchTouchEvent",{type,touchPoints:points.map(([x,y])=>({x,y,id:1}))});
+      await send("touchStart",[x,y]);
+      for (let i=1;i<=8;++i) await send("touchMove",[x+(to-x)*i/8,y]);
+      await send("touchEnd");
+    };
+    const play=await button("Play").boundingBox();
+    await drag(play.x+play.width/2,play.y+play.height/2,play.x+play.width/2+area.width/2);
+    assert.equal((await scan()).time,5000);
+    await video.evaluate(e=>e.currentTime=0);
+    await scan();
+    // Away from its thumb the rail is part of the picture: the swipe is relative, never a jump to the finger.
+    const line=await page.locator(".timeline input").boundingBox();
+    await drag(line.x+line.width*.4,line.y+line.height/2,line.x+line.width*.4+area.width*.4);
+    assert.ok(Math.abs((await scan()).time-4000)<200);
+    await video.evaluate(e=>e.currentTime=0);
+    await scan();
+    await drag(line.x+8,line.y+line.height/2,line.x+line.width/2);
+    assert.ok(Math.abs((await scan()).time-30000)<1500);
+    await video.evaluate(e=>e.currentTime=0);
+    await scan();
+    await cdpSwipe.detach();
     assert.equal((await scan()).time,0);
     assert.equal((await scan()).playing,false);
     await button("Download").evaluate(e=>e.click());
@@ -319,10 +343,10 @@ const inline = fs.readFileSync(__dirname + "/../resources/web/inline.js", "utf8"
     await page.mouse.down();
     await page.waitForFunction(()=>document.querySelector("video").playbackRate===3,null,{timeout:2000});
     const boost = page.locator(".boost");
-    assert.equal(await boost.textContent(),"3×");
+    assert.equal(await boost.textContent(),"3×  Fast-forwarding");
     const badge = await boost.boundingBox();
-    assert.ok(badge.width < 50);
-    assert.equal(badge.x + badge.width/2, frame.x + frame.width/2);
+    assert.ok(badge.width < 200);
+    assert.ok(Math.abs(badge.x + badge.width/2 - frame.x - frame.width/2) < 1);
     assert.equal(badge.y, frame.y + 12);
     assert.equal((await scan()).visibleControls,0);
     await page.mouse.up();
@@ -358,7 +382,8 @@ const inline = fs.readFileSync(__dirname + "/../resources/web/inline.js", "utf8"
     assert.equal((await scan()).inlineIntent.name,"generate");
     // Polling the sheet bridge must never replace or relocate the DOM controls.
     const id=(await scan()).layerID;
-    const status=key=>page.evaluate(key=>document[Symbol.for("kotolia.inline")].nativeStatus(key),key);
+    // Read it as both clients do: the layer may already have removed itself, which also means no status.
+    const status=key=>page.evaluate(key=>document[Symbol.for("kotolia.inline")]?.nativeStatus(key)??null,key);
     assert.equal(await status(-1),null);
     await status(id);
     assert.equal((await status(id)).scan,false);
@@ -389,6 +414,18 @@ const inline = fs.readFileSync(__dirname + "/../resources/web/inline.js", "utf8"
     });
     assert.equal((await scan()).inlineControls,true);
     await page.evaluate(()=>{
+      manifests.push("/preview.mp4");
+      document.querySelector("video").style.height="128px";
+    });
+    assert.equal((await scan()).source,"https://example.org/master.m3u8");
+    assert.ok(await button("Download").isVisible());
+    await page.evaluate(()=>{
+      manifests.shift();
+    });
+    assert.equal((await scan()).source,"https://example.org/master.m3u8");
+    await page.evaluate(()=>{
+      manifests.unshift("/master.m3u8");
+      document.querySelector("video").style.height="210px";
       window.firstLayer=document.querySelector("video + div");
       manifests.push("/rendition.m3u8");
     });

@@ -56,15 +56,21 @@ struct SubtitleTextLayout {
   let measuredHeight: CGFloat
 
   init(text: String, fontSize: CGFloat, placement: SubtitlePlacement, area: CGSize, adjusting: Bool) {
+    self.init([CaptionLine(text: text)], fontSize: fontSize, placement: placement, area: area, adjusting: adjusting)
+  }
+
+  init(_ lines: [CaptionLine], fontSize: CGFloat, placement: SubtitlePlacement, area: CGSize, adjusting: Bool) {
     let base = placement.frame(in: area)
     let inset: CGFloat = 11
     let textWidth = max(1, base.width - 24)
     func height(for size: CGFloat) -> CGFloat {
-      let bounds = (text as NSString).boundingRect(
-        with: CGSize(width: textWidth, height: .greatestFiniteMagnitude),
-        options: [.usesLineFragmentOrigin, .usesFontLeading],
-        attributes: [.font: UIFont.systemFont(ofSize: size, weight: .medium)], context: nil)
-      return ceil(bounds.height) + inset
+      lines.reduce(inset) { height, line in
+        let font = UIFont.systemFont(ofSize: CaptionLine.size(size, original: line.original), weight: line.original ? .regular : .semibold)
+        let bounds = (line.text as NSString).boundingRect(
+          with: CGSize(width: textWidth, height: .greatestFiniteMagnitude),
+          options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font], context: nil)
+        return height + ceil(bounds.height)
+      }
     }
 
     let desired = height(for: fontSize)
@@ -92,7 +98,7 @@ struct SubtitleTextLayout {
 }
 
 struct SubtitleBox: View {
-  let caption: String
+  let captions: [CaptionLine]
   let fontSize: Double
   let showControls: Bool
   @Binding var adjusting: Bool
@@ -116,9 +122,8 @@ struct SubtitleBox: View {
       let area = CGSize(width: max(0, geometry.size.width - 16), height: max(0, geometry.size.height - top - bottom))
       let base = placement
       let placement = base.moved(by: move, in: area).resized(by: resize, in: area)
-      let text = caption.isEmpty && adjusting ? AppLanguage.text("Subtitle preview") : caption
-      let content = SubtitleTextLayout(text: text, fontSize: fontSize, placement: placement,
-                                       area: area, adjusting: adjusting)
+      let lines = captions.isEmpty && adjusting ? [CaptionLine(text: AppLanguage.text("Subtitle preview"))] : captions
+      let content = SubtitleTextLayout(lines, fontSize: fontSize, placement: placement, area: area, adjusting: adjusting)
       let box = content.frame
       if adjusting {
         Color.black.opacity(0.22).contentShape(Rectangle())
@@ -159,11 +164,10 @@ struct SubtitleBox: View {
           .frame(width: box.width, height: box.height)
           .position(x: box.midX + 8, y: box.midY + top)
       }
-      Text(text)
-        .font(.system(size: content.fontSize, weight: .medium)).minimumScaleFactor(0.8)
-        .multilineTextAlignment(.center).allowsTightening(true)
+      CaptionText(lines: lines, size: content.fontSize).minimumScaleFactor(0.8)
+        .allowsTightening(true).shadow(color: .black.opacity(0.7), radius: 3, y: 1)
         .padding(.horizontal, 7).padding(.vertical, 3)
-        .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 7))
+        .background(.black.opacity(0.56), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .padding(.bottom, 5)
         .padding(.trailing, adjusting && box.height < 104 ? 42 : 5)
         .padding(.leading, adjusting && box.height < 104 && box.width >= 220 ? 42 : 5)

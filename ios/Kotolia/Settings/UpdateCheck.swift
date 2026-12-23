@@ -10,7 +10,7 @@ struct AboutSettings: View {
     ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
 
   var body: some View {
-    List {
+    PageList {
       Section {
         VStack(spacing: 10) {
           KotoliaLogo(height: 90)

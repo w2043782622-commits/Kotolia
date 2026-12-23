@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.siulyn.kotolia.playback.LevelFeedback
 import com.siulyn.kotolia.playback.ZoomFeedback
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -24,6 +25,7 @@ internal fun WebPlayerControls(media: WebMedia, web: WebView, id: Int) {
                     if (task.isActive) task.resume(runCatching { JSONObject(raw) }.getOrNull())
                 }
             } else null
+            media.adjustable = next?.optInt("levels") == 1
             val hint = next?.optInt("zoomHint") ?: 0
             pinching = hint in 50..250
             if (pinching) percent = hint
@@ -34,6 +36,7 @@ internal fun WebPlayerControls(media: WebMedia, web: WebView, id: Int) {
     if (media.info.optInt("expanded") == 1) {
         Box(Modifier.fillMaxSize().displayCutoutPadding()) {
             ZoomFeedback(percent, pinching, Modifier.align(Alignment.TopCenter))
+            media.adjustment?.let { (light, level) -> LevelFeedback(light, level, Modifier.align(Alignment.TopCenter)) }
         }
     }
 }

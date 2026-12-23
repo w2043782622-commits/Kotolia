@@ -33,7 +33,9 @@ struct PlayerCaptionPrompt: ViewModifier {
   }
 
   private var message: String {
-    var lines = [AppLanguage.text("This video has no subtitles. Create them from the audio?")]
+    var lines = [store.studio.heardNothing
+      ? AppLanguage.text("No one was heard speaking in this video. If someone does, choose the video language in Settings and try again.")
+      : AppLanguage.text("This video has no subtitles. Create them from the audio?")]
     if online {
       lines.append(AppLanguage.text("Uses extra data. On-demand videos start at the playhead. Live streams are processed in order."))
     }
@@ -62,8 +64,7 @@ struct OnlineButton: View {
       let start = { store.listen(time, bilingual, missing, foreignOnly: true) }
       Button("Online subtitles") {
         if missing.isEmpty { start() } else { prompt = true }
-      }.buttonStyle(.borderedProminent)
-        .disabled(store.hasActiveTask)
+      }.disabled(store.hasActiveTask)
         .generationDialog(isPresented: $prompt, title: AppLanguage.text("Online subtitles"),
                           online: true, missing: missing, enabled: !store.hasActiveTask, start: start)
     }

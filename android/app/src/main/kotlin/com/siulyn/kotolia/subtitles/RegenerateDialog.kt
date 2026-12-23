@@ -15,6 +15,7 @@ import com.siulyn.kotolia.core.*
 import com.siulyn.kotolia.models.*
 import com.siulyn.kotolia.shared.sizeText
 import org.json.JSONArray
+import com.siulyn.kotolia.shared.SoftAlert
 
 /** Snapshot the source selection before a download, seek or language change. */
 internal class CueRequest(view: RowData, row: RowData) {
@@ -44,7 +45,7 @@ internal fun RegenerateDialog(store: LibraryStore, row: RowData, online: Boolean
     val split = store.splitOverlap
     val translate = store.autoTranslateCurrent
     val missing = store.playbackRequirements(split) + if (translate) store.requirements(true, false) else emptyList()
-    AlertDialog(
+    SoftAlert(
         onDismissRequest = close,
         title = { Text(stringResource(R.string.regenerate_line)) },
         text = {

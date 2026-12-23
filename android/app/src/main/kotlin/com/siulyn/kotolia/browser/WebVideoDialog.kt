@@ -39,13 +39,16 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import org.json.JSONTokener
+import com.siulyn.kotolia.shared.PopMenu
+import com.siulyn.kotolia.shared.PopMenuItem
+import com.siulyn.kotolia.shared.SoftSheet
 
 @Composable
 internal fun WebVideoDialog(
     media: WebMedia,
     web: WebView,
     title: String,
-    downloading: String?,
+    downloading: Set<String>,
     open: (link: String, play: Boolean) -> Unit,
     capture: () -> Unit,
     close: () -> Unit,
@@ -59,7 +62,7 @@ internal fun WebVideoDialog(
     val other = media.links.filter { it != source && metadata[it]?.optBoolean("primary") == true }
     var expanded by remember { mutableStateOf(false) }
     var section by remember { mutableIntStateOf(R.string.web_video) }
-    ModalBottomSheet(onDismissRequest = close, containerColor = MaterialTheme.colorScheme.background,
+    SoftSheet(onDismissRequest = close, containerColor = MaterialTheme.colorScheme.background,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (section != R.string.web_video) IconButton({ section = R.string.web_video }) {
@@ -119,7 +122,7 @@ internal fun WebVideoDialog(
                                 listOfNotNull(meta?.s("quality"), meta?.s("title"), uri.host, uri.lastPathSegment).filter(String::isNotBlank).joinToString(" · "),
                             style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
-                        VideoActions(link, downloading == link, open)
+                        VideoActions(link, link in downloading, open)
                     }
                 }
             }
@@ -146,7 +149,7 @@ private fun ResourceRow(label: Int, icon: ImageVector, count: Int = 0, expanded:
 
 @Composable
 private fun VideoCard(
-    source: String?, title: String, metadata: Map<String, JSONObject>, media: WebMedia, downloading: String?,
+    source: String?, title: String, metadata: Map<String, JSONObject>, media: WebMedia, downloading: Set<String>,
     open: (String, Boolean) -> Unit, artwork: (@Composable () -> Unit)? = null,
 ) {
     val meta = metadata[source]
@@ -185,15 +188,15 @@ private fun VideoCard(
                                 Text(quality(selected))
                                 Icon(Icons.Rounded.ArrowDropDown, null)
                             }
-                            DropdownMenu(menu, { menu = false }) {
+                            PopMenu(menu, { menu = false }) {
                                 for (link in listOf(source) + choices) {
-                                    DropdownMenuItem({ Text(quality(link)) }, { selection = link; menu = false })
+                                    PopMenuItem({ Text(quality(link)) }, { selection = link; menu = false })
                                 }
                             }
                         }
                     }
                 }
-                VideoActions(selected, downloading == selected, open)
+                VideoActions(selected, selected in downloading, open)
             }
         }
     }

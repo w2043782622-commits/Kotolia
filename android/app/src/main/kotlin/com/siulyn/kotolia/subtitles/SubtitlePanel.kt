@@ -6,10 +6,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -20,9 +24,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
@@ -34,6 +38,9 @@ import com.siulyn.kotolia.models.supportsTranslation
 import com.siulyn.kotolia.shared.Confirm
 import com.siulyn.kotolia.shared.Motion
 import com.siulyn.kotolia.shared.clock
+import com.siulyn.kotolia.shared.keyboardCrowds
+import com.siulyn.kotolia.shared.keyboardOpen
+import com.siulyn.kotolia.shared.SoftField
 
 @Composable
 internal fun SubtitlePanel(
@@ -55,6 +62,10 @@ internal fun SubtitlePanel(
     var action by remember(run) { mutableIntStateOf(0) }
     var selected by remember(run) { mutableStateOf<RowData?>(null) }
     val focus = remember { FocusRequester() }
+    val files = rememberStudioFiles(store, media, mode)
+    // The offer to translate stands where the languages are switched afterwards.
+    val offer = rows.isNotEmpty() && !timeline.bilingual && !store.captionActive && !store.studio.optBoolean("watch") &&
+        store.studio.optBoolean("needsTranslation") && store.supportsTranslation && store.cloud.paused(store.studio, store.target) == null
     val filtered = remember(timeline, query, searching) { if (searching) timeline.search(query) else rows }
     val highlighted = cursor.active.map { rows[it] }
     val first = cursor.active.firstOrNull()
@@ -64,47 +75,49 @@ internal fun SubtitlePanel(
     }
     LaunchedEffect(jump) {
         jump?.let {
-            if (rows.isNotEmpty()) list.scrollToItem(it.coerceIn(rows.indices))
+            if (rows.isNotEmpty()) list.glideTo(it.coerceIn(rows.indices))
             jump = null
         }
     }
-    LaunchedEffect(first, follow, browsing, searching, menu, action, run) {
-        if (follow && !browsing && !searching && !menu && action == 0 && first != null && jump == null) {
-            val visible = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == first }
-            if (visible == null || visible.offset < 0 ||
-                visible.offset + visible.size > list.layoutInfo.viewportEndOffset) list.scrollToItem(first)
-        }
+    // Follow the line itself. While subtitles are being generated its place in the list keeps changing.
+    val spoken = first?.let { rows[it].getLong("id") }
+    val following = follow && !browsing && !searching && !menu && action == 0 && jump == null
+    val order = remember(timeline) { rows.map { it.getLong("id") } }
+    val latest by rememberUpdatedState(order)
+    var held by remember(run) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(spoken, following, run) {
+        if (!following || spoken == null) return@LaunchedEffect
+        held = null
+        val index = latest.indexOf(spoken)
+        if (index < 0) return@LaunchedEffect
+        list.glideTo(index)
+        // Lines may have arrived during the glide.
+        latest.indexOf(spoken).takeIf { it >= 0 && it != index }?.let { list.keepAt(it) }
+        held = spoken
+    }
+    // New lines and arriving translations move the current one. Put it back at once instead of playing the glide again.
+    LaunchedEffect(timeline) {
+        val line = held
+        if (!following || line == null || spoken != null && spoken != line) return@LaunchedEffect
+        val index = order.indexOf(line)
+        if (index >= 0) list.keepAt(index)
     }
     fun showAction(item: Int, row: RowData? = null) {
         if (item == R.string.edit_subtitle || item == R.string.regenerate_line) pause()
         selected = row
         action = item
     }
+    val tight = searching && keyboardCrowds()
     Column(modifier) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).padding(start = 5.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text(stringResource(if (rows.isEmpty()) R.string.subtitles else R.string.line_by_line),
-                    Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (rows.isNotEmpty()) Text(stringResource(R.string.cue_position,
-                    (first ?: cursor.nearest ?: 0) + 1, rows.size), style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        if (!tight) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                if (timeline.bilingual) LanguageSwitch(mode, setMode, Modifier.fillMaxWidth().widthIn(max = 300.dp))
+                else Text(stringResource(if (rows.isEmpty()) R.string.subtitles else R.string.line_by_line),
+                    Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            if (offer) TranslateOffer(store.canEditStudio) { showAction(R.string.continue_translation) }
+            Spacer(Modifier.width(12.dp))
             if (rows.isNotEmpty()) {
-                IconButton({
-                    searching = false
-                    browsing = false
-                    jump = cursor.nearest
-                    if (cursor.active.isEmpty()) cursor.nearest?.let { index ->
-                        val time = (rows[index].getLong("start") + offset).coerceAtLeast(0)
-                        val label = if (time >= store.playbackMs) R.string.next_caption else R.string.last_caption
-                        store.note = store.localizedContext.getString(label, clock(time))
-                    }
-                }, Modifier.testTag("subtitle.locate")) {
-                    Icon(Icons.Rounded.MyLocation, stringResource(R.string.locate_cue),
-                        tint = if (browsing || searching) MaterialTheme.colorScheme.primary else LocalContentColor.current)
-                }
                 val restore = !searching && query.isNotEmpty()
                 IconButton({ searching = !searching }, Modifier.testTag("subtitle.search")) {
                     Icon(if (restore) Icons.Rounded.History else if (searching) Icons.Rounded.SearchOff else Icons.Rounded.Search,
@@ -114,16 +127,14 @@ internal fun SubtitlePanel(
             }
             StudioMenu(store, media, rows, mode, setMode) { showAction(R.string.edit_subtitle) }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))
-        if (media.s("preview").isNotEmpty() && store.saving?.endpoint == media.s("preview") && store.downloadPercent < 100)
-            Text(stringResource(R.string.video_progress, store.downloadPercent), style = MaterialTheme.typography.labelMedium)
-        CaptionActions(store, rows.isEmpty() || (online && live && !store.studio.optBoolean("needsTranslation")),
-            ::showAction)
+        // The progress makes way for the search field and its matches while the keyboard is open.
+        if (!searching || !keyboardOpen()) CaptionActions(store, (online && live && !store.studio.optBoolean("needsTranslation")),
+            translate = !offer && !timeline.dual, ::showAction)
         AnimatedVisibility(searching && rows.isNotEmpty(),
             enter = expandVertically(tween(Motion.Emphasis), expandFrom = Alignment.Top) + fadeIn(),
             exit = shrinkVertically(tween(Motion.Emphasis), shrinkTowards = Alignment.Top) + fadeOut()) {
-            OutlinedTextField(
-                query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus),
+            SoftField(
+                query, { query = it }, Modifier.fillMaxWidth().padding(top = if (tight) 0.dp else 12.dp).focusRequester(focus),
                 placeholder = { Text(stringResource(R.string.search_subtitles)) },
                 singleLine = true, shape = RoundedCornerShape(20.dp),
                 leadingIcon = { Icon(Icons.Rounded.Search, null) },
@@ -135,27 +146,50 @@ internal fun SubtitlePanel(
             )
             LaunchedEffect(Unit) { focus.requestFocus() }
         }
-        LazyColumn(
-            Modifier.fillMaxWidth().weight(1f).testTag("subtitle.list"), state = list,
-            verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp),
-        ) {
-            if (filtered.isEmpty()) item {
-                Text(
-                    stringResource(when {
-                        rows.isNotEmpty() -> R.string.no_subtitle_matches
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            LazyColumn(
+                Modifier.fillMaxSize().dissolve().testTag("subtitle.list"), state = list,
+                contentPadding = PaddingValues(top = 14.dp, bottom = 220.dp),
+            ) {
+                if (rows.isEmpty()) item {
+                    val hint = stringResource(when {
+                        store.pictureCues.isNotEmpty() -> R.string.picture_subtitle_hint
+                        store.studio.heardNothing -> R.string.silent_video_hint
                         online -> R.string.online_subtitle_hint
                         else -> R.string.subtitle_import_hint
-                    }),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                    })
+                    if (store.studio.has("rows") && !store.captionActive && !store.studio.optBoolean("watch"))
+                        EmptyScript(hint, store.studio.heardNothing, store.canEditStudio, { showAction(R.string.create_subtitles) }, files.load)
+                } else if (filtered.isEmpty()) item {
+                    Text(stringResource(R.string.no_subtitle_matches), Modifier.padding(10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                itemsIndexed(filtered, key = { _, row -> row.getLong("id") }) { index, row ->
+                    CueRow(store, row, offset, row in highlighted, canSeek, mode, row.cueText(timeline.dual),
+                        named = timeline.conversation && (index == 0 || filtered[index - 1].s("speaker") != row.s("speaker")),
+                        browsing = browsing || searching, modifier = if (store.captionActive) Modifier else Modifier.animateItem(), seek = {
+                            browsing = false
+                            searching = false
+                            seek(it)
+                        }, onMenu = { menu = it }) { item -> showAction(item, row) }
+                }
             }
-            items(filtered, key = { it.getLong("id") }) { row ->
-                CueRow(store, row, offset, row in highlighted, canSeek, {
-                    browsing = false
+            androidx.compose.animation.AnimatedVisibility(rows.isNotEmpty() && !searching && (browsing || !follow),
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
+                enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 }) {
+                Button({
                     searching = false
-                    seek(it)
-                }, { menu = it }) { item ->
-                    showAction(item, row)
+                    browsing = false
+                    jump = cursor.nearest
+                    if (cursor.active.isEmpty()) cursor.nearest?.let { index ->
+                        val time = (rows[index].getLong("start") + offset).coerceAtLeast(0)
+                        val label = if (time >= store.playbackMs) R.string.next_caption else R.string.last_caption
+                        store.note = store.localizedContext.getString(label, clock(time))
+                    }
+                }, Modifier.heightIn(min = 48.dp).testTag("subtitle.locate"), shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(Color.White, Color(0xFF06182E)), elevation = ButtonDefaults.buttonElevation(8.dp)) {
+                    Icon(Icons.Rounded.MyLocation, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.locate_cue))
                 }
             }
         }
@@ -181,18 +215,44 @@ internal fun SubtitlePanel(
 }
 
 @Composable
-private fun CaptionActions(store: LibraryStore, create: Boolean, show: (Int, RowData?) -> Unit) {
+private fun CaptionActions(store: LibraryStore, create: Boolean, translate: Boolean, show: (Int, RowData?) -> Unit) {
     val status = captionStatus(store)
     val failure = store.cloud.paused(store.studio, store.target)
     val partial = store.studio.optBoolean("watch")
-    val translate = store.studio.optBoolean("needsTranslation") && store.supportsTranslation
-    if (status.isEmpty() && !translate && !create && !partial) return
-    Row(Modifier.fillMaxWidth().padding(start = 5.dp, top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(status, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val unfinished = translate && store.studio.optBoolean("needsTranslation") && store.supportsTranslation
+    // A finished script needs no caption about itself.
+    if (!store.captionActive && failure == null && !unfinished && !create && !partial) return
+    if (!store.captionActive && failure == null && !create && (partial || store.studio.s("translation").isNotEmpty())) {
+        val view = store.studio
+        val done = if (partial) view.optLong("recognizedMs") else view.optLong("translated")
+        val total = if (partial) view.optLong("plannedMs") else view.optLong("required")
+        RestCard(stringResource(if (partial) R.string.subtitles_paused else R.string.translation_paused),
+            if (partial && total > 0) clock(done) + " / " + clock(total) else if (partial) "" else stringResource(R.string.translated_count, done, total),
+            done.toFloat() / total.coerceAtLeast(1), stringResource(R.string.resume), if (partial) "subtitle.resume" else "subtitle.translate",
+            store.canEditStudio) { show(if (partial) R.string.resume_subtitles else R.string.continue_translation, null) }
+        return
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp).background(Color.White.copy(.08f), RoundedCornerShape(20.dp))
+        .padding(start = 14.dp, top = 6.dp, end = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (store.captionActive) ListeningBars()
+        if (store.captionActive) Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(status, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (store.captionActive) {
+                val layers = if (store.downloadingPack) null else captionLayers(store)
+                if (layers != null) CaptionMeter(layers.translatedShare, layers.heardShare)
+                else captionFraction(store)?.let { CaptionMeter(it) }
+                AnimatedVisibility(layers?.translating == true) {
+                    Text(stringResource(R.string.translated_count, layers?.translated ?: 0, layers?.required ?: 0),
+                        style = MaterialTheme.typography.bodySmall, color = Color.White.copy(.7f))
+                }
+            }
+        }
         when {
-            store.captionActive -> TextButton(rememberStopCaptions(store), Modifier.testTag("subtitle.stop"), enabled = !store.stopping) {
-                Text(stringResource(if (store.downloadingPack) R.string.pause else R.string.stop))
+            store.captionActive -> FilledTonalButton(rememberStopCaptions(store), Modifier.heightIn(min = 40.dp).testTag("subtitle.stop"),
+                enabled = !store.stopping, shape = CircleShape, contentPadding = PaddingValues(horizontal = 16.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(Color.White.copy(.12f), MaterialTheme.colorScheme.primary)) {
+                Text(stringResource(if (store.captionsCanRest) R.string.pause else R.string.stop))
             }
             failure != null -> FilledTonalButton({
                 val line = failure.cue?.let { cue -> store.studio.list("rows").find { it.getLong("id") == cue } }
@@ -201,15 +261,13 @@ private fun CaptionActions(store: LibraryStore, create: Boolean, show: (Int, Row
             }, Modifier.testTag("subtitle.retry"), enabled = store.canEditStudio) {
                 Text(stringResource(R.string.cloud_retry))
             }
-            partial -> FilledTonalButton({ show(R.string.resume_subtitles, null) }, Modifier.testTag("subtitle.resume"),
-                enabled = store.canEditStudio) { Text(stringResource(R.string.resume)) }
             create -> FilledTonalButton({ show(R.string.create_subtitles, null) }, Modifier.testTag("subtitle.create"),
                 enabled = store.canEditStudio) {
                 Text(stringResource(R.string.create_subtitles))
             }
-            translate -> FilledTonalButton({ show(R.string.continue_translation, null) }, Modifier.testTag("subtitle.translate"),
+            unfinished -> FilledTonalButton({ show(R.string.continue_translation, null) }, Modifier.testTag("subtitle.translate"),
                 enabled = store.canEditStudio) {
-                Text(stringResource(if (store.studio.s("translation").isEmpty()) R.string.translate else R.string.resume))
+                Text(stringResource(R.string.translate))
             }
         }
     }

@@ -19,6 +19,8 @@ import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.models.*
 import com.siulyn.kotolia.shared.Group
 import com.siulyn.kotolia.shared.sizeText
+import com.siulyn.kotolia.shared.SoftAlert
+import com.siulyn.kotolia.shared.SoftProgress
 
 @Composable
 internal fun resourcesSummary(store: LibraryStore): String {
@@ -115,7 +117,7 @@ internal fun ModelProgress(store: LibraryStore, download: PackDownload, plan: Mo
         Text(status, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
         if (plan.key.startsWith("select:")) Text(plan.members.single().s("name"))
         if (download.total > 0) {
-            LinearProgressIndicator(progress = { download.fraction.toFloat() }, modifier = Modifier.fillMaxWidth())
+            SoftProgress(progress = { download.fraction.toFloat() }, modifier = Modifier.fillMaxWidth())
             Text("${(download.fraction * 100).toInt()}% · ${sizeText(download.bytes)} / ${sizeText(download.total)}",
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -211,7 +213,7 @@ private fun LocalTranslators(store: LibraryStore) {
     }
     pending?.let { model ->
         val plan = ModelPlan.select(model)
-        AlertDialog(
+        SoftAlert(
             onDismissRequest = { pending = null },
             title = { Text(model.s("name")) },
             text = { Text(stringResource(R.string.download_switch_hint, sizeText(plan.space))) },

@@ -15,6 +15,7 @@ struct PictureDestination: Equatable, PreferenceKey {
 
 struct CoverTransition<Content: View>: View {
   let opening: CoverOpening?
+  let room: Color
   let finish: () -> Void
   @ViewBuilder var content: () -> Content
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -30,7 +31,7 @@ struct CoverTransition<Content: View>: View {
   var body: some View {
     ZStack {
       if opening != nil {
-        (destination.fullscreen ? Color.black : Color(uiColor: .systemBackground))
+        (destination.fullscreen ? Color.black : room)
           .ignoresSafeArea().opacity(traveling ? 1 : 0)
           .animation(.easeInOut(duration: reduceMotion ? 0.1 : 0.24), value: traveling)
       }
@@ -45,7 +46,7 @@ struct CoverTransition<Content: View>: View {
           let rect = traveling ? destination.frame : opening.frame
           Image(uiImage: opening.image).resizable().scaledToFill()
             .frame(width: rect.width, height: rect.height)
-            .clipShape(RoundedRectangle(cornerRadius: traveling || opening.featured ? 0 : 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: traveling ? (destination.fullscreen ? 0 : 18) : opening.featured ? 0 : 14, style: .continuous))
             .position(x: rect.midX - container.minX, y: rect.midY - container.minY)
             .opacity(fadingCover ? 0 : 1)
         }

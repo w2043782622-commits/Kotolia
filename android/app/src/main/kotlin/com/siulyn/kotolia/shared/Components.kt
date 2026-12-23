@@ -1,8 +1,14 @@
 package com.siulyn.kotolia.shared
 
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -10,7 +16,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.siulyn.kotolia.R
@@ -31,11 +40,36 @@ internal fun PageHeader(title: String, action: (@Composable () -> Unit)? = null)
     }
 }
 
+/** A shelf title. With an action it leads to everything on that shelf. */
+@Composable
+internal fun SectionHeader(title: String, modifier: Modifier = Modifier, action: (() -> Unit)? = null) {
+    Row(modifier.fillMaxWidth().then(if (action == null) Modifier else Modifier.clickable(onClick = action))
+        .padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f, false).semantics { heading() }, style = MaterialTheme.typography.titleLarge,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (action != null) Icon(Icons.Rounded.ChevronRight, null, Modifier.padding(start = 2.dp).size(22.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 @Composable
 internal fun Group(content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
-        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(.28f))) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
         Column(content = content)
+    }
+}
+
+/** What an empty page is for and how to fill it. */
+@Composable
+internal fun EmptyState(icon: ImageVector, title: String, hint: String, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 72.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.padding(bottom = 10.dp).size(88.dp).background(colors.primary.copy(.1f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(38.dp), tint = colors.primary)
+        }
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Text(hint, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading), textAlign = TextAlign.Center)
     }
 }
 
@@ -49,7 +83,7 @@ internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> U
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(label, Modifier.weight(1f))
-        Switch(checked, onCheckedChange = null)
+        SoftSwitch(checked, onCheckedChange = null)
     }
 }
 
@@ -61,7 +95,7 @@ internal fun Confirm(
     close: () -> Unit,
     action: () -> Unit,
 ) {
-    AlertDialog(
+    SoftAlert(
         onDismissRequest = close,
         title = { Text(title) },
         text = { Text(subtitle) },

@@ -13,6 +13,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.shared.SwitchRow
+import com.siulyn.kotolia.shared.SoftField
 
 @Composable
 internal fun CloudOptions(editor: CloudEditor) {
@@ -42,7 +43,7 @@ internal fun CloudOptions(editor: CloudEditor) {
     }
     if (!current.deepSeek) SettingsFootnote(stringResource(R.string.cloud_thinking_hint))
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(current.extra, { editor.update(current.copy(extra = it)) },
+        SoftField(current.extra, { editor.update(current.copy(extra = it)) },
             Modifier.fillMaxWidth().testTag("cloud.extra"), enabled = !editor.busy, minLines = 2, maxLines = 6,
             label = { Text(stringResource(R.string.cloud_extra)) }, placeholder = { Text("{}") },
             supportingText = { Text(stringResource(R.string.cloud_extra_hint)) })

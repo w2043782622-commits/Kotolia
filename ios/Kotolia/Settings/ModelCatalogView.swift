@@ -4,7 +4,7 @@ struct ModelLicensesView: View {
   @EnvironmentObject private var store: LibraryStore
 
   var body: some View {
-    List {
+    PageList {
       let notices = store.models.flatMap { $0.list("notices") }
       ForEach(notices.indices, id: \.self) { index in
         let notice = notices[index]
@@ -49,7 +49,7 @@ struct ModelCatalogView: View {
   }
 
   var body: some View {
-    List {
+    PageList {
       if let download = store.packDownload {
         Section { SubtitleDownloadStatus(download: download) }
       }
@@ -63,14 +63,17 @@ struct ModelCatalogView: View {
         category("separation", title: "Voice separation")
       }
     }
-    .navigationTitle("Manage downloads")
+    .navigationTitle("Downloaded models")
     .navigationBarTitleDisplayMode(.inline)
     .alert(
       AppLanguage.text("Delete downloaded model?"),
       isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
       presenting: removing
     ) { model in
-      Button("Delete", role: .destructive) { store.change("removeModel", ["id": model.identifier]) }
+      Button("Delete", role: .destructive) {
+        if SubtitlePreferences.splitsOverlap([model]) { SubtitlePreferences().setSplitOverlap(false) }
+        store.change("removeModel", ["id": model.identifier])
+      }
       Button("Cancel", role: .cancel) {}
     } message: { model in
       Text(model.s("name") + (selected(model)

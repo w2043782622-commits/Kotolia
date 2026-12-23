@@ -14,15 +14,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.RowData
 import com.siulyn.kotolia.core.s
-import com.siulyn.kotolia.shared.Group
 import com.siulyn.kotolia.shared.clock
+import com.siulyn.kotolia.shared.PopMenu
+import com.siulyn.kotolia.shared.PopMenuItem
+import com.siulyn.kotolia.shared.SoftProgress
 
 @Composable
 internal fun LibraryVideoRow(store: LibraryStore, video: RowData, remove: () -> Unit) {
@@ -31,39 +32,33 @@ internal fun LibraryVideoRow(store: LibraryStore, video: RowData, remove: () -> 
     val duration = video.optLong("duration")
     val position = video.optLong("position")
     val progress = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
-    val title = video.s("title")
-    val info = when {
-        position > 0 -> stringResource(R.string.resume_prefix) + clock(position) +
-            (if (duration > 0) " / " + clock(duration) else "")
-        video.s("kind") == "online_stream" -> stringResource(R.string.online_video)
-        video.s("kind") == "downloaded" -> stringResource(R.string.downloaded)
-        video.s("reference").isNotEmpty() -> stringResource(R.string.original_file)
-        else -> stringResource(R.string.local_video)
+    val title = video.s("title").withoutVideoExtension()
+    val time = when {
+        progress > 0f && progress < 1f -> stringResource(R.string.stage_left, clock(duration - position))
+        duration > 0 -> clock(duration)
+        else -> null
     }
-    Group {
-        Row(
-            Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.play)) { store.openMedia(video, origin) }
-                .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            VideoCover(store, video, origin = origin)
-            Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (favorite) Icon(Icons.Rounded.Star, stringResource(R.string.in_favorites),
-                        Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                    if (video.optInt("tracks") > 0) Icon(Icons.Rounded.ClosedCaption, stringResource(R.string.subtitles),
-                        Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(stringResource(R.string.library_episode, video.optInt("episode", 1)) + " · " + info, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (progress > 0f) LinearProgressIndicator(
-                    progress = { progress }, modifier = Modifier.fillMaxWidth().height(4.dp),
-                )
-            }
-            VideoMenu(store, video, null, remove)
+    Row(
+        Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.play)) { store.openMedia(video, origin) }
+            .padding(start = 20.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box {
+            VideoCover(store, video, Modifier.size(128.dp, 80.dp), origin = origin)
+            if (progress > 0f) WatchedBar(progress, Modifier.width(128.dp).align(Alignment.BottomStart).padding(7.dp))
         }
+        Column(Modifier.weight(1f).padding(start = 14.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val soft = MaterialTheme.colorScheme.onSurfaceVariant
+                Text(stringResource(R.string.library_episode, video.optInt("episode", 1)), style = MaterialTheme.typography.bodySmall, color = soft)
+                if (time != null) Text(time, style = MaterialTheme.typography.bodySmall, color = soft)
+                if (video.optInt("tracks") > 0) Icon(Icons.Rounded.ClosedCaption, stringResource(R.string.subtitles), Modifier.size(15.dp), tint = soft)
+                if (favorite) Icon(Icons.Rounded.Star, stringResource(R.string.in_favorites), Modifier.size(15.dp), tint = Color(0xFFE8A317))
+            }
+            if (!video.onDevice || video.s("kind") == "downloaded") SourceLabel(store, video, MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        VideoMenu(store, video, null, remove)
     }
 }
 
@@ -71,9 +66,10 @@ internal fun LibraryVideoRow(store: LibraryStore, video: RowData, remove: () -> 
 internal fun VideoMenu(
     store: LibraryStore, video: RowData, move: (() -> Unit)? = null, remove: (() -> Unit)? = null,
     expanded: MutableState<Boolean> = remember(video.s("id")) { mutableStateOf(false) },
+    button: Boolean = true,
 ) {
     val favorite = video.optInt("favorite") == 1
-    val title = video.s("title")
+    val title = video.s("title").withoutVideoExtension()
     var menu by expanded
     var renumber by remember { mutableStateOf<Boolean?>(null) }
     val id = video.s("id")
@@ -81,18 +77,18 @@ internal fun VideoMenu(
     var rename by remember(id) { mutableStateOf(false) }
     if (rename) com.siulyn.kotolia.shared.RenameDialog(store, video, false) { rename = false }
     renumber?.let { AssignSeries(store, video, it) { renumber = null } }
-    Box {
-        IconButton({ menu = true }) {
+    Box(if (button) Modifier else Modifier.fillMaxSize()) {
+        if (button) IconButton({ menu = true }) {
             Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.video_actions, title))
         }
-        DropdownMenu(menu, { menu = false }) {
-            DropdownMenuItem({ Text(stringResource(R.string.choose_cover)) }, { menu = false; chooseCover() },
+        PopMenu(menu, { menu = false }) {
+            PopMenuItem({ Text(stringResource(R.string.choose_cover)) }, { menu = false; chooseCover() },
                 leadingIcon = { Icon(Icons.Rounded.Photo, null) })
-            DropdownMenuItem({ Text(stringResource(R.string.reset_cover)) }, { menu = false; store.updateCover(id, null) },
+            PopMenuItem({ Text(stringResource(R.string.reset_cover)) }, { menu = false; store.updateCover(id, null) },
                 leadingIcon = { Icon(Icons.Rounded.Restore, null) })
-            DropdownMenuItem({ Text(stringResource(R.string.rename)) }, { menu = false; rename = true },
+            PopMenuItem({ Text(stringResource(R.string.rename)) }, { menu = false; rename = true },
                 leadingIcon = { Icon(Icons.Rounded.Edit, null) })
-            DropdownMenuItem(
+            PopMenuItem(
                 text = { Text(favoriteLabel(video)) },
                 onClick = {
                     menu = false
@@ -100,20 +96,20 @@ internal fun VideoMenu(
                 },
                 leadingIcon = { Icon(if (favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, null) },
             )
-            DropdownMenuItem(
+            PopMenuItem(
                 text = { Text(stringResource(if (video.isEpisode) R.string.series_transfer else R.string.series_add)) },
                 onClick = { menu = false; renumber = false },
                 leadingIcon = { Icon(Icons.Rounded.VideoLibrary, null) },
             )
             if (video.isEpisode) {
-                DropdownMenuItem(
+                PopMenuItem(
                     text = { Text(stringResource(R.string.series_renumber)) },
                     onClick = { menu = false; renumber = true },
                     leadingIcon = { Icon(Icons.Rounded.Edit, null) },
                 )
                 val cover = video.s("coverId") == id
                 val photo = video.collectionId in store.seriesArtwork
-                DropdownMenuItem(
+                PopMenuItem(
                     text = { Text(stringResource(if (cover && !photo) R.string.series_cover_current else R.string.series_cover)) },
                     onClick = {
                         menu = false
@@ -126,18 +122,18 @@ internal fun VideoMenu(
                     enabled = !cover || photo,
                     leadingIcon = { Icon(Icons.Rounded.Image, null) },
                 )
-                DropdownMenuItem(
+                PopMenuItem(
                     text = { Text(stringResource(R.string.series_detach)) },
                     onClick = { menu = false; store.change("seriesDetach", "id" to id) },
                     leadingIcon = { Icon(Icons.Rounded.RemoveCircleOutline, null) },
                 )
             }
-            if (move != null) DropdownMenuItem(
+            if (move != null) PopMenuItem(
                 text = { Text(stringResource(R.string.move_to_folder)) },
                 leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null) },
                 onClick = { menu = false; move() },
             )
-            if (remove != null) DropdownMenuItem(
+            if (remove != null) PopMenuItem(
                 text = { Text(stringResource(R.string.remove), color = MaterialTheme.colorScheme.error) },
                 leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) },
                 onClick = { menu = false; remove() },
@@ -165,54 +161,5 @@ internal fun FavoriteButton(store: LibraryStore, video: RowData, overlay: Boolea
             modifier = if (overlay) Modifier.background(Color.Black.copy(.54f), RoundedCornerShape(20.dp))
                 .padding(6.dp).size(20.dp) else Modifier,
             tint = if (saved) Color(0xFFFFBE35) else if (overlay) Color.White else LocalContentColor.current)
-    }
-}
-
-@Composable
-internal fun LibraryCard(
-    store: LibraryStore, video: RowData, cover: RowData, resume: Boolean, count: Int,
-    episodes: () -> Unit, move: () -> Unit, remove: () -> Unit,
-) {
-    val duration = video.optLong("duration")
-    val at = video.optLong("position")
-    val grouped = video.isEpisode
-    val origin = remember(video) { CoverOrigin() }
-    val play = { store.openMedia(video, origin) }
-    val open = if (grouped) episodes else play
-    val progress = if (duration > 0) (at.toFloat() / duration).coerceIn(0f, 1f) else 0f
-    val detail = when {
-        resume -> (if (video.isEpisode) stringResource(R.string.library_episode, video.optInt("episode", 1)) + " · " else "") + clock(at)
-        count > 1 -> stringResource(R.string.library_episodes) + " · " + count
-        video.isEpisode -> stringResource(R.string.library_episode, video.optInt("episode", 1))
-        duration > 0 -> clock(duration)
-        video.s("kind") == "online_stream" -> stringResource(R.string.online_video)
-        video.s("kind") == "downloaded" -> stringResource(R.string.downloaded)
-        else -> stringResource(R.string.local_video)
-    }
-    Column {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp))
-            .clickable(onClickLabel = stringResource(if (grouped && !resume) R.string.library_episodes else R.string.play),
-                onClick = if (resume) play else open)) {
-            VideoCover(store, cover, Modifier.matchParentSize(), origin = origin)
-            if (grouped) SeriesArtwork(store, video.collectionId, Modifier.matchParentSize())
-            Box(Modifier.align(Alignment.TopEnd)) { FavoriteButton(store, video, overlay = true) }
-            Row(Modifier.align(Alignment.BottomStart).padding(8.dp)
-                .background(Color.Black.copy(.64f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (resume) Icon(Icons.Rounded.PlayArrow, null, Modifier.size(16.dp), tint = Color.White)
-                if (video.optInt("tracks") > 0) Icon(Icons.Rounded.ClosedCaption, stringResource(R.string.subtitles),
-                    Modifier.size(16.dp), tint = Color.White)
-                Text(detail, color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-            }
-            if (progress > 0f) LinearProgressIndicator(progress = { progress },
-                modifier = Modifier.fillMaxWidth().height(4.dp).align(Alignment.BottomCenter))
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(video.displayTitle, modifier = Modifier.weight(1f).clickable(onClick = open).padding(vertical = 8.dp),
-                style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (grouped) IconButton(onClick = episodes) {
-                Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, stringResource(R.string.library_episodes))
-            } else VideoMenu(store, video, move, remove)
-        }
     }
 }

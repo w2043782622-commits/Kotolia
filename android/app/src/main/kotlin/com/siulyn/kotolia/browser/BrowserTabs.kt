@@ -6,14 +6,17 @@ import android.graphics.Canvas
 import android.net.Uri
 import android.webkit.WebView
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -22,6 +25,10 @@ import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
 import org.json.JSONArray
 import org.json.JSONObject
+import com.siulyn.kotolia.shared.pressScale
+import com.siulyn.kotolia.shared.SoftAlert
+import com.siulyn.kotolia.shared.SoftCheck
+import com.siulyn.kotolia.shared.SoftSheet
 
 internal class WebTab(url: String, title: String = "") {
     var url by mutableStateOf(url)
@@ -121,36 +128,22 @@ internal class BrowserTabs(private val prefs: SharedPreferences) {
 
 @Composable
 private fun TabCard(tab: WebTab, modifier: Modifier, open: () -> Unit, action: (@Composable () -> Unit)? = null) {
-    Card(onClick = open, modifier = modifier) {
-        Row(Modifier.padding(start = 10.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            SiteIcon(tab.url) { Icon(Icons.Rounded.Language, null) }
-            Text(tab.name, Modifier.weight(1f).padding(horizontal = 6.dp), maxLines = 1,
-                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
-            action?.invoke()
-        }
-        Box(Modifier.fillMaxWidth().aspectRatio(1.6f).background(MaterialTheme.colorScheme.surface),
-            contentAlignment = Alignment.Center) {
+    val press = remember { MutableInteractionSource() }
+    val colors = MaterialTheme.colorScheme
+    val site = Uri.parse(tab.url).host.orEmpty()
+    Column(modifier.pressScale(press).clip(RoundedCornerShape(22.dp)).background(colors.surface).clickable(press, null, onClick = open)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1.5f).background(colors.surfaceVariant), contentAlignment = Alignment.Center) {
             val image = tab.preview
             if (image != null) Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            else Text(Uri.parse(tab.url).host.orEmpty(), Modifier.padding(8.dp), maxLines = 1,
-                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            else SiteTile(tab.url, tab.name, 52.dp)
+        }
+        Row(Modifier.heightIn(min = 48.dp).padding(start = 12.dp, end = if (action == null) 12.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+            SiteTile(tab.url, site, 22.dp)
+            Text(tab.name, Modifier.weight(1f).padding(horizontal = 9.dp), maxLines = 1,
+                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+            action?.invoke()
         }
     }
-}
-
-@Composable
-internal fun TabShortcuts(tabs: BrowserTabs) {
-    var show by remember { mutableStateOf(false) }
-    if (tabs.pages.isEmpty()) return
-    TextButton({ show = true }, Modifier.padding(top = 12.dp)) {
-        Text(stringResource(R.string.browser_tabs) + " · " + tabs.pages.size)
-        Icon(Icons.Rounded.ChevronRight, null)
-    }
-    Row(Modifier.widthIn(max = 440.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        tabs.pages.take(2).forEach { TabCard(it, Modifier.weight(1f), { tabs.select(it) }) }
-        if (tabs.pages.size == 1) Spacer(Modifier.weight(1f))
-    }
-    if (show) TabSwitcher(tabs) { show = false }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -160,7 +153,7 @@ internal fun TabSwitcher(tabs: BrowserTabs, close: () -> Unit) {
     var selected by remember { mutableStateOf(emptySet<WebTab>()) }
     var confirm by remember { mutableStateOf(false) }
     fun toggle(t: WebTab) { selected = if (t in selected) selected - t else selected + t }
-    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    SoftSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.92f).padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.browser_tabs) + " · " + tabs.pages.size, Modifier.weight(1f),
@@ -173,11 +166,11 @@ internal fun TabSwitcher(tabs: BrowserTabs, close: () -> Unit) {
             LazyVerticalGrid(GridCells.Adaptive(144.dp), Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(tabs.pages) { tab ->
-                    TabCard(tab, if (tabs.current === tab) Modifier.border(2.dp, MaterialTheme.colorScheme.primary,
-                        MaterialTheme.shapes.medium) else Modifier, {
+                    TabCard(tab, if (tabs.current === tab) Modifier.border(2.5.dp, MaterialTheme.colorScheme.primary,
+                        RoundedCornerShape(22.dp)) else Modifier, {
                         if (selecting) toggle(tab) else { close(); tabs.select(tab) }
                     }) {
-                        if (selecting) Checkbox(tab in selected, { toggle(tab) })
+                        if (selecting) SoftCheck(tab in selected, { toggle(tab) })
                         else IconButton({ tabs.remove(setOf(tab)); if (tabs.pages.isEmpty()) close() }) {
                             Icon(Icons.Rounded.Close, stringResource(R.string.tab_closed))
                         }
@@ -197,7 +190,7 @@ internal fun TabSwitcher(tabs: BrowserTabs, close: () -> Unit) {
             }
         }
     }
-    if (confirm) AlertDialog({ confirm = false }, title = { Text(stringResource(R.string.confirm_tabs)) },
+    if (confirm) SoftAlert({ confirm = false }, title = { Text(stringResource(R.string.confirm_tabs)) },
         confirmButton = { TextButton({ tabs.remove(tabs.pages.toSet()); close() }) { Text(stringResource(R.string.close)) } },
         dismissButton = { TextButton({ confirm = false }) { Text(stringResource(R.string.cancel)) } })
 }

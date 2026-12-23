@@ -145,6 +145,7 @@ extension LibraryStore {
       }
       try Task.checkCancellation()
       setup.commit(to: SubtitlePreferences())
+      SubtitlePreferences().finishSplitOverlap(setup.resources.models)
       if setup.selection == .selectModel, setup.resources.models.first?.s("category") == "translation",
          self.cloudEnabled {
         self.setCloudEnabled(false)
@@ -159,6 +160,7 @@ extension LibraryStore {
   func discardPausedSetup() {
     guard packDownload?.paused == true else { return }
     packDownload = nil
+    UserDefaults.standard.removeObject(forKey: "splitOverlapPending")
     UserDefaults.standard.removeObject(forKey: PackDownload.key)
   }
 }

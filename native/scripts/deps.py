@@ -119,7 +119,7 @@ if key == 'ios':
     hls = fetch("hls.js-1.7.5.tgz", "https://registry.npmjs.org/hls.js/-/hls.js-1.7.5.tgz",
                 "abcddc768851c45d70afb3edade9b3e5a2307e2d8380232446b0d51073e1a14e")
     with tarfile.open(hls) as package:
-        for member, name in [("dist/hls.light.min.js", "hls.light.min.js"), ("LICENSE", "hls-license.txt")]:
+        for member, name in [("dist/hls.min.js", "hls.min.js"), ("LICENSE", "hls-license.txt")]:
             content = package.extractfile("package/" + member).read()
             destination = CACHE / name
             if not destination.exists() or destination.read_bytes() != content:

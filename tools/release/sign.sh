@@ -19,7 +19,7 @@ test "$digest" = "$(cat android/release-cert.sha256)" || { echo 'Unexpected sign
 grep -F "package: name='com.siulyn.kotolia' versionCode='$build' versionName='$version'" "$out/badging.txt"
 grep -Fx "native-code: 'arm64-v8a'" "$out/badging.txt"
 if grep -q '^application-debuggable' "$out/badging.txt"; then exit 1; fi
-for lib in kotolia_audio_jni onnxruntime sherpa-onnx-c-api llama ggml-cpu; do
+for lib in kotolia_audio_jni kotolia_remote onnxruntime sherpa-onnx-c-api llama ggml-cpu; do
     unzip -tq "$apk" "lib/arm64-v8a/lib$lib.so"
 done
 echo "Verified release signing certificate: $digest"

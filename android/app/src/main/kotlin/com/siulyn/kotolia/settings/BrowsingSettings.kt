@@ -15,6 +15,7 @@ import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.list
 import com.siulyn.kotolia.shared.Confirm
 import com.siulyn.kotolia.shared.Group
+import com.siulyn.kotolia.shared.SoftSwitch
 
 @Composable
 internal fun BrowsingSettings(store: LibraryStore, userscripts: () -> Unit, adapters: () -> Unit) {
@@ -25,7 +26,7 @@ internal fun BrowsingSettings(store: LibraryStore, userscripts: () -> Unit, adap
             Row(Modifier.fillMaxWidth().clickable { store.tabs.displayTabs(!store.tabs.showOnHome) }
                 .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.explore_tabs), Modifier.weight(1f))
-                Switch(store.tabs.showOnHome, store.tabs::displayTabs)
+                SoftSwitch(store.tabs.showOnHome, store.tabs::displayTabs)
             }
             Row(Modifier.fillMaxWidth().clickable(onClick = adapters).padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically) {

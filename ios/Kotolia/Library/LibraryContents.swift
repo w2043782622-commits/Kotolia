@@ -12,8 +12,25 @@ extension Dictionary where Key == String, Value == Any {
     return ["第\(number)集", "第\(number)話", "第\(number)话", "EP\(number)", "Episode\(number)"]
       .contains { matches(displayTitle + $0) }
   }
+  var onDevice: Bool { s("kind") != "online_stream" }
+  var watched: Double {
+    let length = n("duration")
+    return length > 0 ? Swift.min(1, Swift.max(0, Double(n("position")) / Double(length))) : 0
+  }
   var isEpisode: Bool { collectionID != identifier }
-  var displayTitle: String { s("seriesTitle").isEmpty ? s("title") : s("seriesTitle") }
+  var displayTitle: String {
+    let name = s("seriesTitle").isEmpty ? s("title") : s("seriesTitle")
+    return isEpisode ? name : name.withoutVideoExtension
+  }
+}
+
+extension String {
+  /// A file keeps its name in the library. On screen the container it came in is noise.
+  var withoutVideoExtension: String {
+    let name = self as NSString
+    guard ["mp4", "mkv", "mov", "m4v", "webm"].contains(name.pathExtension.lowercased()), !name.deletingPathExtension.isEmpty else { return self }
+    return name.deletingPathExtension
+  }
 }
 
 enum LibrarySort: String, CaseIterable {
@@ -41,13 +58,14 @@ struct LibraryContents {
       seen["all", default: []].insert(id)
       seen[group, default: []].insert(id)
       if favorite { seen["favorites", default: []].insert(id) }
-      guard folder == "all" || (folder == "favorites" && favorite) || folder == group,
+      guard folder == "all" || (folder == "favorites" && favorite) || folder == group
+              || (folder == LibraryScope.device && item.onDevice),
             query.isEmpty || item.matchesTitle(query) else { continue }
       if episodes[id] == nil { order.append(id) }
       episodes[id, default: []].append(item)
       let time = item.n("position")
       let duration = item.n("duration")
-      if query.isEmpty && folder == "all" && time > 0 && (duration <= 0 || time < duration),
+      if query.isEmpty && time > 0 && (duration <= 0 || time < duration),
          resumed.insert(id).inserted {
         inProgress.append(item)
       }
@@ -97,7 +115,6 @@ struct LibraryContents {
   }
 
   var isEmpty: Bool { videos.isEmpty && emptySeries.isEmpty }
-  var showGrid: Bool { inProgress.isEmpty || videos.count + emptySeries.count > 1 }
 }
 
 extension Array where Element == String {

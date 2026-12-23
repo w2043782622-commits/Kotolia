@@ -85,7 +85,7 @@ struct EngineSetting: View {
     }.buttonStyle(.plain).accessibilityIdentifier("settings.engine")
     .sheet(isPresented: $showing) {
       NavigationStack {
-        List {
+        PageList {
           EngineList(selected: Binding(get: { engine }, set: { engine = $0; showing = false }))
         }
         .navigationTitle("Default search engine").navigationBarTitleDisplayMode(.inline)

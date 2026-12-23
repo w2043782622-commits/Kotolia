@@ -1,5 +1,9 @@
 package com.siulyn.kotolia.playback
 
+import org.json.JSONObject
+import com.siulyn.kotolia.subtitles.twoLanguages
+import com.siulyn.kotolia.subtitles.cueText
+import com.siulyn.kotolia.subtitles.CueTimeline
 import android.content.SharedPreferences
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
@@ -36,7 +40,7 @@ class PlayerGeometryTest {
 
     @Test fun playbackBufferLeavesHeapForOtherScreens() {
         assertEquals(8 shl 20, playbackBufferBytes(64L shl 20))
-        assertEquals(24 shl 20, playbackBufferBytes(256L shl 20))
+        assertEquals(16 shl 20, playbackBufferBytes(256L shl 20))
         assertEquals(24 shl 20, playbackBufferBytes(512L shl 20))
     }
 
@@ -118,5 +122,33 @@ class PlayerGeometryTest {
         val reversed = expanded.resized(-.03f, -.04f).constrained(.25f, .2f)
         assertEquals(.97f, reversed.x + reversed.width, .00001f)
         assertEquals(.96f, reversed.y + reversed.height, .00001f)
+    }
+
+    @Test
+    fun oneLanguageStaysOneLine() {
+        val plain = JSONObject().put("start", 0L).put("end", 900L).put("text", "Nobody is coming.").put("translation", "")
+        for (mode in listOf("bilingual", "translation", "original"))
+            assertEquals(listOf("Nobody is coming."), captionLines(listOf(plain), mode) { it })
+        assertTrue(!CueTimeline(listOf(plain)).bilingual)
+    }
+
+    @Test
+    fun filesWithTwoLanguagesAreSplit() {
+        val rows = listOf("\u706F\u5854\u4EAE\u4E86\nThe light is on.", "\u8D70\u5427\nLet's go.", "\u2026")
+            .map { JSONObject().put("start", 0L).put("end", 900L).put("text", it).put("translation", "") }
+        val timeline = CueTimeline(rows)
+        assertTrue(timeline.dual)
+        assertEquals("\u706F\u5854\u4EAE\u4E86", rows[0].cueText(true).lead)
+        assertEquals(listOf("The light is on."), captionLines(rows.take(1), "original", timeline.dual) { it })
+        assertEquals(2, captionParts(rows.take(1), "bilingual", timeline.dual) { it }.size)
+        assertEquals(1, captionParts(rows.takeLast(1), "bilingual", timeline.dual) { it }.size)
+    }
+
+    @Test
+    fun wrappedLinesAndStrayWordsAreNotAnotherLanguage() {
+        assertEquals(null, twoLanguages("I walked all night\nand never saw the sea."))
+        assertEquals(null, twoLanguages("\u4ED6\u53EB Tom\n\u4F4F\u5728\u6D77\u8FB9"))
+        val rows = listOf("\u597D\nOK", "\u8D70\u5427", "\u7B49\u7B49", "\u518D\u89C1").map { JSONObject().put("start", 0L).put("end", 900L).put("text", it).put("translation", "") }
+        assertTrue(!CueTimeline(rows).dual)
     }
 }

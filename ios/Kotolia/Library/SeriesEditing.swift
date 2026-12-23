@@ -83,7 +83,7 @@ struct SeriesEditor: View {
   var body: some View {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
     NavigationStack {
-      Form {
+      PageForm {
         TextField("Series title", text: $name).submitLabel(.done)
           .accessibilityIdentifier("series.title")
         if trimmed.utf8.count > 180 {
@@ -121,7 +121,7 @@ struct SeriesPicker: View {
 
   var body: some View {
     NavigationStack {
-      List {
+      PageList {
         Section { SeriesVideoLabel(item: video) }
         Section {
           Button { creating = true } label: {
@@ -173,7 +173,7 @@ private struct AssignEpisode: View {
 
   var body: some View {
     let current = video.collectionID == show.identifier
-    Form {
+    PageForm {
       Section {
         SeriesVideoLabel(item: video)
         EpisodeNumberField(number: $number)

@@ -10,7 +10,7 @@ J Command::state() {
     auto media =
         sql(R"(SELECT m.id,m.title,m.local_path AS path,m.source_url AS url,m.source_type AS kind,
         coalesce(v.hidden,0) AS hidden,coalesce(v.captions,'inherit') AS captionPolicy,
-        m.rowid AS addedOrder,coalesce(h.seq,0) AS playedOrder,
+        m.rowid AS addedOrder,coalesce(d.finished,0) AS downloadedAt,coalesce(h.seq,0) AS playedOrder,
         r.handle AS reference,m.file_size_bytes AS size,m.sampled_fingerprint AS fingerprint,
         m.duration_ms AS duration,coalesce(p.position,0) AS position,coalesce(s.favorite,p.favorite,0) AS favorite,
         coalesce(s.id,m.id) AS seriesId,coalesce(s.title,m.title) AS seriesTitle,
@@ -21,6 +21,7 @@ J Command::state() {
         LEFT JOIN native_viewing v ON v.media_id=m.id LEFT JOIN native_play_history h ON h.media_id=m.id
         LEFT JOIN native_episodes e ON e.media_id=m.id LEFT JOIN native_series s ON s.id=e.series_id
         LEFT JOIN native_membership f ON f.media_id=m.id LEFT JOIN native_references r ON r.media_id=m.id
+        LEFT JOIN native_downloads d ON d.media_id=m.id
         ORDER BY favorite DESC,m.updated_at DESC,m.rowid DESC)");
     auto series = sql("SELECT id,title,coalesce(cover_id,'') AS coverId,coalesce(folder_id,'') AS folder,"
                       "favorite FROM native_series ORDER BY favorite DESC,title COLLATE NOCASE");
@@ -70,9 +71,17 @@ J Command::state() {
                 ) SELECT * FROM tree ORDER BY path COLLATE NOCASE,id)")},
             {"bookmarks", sql("SELECT b.*,coalesce(m.folder_id,'') AS folder FROM browser_bookmarks b "
                               "LEFT JOIN bookmark_membership m ON m.bookmark_id=b.id ORDER BY b.rowid DESC")},
-            {"history", sql("SELECT url,title FROM browser_history ORDER BY id DESC LIMIT 100")},
+            {"history", sql("SELECT url,title,visited_at AS visited FROM browser_history ORDER BY id DESC LIMIT 100")},
             {"tasks", tasks}};
 }
+
+namespace {
+void finish_download(Database &db, const string &media) {
+    db.query("INSERT INTO native_downloads(media_id,finished) SELECT id,CAST(strftime('%s','now') AS INTEGER) "
+             "FROM media_assets WHERE id=? AND source_type='downloaded' "
+             "ON CONFLICT(media_id) DO UPDATE SET finished=excluded.finished", {media});
+}
+} // namespace
 
 J Command::media_command() {
     if (op == "linkMedia") {
@@ -104,7 +113,7 @@ J Command::media_command() {
         return {{"id",id},{"previous",prior}};
     }
     if (op == "add") {
-        bool online = web(url) && path.empty();
+        bool online = media_source(url) && path.empty();
         require(online || valid_path(path), "Invalid media path");
         auto previous =
             online ? sql("SELECT id FROM media_assets WHERE source_type IN ('online_stream','downloaded') "
@@ -118,9 +127,10 @@ J Command::media_command() {
                                  ? hash_text(page + "\n" + video) : string{};
         if (previous.empty() && !pageKey.empty()) {
             previous = sql("SELECT m.id FROM native_viewing v JOIN media_assets m ON v.media_id=m.id "
-                           "WHERE page_key=? AND m.source_type='online_stream'", {pageKey});
+                           "WHERE page_key=? AND m.source_type IN ('online_stream','downloaded')", {pageKey});
             if (!previous.empty())
-                sql("UPDATE media_assets SET source_url=? WHERE id=?", {url, previous[0]["id"]});
+                sql("UPDATE media_assets SET source_url=? WHERE id=? AND source_type='online_stream'",
+                    {url, previous[0]["id"]});
         }
         string digest;
         if (!online && previous.empty() && path.rfind("media/", 0) == 0 &&
@@ -140,13 +150,17 @@ J Command::media_command() {
                     unlink((root + "/" + path).c_str());
                 else
                     sql("UPDATE media_assets SET local_path=? WHERE id=?", {path, same[0]["id"]});
+                finish_download(db, str(same[0], "id"));
                 return {{"id", same[0]["id"]}};
             }
             // Keep the existing timeline, playback position and favorite on offline conversion.
-            if (web(url)) {
+            if (media_source(url)) {
+                // A browser refresh may already have rotated the source URL while
+                // this transfer is finishing. Prefer its original online row.
+                const auto owner = q.value("preview", false) ? str(q, "streamId") : string{};
                 auto stream = sql(
-                    "SELECT id FROM media_assets WHERE source_url=? AND source_type='online_stream' LIMIT 1",
-                    {url});
+                    "SELECT id FROM media_assets WHERE (id=? OR source_url=?) AND source_type='online_stream' "
+                    "ORDER BY (id=?) DESC LIMIT 1", {owner, url, owner});
                 if (!stream.empty()) {
                     id = stream[0]["id"];
                     db.exec("BEGIN IMMEDIATE");
@@ -154,6 +168,7 @@ J Command::media_command() {
                         "id=?",
                         {path, digest, id});
                     sql("UPDATE native_viewing SET hidden=0 WHERE media_id=?", {id});
+                    finish_download(db, id);
                     db.exec("COMMIT");
                     rememberLink("media:" + id, "");
                     return {{"id", id}};
@@ -167,12 +182,13 @@ J Command::media_command() {
                 "VALUES(?,?,?,?,?,?)",
                 {id, title, online ? "online/" + id : path,
                  online     ? "online_stream"
-                 : web(url) ? "downloaded"
+                 : media_source(url) ? "downloaded"
                             : "imported",
                  url, digest.empty() ? J(nullptr) : J(digest)});
             if (temporary)
                 sql("INSERT INTO native_viewing(media_id,hidden) VALUES(?,1)", {id});
             else infer_episode(db, id, title);
+            finish_download(db, id);
             db.exec("COMMIT");
         } else
             id = previous[0]["id"];

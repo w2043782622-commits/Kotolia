@@ -7,33 +7,47 @@ struct PlaybackHost: View {
   @EnvironmentObject private var store: LibraryStore
   let media: Record
   @State private var fullscreenChoice: Bool?
+  @State private var room = FilmRoom()
   @StateObject private var orientation = PlaybackOrientation()
 
   private var title: String {
-    guard media.isEpisode else { return media.s("title") }
+    guard media.isEpisode else { return media.displayTitle }
     return media.displayTitle + " · " + String(format: AppLanguage.text("Episode %d"), media.n("episode"))
   }
 
   var body: some View {
-    CoverTransition(opening: store.openingCover, finish: { store.openingCover = nil }) {
+    CoverTransition(opening: store.openingCover, room: room.wall, finish: { store.openingCover = nil }) {
       NavigationStack {
-        PlaybackView(media: media, fullscreenChoice: $fullscreenChoice, orientation: orientation)
+        PlaybackView(media: media, room: room, fullscreenChoice: $fullscreenChoice, orientation: orientation)
           .navigationTitle(title)
           .navigationBarTitleDisplayMode(.inline)
-          .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
-          .toolbarBackground(.visible, for: .navigationBar)
+          .toolbarBackground(.hidden, for: .navigationBar)
+          .toolbarColorScheme(.dark, for: .navigationBar)
       }
+      .environment(\.colorScheme, .dark).environment(\.filmRoom, room).tint(room.accent)
     }
     .id(media.identifier)
+    .onAppear {
+      let tone = VideoCover.knownTone(media, revision: store.coverRevision) ?? store.openingCover.flatMap { Ambient($0.image) }
+      if let tone { room = FilmRoom(tone) }
+    }
+    .task(id: media.identifier) {
+      let tone = await VideoCover.tone(media, revision: store.coverRevision)
+      if !Task.isCancelled { withAnimation(.easeInOut(duration: 0.5)) { room = FilmRoom(tone ?? Ambient()) } }
+    }
     .onDisappear { orientation.leave(restore: true) }
   }
 }
 
 struct PlaybackView: View {
   let media: Record
+  let room: FilmRoom
   @EnvironmentObject var store: LibraryStore
   @Environment(\.scenePhase) private var scene
-  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.horizontalSizeClass) private var widthClass
+  @Environment(\.barsBeside) private var barsBeside
+  /// The screen is half folded, so the film shares it with its lines whatever was chosen.
+  @State private var bent = false
   @StateObject private var fast = HLSFastPlayback()
   private var player: AVPlayer { fast.player }
   @State private var failed = false
@@ -75,22 +89,21 @@ struct PlaybackView: View {
   var selection: CueSelection { store.timeline.selection(at: time - offset) }
   @State private var recentLive = ""
   @State private var expires = Date.distantPast
-  var caption: String {
+  var captions: [CaptionLine] {
     if store.webLive {
-      guard expires > Date(), fast.active.timeControlStatus == .playing, let last = store.timeline.rows.last else { return "" }
-      return SubtitleTimeline.text(last, mode: options.mode == "hidden" ? "bilingual" : options.mode)
+      guard expires > Date(), fast.active.timeControlStatus == .playing, !store.timeline.rows.isEmpty else { return [] }
+      return store.timeline.captions([store.timeline.rows.count - 1], mode: options.mode == "hidden" ? "bilingual" : options.mode)
     }
-    return selection.active.prefix(2).map { SubtitleTimeline.text(store.timeline.rows[$0], mode: options.mode) }
-      .joined(separator: "\n")
+    return store.timeline.captions(selection.active, mode: options.mode)
   }
-  func seek(_ ms: Int) {
+  /// Lines are found exactly. A jump may land on a nearby frame, which is much faster to show.
+  func seek(_ ms: Int, tolerance: Int = 0) {
     let ms = max(0, duration > 0 ? min(ms, duration) : ms)
     store.playbackPosition(media.identifier, ms)
     let restart = fast.queue != nil || fast.preparing
     fast.stop(sync: false)
-    player.seek(
-      to: CMTime(value: CMTimeValue(max(0, ms)), timescale: 1000), toleranceBefore: .zero,
-      toleranceAfter: .zero)
+    time = ms
+    fast.seek(to: CMTime(value: CMTimeValue(ms), timescale: 1000), tolerance: CMTime(value: CMTimeValue(tolerance), timescale: 1000))
     if restart { fast.play(options.speed, store: store) }
   }
   func save() {
@@ -104,12 +117,12 @@ struct PlaybackView: View {
       if store.id != media.identifier { try await store.reload() }
     }
   }
-  private func picture(divided: Bool = false) -> some View {
+  private func picture(divided: Bool = false, bleed: PictureBleed = PictureBleed()) -> some View {
     let seekable = !online || player.currentItem?.seekableTimeRanges.isEmpty == false
     return PlayerSurface(fast: fast, time: time, duration: duration,
-                         caption: caption, seekable: seekable, divided: divided,
-                         options: $options, fullscreen: Binding(get: { fullscreen }, set: { fullscreenChoice = $0 }),
-                         orientation: orientation, seek: seek, hasSubtitles: hasSubtitles,
+                         captions: captions, seekable: seekable, divided: divided, bleed: bleed,
+                         options: $options, fullscreen: Binding(get: { fullscreen && !divided }, set: { fullscreenChoice = $0 }),
+                         orientation: orientation, seek: { seek($0, tolerance: 400) }, hasSubtitles: hasSubtitles,
                          back: back, requestCaptions: requestCaptions)
       .zIndex(1)
   }
@@ -123,13 +136,8 @@ struct PlaybackView: View {
   private func back() {
     if options.drawer { options.drawer = false }
     else if options.adjustingBox { options.adjustingBox = false }
-    else if fullscreen && hasSubtitles { fullscreenChoice = false }
+    else if fullscreen && !bent && hasSubtitles { fullscreenChoice = false }
     else { store.close() }
-  }
-
-  private func isDivided(_ frame: GeometryProxy) -> Bool {
-    if #available(iOS 27.1, *) { return frame.activeDivision != nil }
-    return false
   }
 
   private func enterFullscreen() {
@@ -140,20 +148,14 @@ struct PlaybackView: View {
   private var subtitles: some View {
     VStack(spacing: 0) {
       if failed { Text("The system player can’t open this video.").foregroundStyle(.red).padding(6) }
-      if !fullscreen { PlaybackEpisodes(media: media) }
-      StudioBar(media: media, time: time, mode: $options.mode) {
+      if (!fullscreen || bent) && !cursor.typing { PlaybackEpisodes(media: media) }
+      StudioBar(media: media, time: time, mode: $options.mode, cursor: $cursor) {
         fast.pause()
         edit = EditItem(row: [
           "start": max(0, time - offset), "end": max(0, time - offset) + 2500,
         ])
       }
-      if store.timeline.rows.isEmpty {
-        Spacer()
-        Image(systemName: "captions.bubble").font(.largeTitle).foregroundStyle(.secondary)
-        Text(online ? AppLanguage.text("Start transcription or import subtitles") : AppLanguage.text("Create or import subtitles, then tap a line to jump to it."))
-          .font(.subheadline).foregroundStyle(.secondary).padding(10)
-        Spacer()
-      } else {
+      if !store.timeline.rows.isEmpty {
         SubtitleList(timeline: store.timeline, selection: selection, offset: offset,
                      mode: options.mode, cursor: $cursor) { position in
           seek(position)
@@ -161,53 +163,51 @@ struct PlaybackView: View {
         } edit: { row in
           fast.pause()
           edit = EditItem(row: row)
-        }
+        }.ignoresSafeArea(.container, edges: .bottom)
       }
     }
   }
 
   @ViewBuilder private func panes(_ frame: GeometryProxy, divided: Bool) -> some View {
-    if #available(iOS 27.1, *), divided {
-      // Keep controls off an active hinge, even in full screen. The player
-      // and transcription session belong to this screen, not either pane.
-      ArrangementView {
-        picture(divided: true)
-          .overlay { drawer }
-      } secondary: {
-        subtitles
-          .environment(\.colorScheme, fullscreen ? .dark : colorScheme)
-      }
-      .arrangementViewStyle(.split)
-      .background(fullscreen ? Color.black : Color(uiColor: .systemBackground))
-    } else if fullscreen {
-      picture()
+    if fullscreen && !divided {
+      picture(bleed: PictureBleed(frame.safeAreaInsets, clear: barsBeside && !frame.isOccluded))
     } else {
-      // The system split style can collapse the second pane at compact
-      // heights. Keep subtitles reachable in a flat landscape window.
-      let wide = frame.size.width >= 600 && frame.size.width > frame.size.height
+      // An open screen holds the film on one page and its lines on the other. Bending it only moves the margins.
+      let spread = frame.spread(widthClass), crease = frame.crease
+      let page = frame.size
+      let wide = spread != nil || (crease == nil && page.width >= 600 && page.width > page.height)
       let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-      let height = min(frame.size.height * 0.52, frame.size.width * 9 / 16)
+      let width = spread.map { $0.seam - $0.margin - 24 } ?? (wide ? page.width * 0.56 : page.width - 24)
+      let height = min(wide ? page.height : crease.map { $0.minY - 8 } ?? page.height * 0.52, width * 9 / 16)
+      let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
       layout {
-        picture().frame(width: wide ? frame.size.width / 2 : nil, height: wide ? nil : height)
+        picture(divided: divided).clipShape(shape).frame(width: width, height: height)
+          .shadow(color: .black.opacity(0.45), radius: 22, y: 10)
+          .frame(width: spread?.seam, height: crease?.minY)
+          .frame(maxHeight: wide ? .infinity : nil, alignment: spread == nil && page.height > 600 ? .top : .center)
         subtitles.frame(maxWidth: .infinity, maxHeight: .infinity)
+          .padding(.leading, spread?.margin ?? 0).padding(.top, crease?.height ?? 0)
       }
     }
   }
 
   private var drawer: some View {
-    PlaybackDrawer(options: $options, media: media, fullscreen: fullscreen, live: live, player: fast.active) {
+    PlaybackDrawer(options: $options, media: media, fullscreen: fullscreen && !bent, live: live, player: fast.active) {
       fullscreenChoice = false
     }
   }
 
   var body: some View {
     GeometryReader { frame in
-      let divided = isDivided(frame)
+      let divided = frame.activeDivision != nil
       panes(frame, divided: divided)
         .overlay {
-          if !divided { drawer }
+          // Below a crease the panel has the lower half to itself.
+          drawer.padding(.top, frame.crease?.maxY ?? 0)
         }
+        .onChange(of: divided) { bent = $0 }
         .onAppear {
+          bent = divided
           resolveOpeningLayout()
           if fullscreen && !divided { enterFullscreen() }
         }
@@ -221,7 +221,7 @@ struct PlaybackView: View {
         }
     }
     .background(PlaybackWindow(orientation: orientation))
-    .background(fullscreen ? Color.black.ignoresSafeArea() : Color.clear.ignoresSafeArea())
+    .background(FilmGlow(media: media, room: room, fullscreen: fullscreen && !bent))
     .toolbar {
       ToolbarItemGroup(placement: .topBarTrailing) {
         PlaybackActions(media: media, live: live)
@@ -235,8 +235,8 @@ struct PlaybackView: View {
     .onChange(of: hasSubtitles) { available in
       if available { generationPrompt = false }
     }
-    .toolbar(fullscreen ? .hidden : .visible, for: .navigationBar)
-    .statusBarHidden(fullscreen)
+    .toolbar(fullscreen && !bent ? .hidden : .visible, for: .navigationBar)
+    .statusBarHidden(fullscreen && !bent)
     .alert("Download offline subtitle models?", isPresented: Binding(
       get: { !store.autoOffer.isEmpty }, set: { _ in }
     )) {
@@ -290,6 +290,11 @@ struct PlaybackView: View {
         let low = end - playhead.seconds < 4 * Double(fast.active.rate) && (!length.isFinite || end < length - 0.15)
         store.playbackTraffic.update(fast.active.timeControlStatus == .waitingToPlayAtSpecifiedRate ||
           (fast.active.timeControlStatus == .playing && low), feedingPlayer: !media.s("preview").isEmpty)
+        // On a slow download the system waits until the rest would play through, which can take minutes.
+        if fast.queue == nil, options.speed <= 2, player.timeControlStatus == .waitingToPlayAtSpecifiedRate,
+           player.reasonForWaitingToPlay == .toMinimizeStalls, end - playhead.seconds >= 5 * max(1, options.speed) {
+          player.playImmediately(atRate: Float(options.speed))
+        }
       }
       if seconds.isFinite && seconds < 1e10 {
         time = Int(max(0, seconds) * 1000)

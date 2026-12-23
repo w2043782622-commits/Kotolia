@@ -44,6 +44,7 @@ struct CloudFailures {
 /// ASR windows into a single later plan. Never send a failed cue again on a poll.
 @MainActor
 final class CloudSession {
+  private struct Superseded: Error {}
   private struct Snapshot {
     let run: String
     let translation: String
@@ -53,6 +54,7 @@ final class CloudSession {
   private weak var store: LibraryStore?
   let mediaID: String
   private let inputRun: String
+  private let inputCount: Int
   private let style: String
   private let target: String
   private let intent: TranslationIntent
@@ -68,7 +70,8 @@ final class CloudSession {
   private var attempted = Set<Int>()
   private var remaining = 0
   private var activeTranslation = ""
-  private var seekRevision = 0
+  private var generation: Int?
+  private var replies = [Int: String]()
   private var next: Snapshot?
   private var accepting = true
   private var worker: Task<Void, Never>?
@@ -78,6 +81,7 @@ final class CloudSession {
     self.store = store
     mediaID = store.id
     inputRun = store.studio.s("run")
+    inputCount = store.studio.list("rows").count
     self.style = style
     target = store.translationTarget
     self.intent = intent
@@ -86,8 +90,6 @@ final class CloudSession {
     self.watch = watch
     self.automatic = automatic
   }
-
-  func prioritizeSeek() { seekRevision += 1 }
 
   func observe(_ studio: Record, confirmed: Bool = false) {
     guard accepting, let store, store.cloudEnabled, store.id == mediaID else { return }
@@ -102,14 +104,19 @@ final class CloudSession {
     }
     if !confirmed {
       // A previous selection may still be visible while the first new source
-      // window loads. Only accept the old run after a successful window commit.
-      guard watch, currentRun != nil || run != inputRun else { return }
+      // window loads. Newly committed lines also confirm a resumed run.
+      guard watch, currentRun != nil || run != inputRun || count > inputCount else { return }
     }
     guard count > observed else { return }
     if automatic && (studio.n("translationPaused") == 1 || store.cloudFailures.count(run: run, target: target) > 0) {
       cancel()
       return
     }
+    guard generation == nil || generation == studio.n("selectionGeneration") else {
+      cancel()
+      return
+    }
+    generation = studio.n("selectionGeneration")
     currentRun = run
     observed = count
     next = Snapshot(run: run, translation: studio.s("translation"),
@@ -145,7 +152,28 @@ final class CloudSession {
       do {
         if client == nil { client = try await CloudClient(credentials: CloudVault.shared.active()) }
         guard let client else { throw CloudIssue.credential }
-        try await translate(snapshot, with: client)
+        var plan = snapshot
+        var retries = 0
+        while true {
+          do {
+            try await translate(plan, with: client)
+            break
+          } catch is Superseded {
+            try Task.checkCancellation()
+            guard intent == .pending, let store, store.id == mediaID, store.cloudSession === self
+            else { throw CancellationError() }
+            let view = try await Core.call("studio", ["id": mediaID, "target": target])
+            guard view.s("run") == snapshot.run, view.n("selectionGeneration") == snapshot.selectionGeneration,
+                  view.n("translationPaused") == 0, view.s("translation") == activeTranslation
+            else { throw CancellationError() }
+            guard retries < 2 else { throw CloudIssue.unavailable }
+            retries += 1
+            plan = Snapshot(run: snapshot.run, translation: activeTranslation,
+                            selectionGeneration: snapshot.selectionGeneration,
+                            outstanding: max(0, view.n("required") - view.n("translated")))
+            try await Task.sleep(for: .milliseconds(150 * retries))
+          }
+        }
       } catch is CancellationError {
         cancelled = true
         accepting = false
@@ -166,7 +194,7 @@ final class CloudSession {
   }
 
   private func translate(_ snapshot: Snapshot, with client: CloudClient) async throws {
-    guard let store, store.id == mediaID, store.cloudEnabled, store.cloudSession === self
+    guard let store, store.id == mediaID, store.cloudEnabled, store.cloudSession === self, store.translationTarget == target
     else { throw CancellationError() }
     try Task.checkCancellation()
     let profile = client.configuration
@@ -178,10 +206,9 @@ final class CloudSession {
       "revision": profile.revision, "contextLines": contextLines,
       "deepseek": profile.profile.provider == .deepseek,
     ]
-    let initialSeek = seekRevision
     let plan: Record
     do { plan = try await Core.call("cloudPlan", args.merging(options) { _, value in value }) }
-    catch let failure as CoreFailure where failure.code == "stale_translation" { throw CancellationError() }
+    catch let failure as CoreFailure where failure.code == "stale_translation" { throw Superseded() }
     activeTranslation = plan.s("translation")
     let signature: Record = [
       "id": mediaID, "run": snapshot.run,
@@ -189,46 +216,50 @@ final class CloudSession {
     ]
     do {
       try Task.checkCancellation()
-      let cues = plan.list("items").map(CloudCue.init).filter { !attempted.contains($0.id) }
+      var rejected = false
+      let cues = plan.list("items").map(CloudCue.init).filter { !attempted.contains($0.id) || replies[$0.id] != nil }
       remaining = cues.count
       if !watch { store.captionProgress.phase = "translate" }
       store.captionProgress.required = plan.n("required")
       store.captionProgress.translated = plan.n("translated")
       let prompt = options.s("translationPrompt")
       try await CloudDispatcher.dispatch(cues, concurrency: profile.options.concurrency,
-        shouldReplan: { issued in
-          // Prioritize new seek windows immediately. During normal playback,
-          // coalesce incoming rows rather than reloading a plan for every cue.
-          self.next != nil && (self.seekRevision != initialSeek || issued >= profile.options.concurrency * 2)
-        },
+        savedReplies: replies, shouldReplan: { _ in rejected || self.next != nil },
         didIssue: { self.attempted.insert($0) },
-        position: { max(0, store.playbackMs - store.studio.n("offset")) }
+        position: { store.captionPosition }
       ) { [style, target] cue in
         try await client.translate(text: cue.text, previous: cue.previous,
                                    prompt: prompt, style: style, target: target)
       } commit: { cue, text in
         try Task.checkCancellation()
-        guard store.cloudEnabled, store.id == self.mediaID, store.cloudSession === self
+        guard store.cloudEnabled, store.id == self.mediaID, store.cloudSession === self, store.translationTarget == self.target
         else { throw CancellationError() }
         var write = signature
         write["cue"] = cue
         write["text"] = text
         let result = try await Core.call("cloudWrite", write)
         try Task.checkCancellation()
-        guard result.n("accepted") == 1, store.id == self.mediaID, store.cloudSession === self
-        else { throw CancellationError() }
+        guard store.id == self.mediaID, store.cloudSession === self else { throw CancellationError() }
+        guard result.n("accepted") == 1 else {
+          // Let billed siblings settle. Only replay replies still missing from the next plan.
+          self.replies[cue] = text
+          rejected = true
+          return
+        }
+        self.replies.removeValue(forKey: cue)
         self.remaining -= 1
         store.captionProgress.translated += 1
         if result.n("unchanged") == 1 { store.note = AppLanguage.text("Translation unchanged") }
       }
+      if rejected { throw Superseded() }
     } catch {
       _ = try? await Core.call("cloudFinish", signature)
       throw error
     }
     let finished = try await Core.call("cloudFinish", signature)
     try Task.checkCancellation()
-    guard finished.n("accepted") == 1, store.id == mediaID, store.cloudSession === self
-    else { throw CancellationError() }
+    guard store.id == mediaID, store.cloudSession === self else { throw CancellationError() }
+    guard finished.n("accepted") == 1 else { throw Superseded() }
     if case .line = intent { return }
     store.cloudFailures.mark(0, run: snapshot.run, target: target)
   }

@@ -16,18 +16,20 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.siulyn.kotolia.R
+import com.siulyn.kotolia.shared.FullDialog
 import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.RowData
 import com.siulyn.kotolia.core.list
 import com.siulyn.kotolia.core.s
+import com.siulyn.kotolia.shared.SoftAlert
+import com.siulyn.kotolia.shared.SoftCheck
+import com.siulyn.kotolia.shared.SoftField
 
 @Composable
 private fun EpisodeField(number: String, batch: Boolean, conflict: Boolean, count: Int = 1, update: (String) -> Unit) {
     val invalid = number.isNotBlank() && (number.toIntOrNull() ?: 0) !in 1..(10000 - count.coerceAtLeast(1))
-    OutlinedTextField(
+    SoftField(
         value = number, onValueChange = { if (it.length <= 4 && it.all { c -> c in '0'..'9' }) update(it) },
         modifier = Modifier.fillMaxWidth(), singleLine = true,
         label = { Text(stringResource(if (batch) R.string.series_start else R.string.series_number)) },
@@ -49,12 +51,12 @@ internal fun SeriesNameDialog(
     var number by rememberSaveable { mutableStateOf("1") }
     val existing = remember(store.state) { store.state.list("series") }
     val duplicate = existing.any { it.s("id") != editing?.s("id") && it.s("title").equals(name.trim(), true) }
-    AlertDialog(
+    SoftAlert(
         onDismissRequest = close,
         title = { Text(stringResource(if (editing == null) R.string.series_new else R.string.rename)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { if (it.toByteArray().size <= 180 || it.length < name.length) name = it },
+                SoftField(name, { if (it.toByteArray().size <= 180 || it.length < name.length) name = it },
                     singleLine = true, isError = duplicate, label = { Text(stringResource(R.string.series_name)) })
                 if (duplicate) Text(stringResource(R.string.core_series_name_conflict), color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall)
@@ -89,7 +91,7 @@ internal fun AssignSeries(store: LibraryStore, video: RowData, renumber: Boolean
                 mutableStateOf(if (renumber) video.optInt("episode").toString() else nextNumber(episodes))
             }
             val available = availableNumbers(episodes, number, 1, video.s("id"))
-            AlertDialog(
+            SoftAlert(
                 onDismissRequest = close,
                 title = { Text(stringResource(if (renumber) R.string.series_renumber else R.string.series_add)) },
                 text = {
@@ -110,7 +112,7 @@ internal fun AssignSeries(store: LibraryStore, video: RowData, renumber: Boolean
                 dismissButton = { TextButton(close) { Text(stringResource(R.string.cancel)) } },
             )
         }
-        else -> AlertDialog(
+        else -> SoftAlert(
             onDismissRequest = close,
             title = { Text(stringResource(if (video.isEpisode) R.string.series_transfer else R.string.series_add)) },
             text = {
@@ -141,8 +143,7 @@ internal fun SeriesEditor(
     title: String, valid: Boolean, close: () -> Unit, save: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Dialog(onDismissRequest = close,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    FullDialog(close) {
         Surface(Modifier.widthIn(max = 620.dp).fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -189,7 +190,7 @@ internal fun BatchEpisodes(store: LibraryStore, series: RowData, episodes: List<
                         if (index >= 0 && available) Text(stringResource(R.string.library_episode, number.toInt() + index),
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     }
-                    Checkbox(index >= 0, onCheckedChange = null)
+                    SoftCheck(index >= 0, onCheckedChange = null)
                 }
             }
         }

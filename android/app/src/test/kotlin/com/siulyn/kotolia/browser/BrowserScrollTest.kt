@@ -14,9 +14,9 @@ class BrowserScrollTest {
                     assertTrue(bar.height in 48.dp..58.dp)
                     if (closing || step > 0) {
                         assertTrue(bar.compact)
-                        assertFalse(bar.videoButton || bar.backButton || bar.tabsButton)
+                        assertFalse(bar.videoButton || bar.tabsButton)
                     } else {
-                        val buttons = 2 + listOf(bar.videoButton, bar.backButton, bar.tabsButton).count { it }
+                        val buttons = 2 + listOf(bar.videoButton, bar.tabsButton).count { it }
                         assertTrue(bar.width >= (48 * buttons + 84).dp)
                     }
                 }

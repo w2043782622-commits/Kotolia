@@ -58,8 +58,13 @@ internal fun LibraryStore.importVideo(uri: Uri) = perform(message(R.string.openi
         withContext(Dispatchers.IO) {
             val resolver = app.contentResolver
             check(uri.scheme == "content")
-            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            check(resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission })
+            val tree = if (android.provider.DocumentsContract.isTreeUri(uri))
+                android.provider.DocumentsContract.buildTreeDocumentUri(uri.authority!!,
+                    android.provider.DocumentsContract.getTreeDocumentId(uri)) else null
+            if (tree == null || resolver.persistedUriPermissions.none { it.uri == tree && it.isReadPermission }) {
+                resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                check(resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission })
+            }
             request("linkMedia", "title" to videoName(uri), "reference" to ref)
         }
     } catch (e: CancellationException) {

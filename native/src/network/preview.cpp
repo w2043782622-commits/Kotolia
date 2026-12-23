@@ -254,9 +254,9 @@ struct Preview {
         return "http://127.0.0.1:" + std::to_string(ntohs(endpoint.sin_port)) + route + resource;
     }
 
-    // Reserve each piece once. Only saved VOD segments have independent staging
-    // files. Direct ranges, live and playback-only sessions keep their old contract.
-    J advance(int done, bool save, bool parallel) {
+    // Reserve each piece once. Saved ranges and VOD segments have independent
+    // staging files. Playback-only sessions remain demand-driven.
+    J advance(int done, bool save, bool parallel, int connections) {
         std::lock_guard guard(lock);
         const auto completed = std::find(outstanding.begin(), outstanding.end(), done);
         require(done == -1 ? outstanding.empty() : completed != outstanding.end(), "Unexpected segment order");
@@ -267,12 +267,14 @@ struct Preview {
                 int64_t start = int64_t(done) * block;
                 int n = int(std::min<int64_t>(block, length - start));
                 std::vector<char> bytes(n);
-                std::ifstream file(base + ".block", std::ios::binary);
+                const auto path = parallel ? base + ".blocks/" + std::to_string(done) : base + ".block";
+                std::ifstream file(path, std::ios::binary);
                 require(file.read(bytes.data(), n) && file.peek() == EOF, "Cache write failed");
                 if (temporary) {
                     blocks.emplace(done, std::move(bytes));
                     retain(done, n);
                 } else require(pwrite(direct.fd, bytes.data(), n, start) == n, "Cache write failed");
+                if (parallel) unlink(path.c_str());
                 cached += n;
             } else if (!str(plan["parts"][done], "key").empty()) {
                 std::ifstream k(segment(done) + ".key", std::ios::binary);
@@ -294,8 +296,10 @@ struct Preview {
         }
         while (cursor < ready.size() && ready[cursor])
             ++cursor;
-        const size_t slots = parallel && !length && !temporary ? 3 : 1;
+        const size_t slots = parallel && !temporary ? std::clamp(connections, 1, 16) : 1;
         std::vector<int> jobs;
+        // Player requests form a prefix. Captions and prefetch use ordinary download slots.
+        size_t playbackCount = 0;
         auto available = [&](int index) {
             return !ready[index] && std::find(outstanding.begin(), outstanding.end(), index) == outstanding.end();
         };
@@ -303,10 +307,12 @@ struct Preview {
         while (outstanding.size() < slots) {
             int next = -1;
             while (!demand.empty() || !captionDemand.empty()) {
-                auto &queue = demand.empty() ? captionDemand : demand;
+                const bool playback = !demand.empty();
+                auto &queue = playback ? demand : captionDemand;
                 int candidate = queue.back();
                 queue.pop_back();
                 if (available(candidate)) {
+                    if (playback) ++playbackCount;
                     next = candidate;
                     break;
                 }
@@ -324,7 +330,8 @@ struct Preview {
         J spans = J::array();
         for (auto [start, end] : downloaded)
             spans.push_back({{"start", start}, {"end", end}});
-        return {{"index", index}, {"jobs", jobs}, {"idle", temporary && index < 0}, {"count", ready.size()},
+        return {{"index", index}, {"jobs", jobs}, {"playbackCount", playbackCount},
+                {"idle", temporary && index < 0}, {"count", ready.size()},
                 {"cached", cached}, {"readyCount", readyCount}, {"downloaded", spans}};
     }
     bool waitFor(int index, bool captions, std::unique_lock<std::mutex> &guard) {
@@ -468,7 +475,8 @@ J preview(const string &root, const J &q) {
     auto found = sessions.find(token);
     auto active = found == sessions.end() ? nullptr : found->second.get();
     if (q["op"] == "previewOpen") {
-        require(!active && sessions.size() < 3 &&
+        // Six downloads plus playback and a retiring player cache.
+        require(!active && sessions.size() < 8 &&
                 std::none_of(sessions.begin(), sessions.end(), [&](const auto &entry) {
                     return entry.second->base == root + "/incoming/" + str(q, "id");
                 }), "Finish the previous download and playback first.");
@@ -521,6 +529,7 @@ J preview(const string &root, const J &q) {
         std::unique_lock lock(session->lock);
         return session->live->next(q.value("done", -1), session->base, session->changed);
     }
-    return active->advance(q.value("done", -1), q.value("save", false), q.value("parallel", false));
+    return active->advance(q.value("done", -1), q.value("save", false), q.value("parallel", false),
+                           q.value("connections", 6));
 }
 } // namespace kt

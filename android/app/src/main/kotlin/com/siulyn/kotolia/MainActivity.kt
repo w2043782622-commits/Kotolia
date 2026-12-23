@@ -13,6 +13,7 @@ import com.siulyn.kotolia.app.Shell
 import com.siulyn.kotolia.diagnostics.Diagnostics
 import com.siulyn.kotolia.library.importVideo
 import com.siulyn.kotolia.shared.KotoliaTheme
+import com.siulyn.kotolia.shared.StatusIcons
 
 class MainActivity : AppCompatActivity() {
     private val store by viewModels<LibraryStore>()
@@ -50,10 +51,8 @@ class MainActivity : AppCompatActivity() {
                     else -> isSystemInDarkTheme()
                 }
             SideEffect {
-                WindowCompat.getInsetsController(window, window.decorView).apply {
-                    isAppearanceLightStatusBars = !dark
-                    isAppearanceLightNavigationBars = !dark
-                }
+                StatusIcons.theme(window, darkIcons = !dark)
+                WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !dark
             }
             KotoliaTheme(dark) { Shell(store) }
         }

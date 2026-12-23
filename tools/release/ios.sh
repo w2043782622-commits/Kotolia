@@ -11,6 +11,7 @@ read -r display build <<< "$version"
 [[ "$(value CFBundleVersion)" == "$build" && "$(cat "$app/VERSION.txt")" == "$display" ]]
 [[ "$(value CFBundleIdentifier)" == com.siulyn.kotolia && "$(value DTPlatformName)" == iphoneos ]]
 [[ "$(value CFBundleExecutable)" == Kotolia && "$(lipo -archs "$app/Kotolia")" == arm64 ]]
+[[ -s "$app/KotoliaRemoteNotices.txt" ]]
 if codesign -d "$app" 2>/dev/null; then
     echo "Expected an unsigned application" >&2
     exit 1

@@ -15,9 +15,11 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.app.LibraryStore
+import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.models.*
 import com.siulyn.kotolia.shared.Confirm
 import com.siulyn.kotolia.shared.Group
+import com.siulyn.kotolia.shared.SwitchRow
 import com.siulyn.kotolia.shared.sizeText
 import androidx.compose.ui.platform.testTag
 
@@ -104,7 +106,7 @@ private fun VoiceprintStorage(store: LibraryStore) {
         }
     }
     Group {
-        BooleanPreference(store, SPLIT_OVERLAP, R.string.default_overlap, default = false)
+        OverlapPreference(store)
         SettingsFootnote(stringResource(R.string.overlap_hint))
     }
     if ((usage?.first ?: 0L) > 0L) Group {
@@ -127,6 +129,34 @@ private fun VoiceprintStorage(store: LibraryStore) {
             store.request("clearVoiceprints")
             refresh++
             store.note = store.message(R.string.voiceprints_removed)
+        }
+    }
+}
+
+@Composable
+private fun OverlapPreference(store: LibraryStore) {
+    ObserveSettings(store)
+    var offer by remember { mutableStateOf<ModelPlan?>(null) }
+    SwitchRow(stringResource(R.string.default_overlap), store.splitOverlap) { enabled ->
+        // Recognition models are offered with the first subtitles.
+        val missing = store.models.filter { it.s("id") in setOf(store.modelId("diarization"), store.modelId("separation")) }.missing
+        when {
+            !enabled || missing.isEmpty() -> store.setSplitOverlap(enabled)
+            store.busy.isNotEmpty() -> store.note = store.message(R.string.wait_for_the_current_task_to_finish)
+            else -> offer = ModelPlan.prepare(missing)
+        }
+    }
+    val download = store.packDownload
+    val plan = download?.let { store.modelPlan(it.id) }
+    if (download != null && plan != null && plan.members.splitsOverlap)
+        Box(Modifier.padding(16.dp)) { ModelProgress(store, download, plan) }
+    offer?.let { pending ->
+        Confirm(
+            stringResource(R.string.overlap_download_title),
+            stringResource(R.string.overlap_download_detail, sizeText(pending.remaining)),
+            stringResource(R.string.download), { offer = null },
+        ) {
+            store.splitOverlapWhenReady(pending)
         }
     }
 }

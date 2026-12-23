@@ -30,7 +30,7 @@ internal fun SpeedDialog(
     var input by rememberSaveable { mutableStateOf("") }
     val parsed = parsePlaybackSpeed(input)
     fun select(rate: Float) { choose(rate); close() }
-    AlertDialog(
+    SoftAlert(
         onDismissRequest = close,
         title = { Text(title) },
         text = {
@@ -47,7 +47,7 @@ internal fun SpeedDialog(
                         repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
-                OutlinedTextField(input, { input = it }, singleLine = true,
+                SoftField(input, { input = it }, singleLine = true,
                     label = { Text(stringResource(R.string.custom)) }, placeholder = { Text(stringResource(R.string.e_g_12_5)) }, suffix = { Text("×") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     isError = input.isNotEmpty() && parsed == null,

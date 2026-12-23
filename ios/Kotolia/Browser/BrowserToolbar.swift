@@ -20,14 +20,15 @@ struct BrowserToolbar: View {
     store.state.list("bookmarks").first { $0.urlKey == page.current.absoluteString }
   }
 
+  private var found: Bool { !page.videos.isEmpty || !page.info.list("subtitles").isEmpty }
+
   var body: some View {
     HStack(spacing: 0) {
       if !page.compact {
-        icon("Close", "xmark", action: page.close).accessibilityIdentifier("browser.close")
-          .transition(.identity)
-        if page.web.canGoBack {
-          icon("Go back", "chevron.backward") { page.web.goBack() }.transition(.identity)
-        }
+        // At the start of a tab's history, back returns to the browser's front page.
+        icon("Go back", "chevron.backward") {
+          if page.web.canGoBack { page.web.goBack() } else { page.close() }
+        }.accessibilityIdentifier("browser.back").transition(.identity)
       }
       Button(action: page.compact ? page.showControls : editAddress) {
         Text(page.current.host ?? AppLanguage.text("Web page"))
@@ -40,10 +41,10 @@ struct BrowserToolbar: View {
       .accessibilityValue(page.current.host ?? "")
       .accessibilityIdentifier(page.compact ? "browser.expand" : "browser.edit")
       if !page.compact {
-        icon("Web video", page.videos.isEmpty && page.info.list("subtitles").isEmpty ? "play.rectangle" : "play.rectangle.fill", action: videos)
-          .foregroundStyle(page.videos.isEmpty && page.info.list("subtitles").isEmpty ? Color.primary : Color.accentColor)
-          .accessibilityIdentifier("browser.videos")
-          .transition(.identity)
+        if found {
+          icon("Web video", "play.rectangle.fill", action: videos).foregroundStyle(Color.accentColor)
+            .accessibilityIdentifier("browser.videos").transition(.scale(scale: 0.6).combined(with: .opacity))
+        }
         Button(action: tabs) {
           Text(verbatim: store.webTabs.count > 99 ? "99+" : String(store.webTabs.count))
             .font(.caption2.bold()).frame(width: 21, height: 21)
@@ -61,53 +62,52 @@ struct BrowserToolbar: View {
     .frame(maxWidth: 600)
     .padding(.horizontal, 12).padding(.bottom, 8)
     .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: page.compact)
+    .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.7), value: found)
     .onChange(of: inlinePlayer) { _ in Task { await page.scan() } }
     .sheet(item: $destination) { BookmarkDestinations(destination: $0) }
   }
 
   private var more: some View {
     Menu {
-      Section {
-        Button { openTab(0) } label: { Label("Explore", systemImage: "globe") }
-        Button { openTab(1) } label: { Label("Library", systemImage: "play.rectangle.fill") }
-        Button { openTab(2) } label: { Label("Settings", systemImage: "gearshape.fill") }
-      }
-      Section {
-        Button(action: downloads) {
-          Label("Downloads", systemImage: "arrow.down.circle")
-          if !store.state.list("tasks").isEmpty { Text(verbatim: String(store.state.list("tasks").count)) }
+      ControlGroup {
+        if page.web.canGoForward {
+          Button { page.web.goForward() } label: { Label("Go forward", systemImage: "chevron.forward") }
         }
-        .accessibilityIdentifier("browser.downloads")
-        Button(action: history) { Label("Recent pages", systemImage: "clock") }
-      }
-      Section {
+        Button { page.web.reload() } label: { Label("Reload", systemImage: "arrow.clockwise") }
         if let saved {
-          if !store.state.list("bookmarkFolders").isEmpty {
-            Button { destination = .moveBookmark(saved) } label: {
-              Label("Move to folder", systemImage: "folder")
-            }
-          }
-          Button(role: .destructive) { store.change("removeBookmark", ["id":saved.identifier]) } label: {
-            Label("Remove bookmark", systemImage: "bookmark.slash")
+          Button { store.change("removeBookmark", ["id": saved.identifier]) } label: {
+            Label("Remove bookmark", systemImage: "bookmark.fill")
           }
         } else {
           Button(action: bookmark) { Label("Bookmark page", systemImage: "bookmark") }
         }
+        ShareLink(item: page.current) { Label("Share page", systemImage: "square.and.arrow.up") }
+      }
+      Section {
+        if !found {
+          Button(action: videos) { Label("Web video", systemImage: "play.rectangle") }.accessibilityIdentifier("browser.videos")
+        }
+        if let saved, !store.state.list("bookmarkFolders").isEmpty {
+          Button { destination = .moveBookmark(saved) } label: { Label("Move to folder", systemImage: "folder") }
+        }
         Button { page.web.findInteraction?.presentFindNavigator(showingReplace: false) } label: {
           Label("Find on page", systemImage: "magnifyingglass")
         }
-        ShareLink(item: page.current) { Label("Share page", systemImage: "square.and.arrow.up") }
-        Button { UIPasteboard.general.url = page.current } label: {
-          Label("Copy link", systemImage: "doc.on.doc")
-        }
-        Button { page.web.reload() } label: { Label("Reload", systemImage: "arrow.clockwise") }
-        if page.web.canGoForward {
-          Button { page.web.goForward() } label: { Label("Go forward", systemImage: "chevron.forward") }
-        }
+        Button { UIPasteboard.general.url = page.current } label: { Label("Copy link", systemImage: "doc.on.doc") }
+        Button(action: history) { Label("Recent pages", systemImage: "clock") }
+        Button(action: downloads) {
+          Label("Downloads", systemImage: "arrow.down.circle")
+          if !store.state.list("tasks").isEmpty { Text(verbatim: String(store.state.list("tasks").count)) }
+        }.accessibilityIdentifier("browser.downloads")
       }
       Section {
         Toggle(isOn: $inlinePlayer) { Label("Kotolia Player", systemImage: "play.tv") }
         Toggle(isOn: $blockAds) { Label("Ad Blocking", systemImage: "shield") }
+      }
+      ControlGroup {
+        Button { openTab(0) } label: { Label("Browser", systemImage: "globe") }
+        Button { openTab(1) } label: { Label("Library", systemImage: "play.rectangle.fill") }
+        Button { openTab(2) } label: { Label("Settings", systemImage: "gearshape.fill") }
       }
     } label: {
       Label("More", systemImage: "ellipsis").labelStyle(.iconOnly)

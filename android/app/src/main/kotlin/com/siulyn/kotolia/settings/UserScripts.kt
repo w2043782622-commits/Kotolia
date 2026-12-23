@@ -23,6 +23,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.util.UUID
+import com.siulyn.kotolia.shared.SoftField
+import com.siulyn.kotolia.shared.SoftSwitch
 
 private const val limit = 1024 * 1024
 private const val prefix = "userscript.source."
@@ -93,7 +95,7 @@ internal fun UserScripts(store: LibraryStore) {
                 TextButton({ issue = false; text = code; draft = id }, Modifier.weight(1f)) {
                     Text(label, maxLines = 2)
                 }
-                Switch(on, {
+                SoftSwitch(on, {
                     if (it) trust = id else { prefs.edit { putBoolean(enabled + id,false) }; on = false }
                 }, modifier = Modifier.semantics { contentDescription = label })
                 TextButton({ delete = id }) { Text(stringResource(R.string.delete)) }
@@ -105,7 +107,7 @@ internal fun UserScripts(store: LibraryStore) {
             Surface(shape = MaterialTheme.shapes.large) {
                 Column(Modifier.fillMaxWidth().heightIn(max = 620.dp).padding(16.dp)) {
                     Text(stringResource(R.string.user_scripts),style = MaterialTheme.typography.titleLarge)
-                    OutlinedTextField(text,{ text = it; issue = false },Modifier.weight(1f).fillMaxWidth(),
+                    SoftField(text,{ text = it; issue = false },Modifier.weight(1f).fillMaxWidth(),
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         label = { Text(stringResource(R.string.javascript_code)) })
                     if (issue) Text(stringResource(R.string.user_script_error),color = MaterialTheme.colorScheme.error)

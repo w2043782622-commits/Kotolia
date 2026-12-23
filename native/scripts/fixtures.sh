@@ -15,3 +15,8 @@ tone -c:a aac -f mpegts tone.ts
 ffmpeg -v error -y -f lavfi -i 'testsrc2=size=640x360:rate=24:duration=3' \
     -c:v libx264 -preset ultrafast -an silent.mp4
 ffmpeg -v error -y -i silent.mp4 -i tone.mp4 -map 0:v -map 1:a -c copy -movflags +faststart clip.mp4
+
+# A playlist may begin with a video-only lead-in before the first audio PMT.
+ffmpeg -v error -y -i silent.mp4 -t 1.25 -c:v copy -f mpegts prefix.ts
+ffmpeg -v error -y -i clip.mp4 -c copy -output_ts_offset 1.25 -f mpegts rest.ts
+cat prefix.ts rest.ts > late-audio.ts

@@ -6,7 +6,7 @@ import com.siulyn.kotolia.cloud.translateCloud
 import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.models.translationContext
 import com.siulyn.kotolia.models.autoTranslateCurrent
-import com.siulyn.kotolia.models.splitOverlap
+import com.siulyn.kotolia.models.captionSplit
 import com.siulyn.kotolia.models.installMissingModels
 import com.siulyn.kotolia.models.modelId
 import com.siulyn.kotolia.models.missing
@@ -23,7 +23,7 @@ internal fun LibraryStore.infer(
     translate: Boolean,
     language: String = this.language, style: String = preferredStyle,
     automatic: Boolean = false, intent: TranslationIntent = TranslationIntent(),
-    split: Boolean = splitOverlap,
+    split: Boolean = captionSplit(translate && !automatic && intent.foreignOnly),
 ) {
     if (!canEditStudio) return
     val local = selected?.s("kind") != "online_stream"

@@ -1,6 +1,7 @@
 package com.siulyn.kotolia.cloud
 
 import java.util.TreeMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.*
 
@@ -35,7 +36,7 @@ internal class CueQueue(items: List<CloudCue>) {
     }
 }
 
-/** Network retries apply only before write-back. A rejected session cancels its entire batch. */
+/** Network retries apply only before write-back. On rejection drain already issued replies before replanning. */
 internal class CloudQueue(
     private val concurrency: Int, private val retries: Int,
     private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
@@ -79,23 +80,27 @@ internal class CloudQueue(
         send: suspend (CloudCue) -> String,
         onWaiting: (Int) -> Unit = {},
         refreshRequested: () -> Boolean = { false },
+        savedReplies: Map<Long, String> = emptyMap(),
         commit: suspend (CloudCue, String) -> Boolean,
-    ) = coroutineScope {
+    ): Boolean {
         val queue = CueQueue(items)
-        val batch = this
-        repeat(minOf(items.size, concurrency)) {
-            launch {
-                while (isActive) {
-                    respectRateLimit()
-                    ensureActive()
-                    // Let the current requests settle, then replan with the newly recognized window.
-                    if (refreshRequested()) return@launch
-                    val cue = queue.take(position()) ?: return@launch
-                    val answer = retrying(onWaiting) { send(cue) }
-                    ensureActive()
-                    if (!commit(cue, answer)) batch.cancel()
+        val accepted = AtomicBoolean(true)
+        coroutineScope {
+            repeat(minOf(items.size, concurrency)) {
+                launch {
+                    while (isActive) {
+                        respectRateLimit()
+                        ensureActive()
+                        // Let the current requests settle, then replan with the newly recognized window.
+                        if (!accepted.get() || refreshRequested()) return@launch
+                        val cue = queue.take(position()) ?: return@launch
+                        val answer = savedReplies[cue.id] ?: retrying(onWaiting) { send(cue) }
+                        ensureActive()
+                        if (!commit(cue, answer)) accepted.set(false)
+                    }
                 }
             }
         }
+        return accepted.get()
     }
 }

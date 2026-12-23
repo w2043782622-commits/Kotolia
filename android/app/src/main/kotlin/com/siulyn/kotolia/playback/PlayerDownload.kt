@@ -31,7 +31,7 @@ internal fun PlayerDownload(store: LibraryStore, media: RowData, session: Playba
     }
     val resume = remember(store.state, source) { store.state.list("tasks").any { it.s("url") == source } }
     if (saved || active?.completed == true) return
-    val downloading = stringResource(R.string.download_speed_prefix) + store.downloadPercent + "%"
+    val downloading = if (active?.queued == true) stringResource(R.string.download_queued) else stringResource(R.string.download_speed_prefix) + store.downloadPercent + "%"
     IconButton(
         onClick = { store.downloadVideo(source, media.s("title"), session.position) },
         modifier = Modifier.testTag("player.download"),

@@ -6,8 +6,12 @@ struct SubtitleCursor: Equatable {
   var previousQuery = ""
   var position: Int?
   var browsing = false
+  var searching = false
+  /// The keyboard is open for the search field, so everything else beside the lines makes way.
+  var typing = false
 
   mutating func locate() {
+    searching = false
     if !query.isEmpty {
       previousQuery = query
       query = ""
@@ -19,6 +23,7 @@ struct SubtitleCursor: Equatable {
     query = previousQuery
     previousQuery = ""
     browsing = true
+    searching = true
   }
 }
 
@@ -37,40 +42,76 @@ struct SubtitleList: View {
   @State private var retranslate: EditItem?
   @State private var clearCue: EditItem?
   @State private var instructions = ""
-  @FocusState private var searching: Bool
+  /// The line brought to reading height last, and when that glide ends.
+  @State private var held: (cue: Int, until: Date)?
+  @FocusState private var typing: Bool
+  @Environment(\.accessibilityReduceMotion) private var still
 
-  private var current: Int? { selection.location.map { timeline.rows[$0].cueID } }
-  private var following: Bool { follow && !cursor.browsing && cursor.query.isEmpty && !searching }
+  /// The line to read, or the next one while nobody speaks.
+  private var nearest: Int? { selection.location.map { timeline.rows[$0].cueID } }
+  private var spoken: Int? { selection.active.first.map { timeline.rows[$0].cueID } }
+  private var following: Bool { follow && !cursor.browsing && !cursor.searching }
+
+  /// Where someone browses. While the film is followed the reader alone moves the lines, as two owners pull them apart.
+  private var place: Binding<Int?> {
+    Binding(get: { following ? nil : cursor.position }, set: { if !following { cursor.position = $0 } })
+  }
 
   var body: some View {
     ScrollViewReader { reader in
       VStack(spacing: 0) {
-        searchBar(reader)
-        let active = selection.active.map { timeline.rows[$0].cueID }
-        let filtered = timeline.filtered(by: cursor.query)
+        if cursor.searching { searchField.transition(.move(edge: .top).combined(with: .opacity)) }
+        let active = Set(selection.active.map { timeline.rows[$0].cueID })
+        let filtered = cursor.searching ? timeline.filtered(by: cursor.query) : timeline.rows
         ScrollView {
           if filtered.isEmpty {
             Text("No matching subtitles").foregroundStyle(.secondary).padding()
           }
-          LazyVStack(spacing: 0) {
+          LazyVStack(spacing: 2) {
             ForEach(filtered, id: \.cueID) { row in
               line(row, active: active.contains(row.cueID)).id(row.cueID)
             }
-          }.trackCues()
+          }.trackCues().padding(.top, 14).padding(.bottom, 200)
         }
-        .trackCursor($cursor.position)
+        .trackCursor(place)
+        .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { gesture in
           if abs(gesture.translation.height) > abs(gesture.translation.width) { cursor.browsing = true }
         })
-        .onChange(of: current) { cue in
-          if following, let cue { reader.scrollTo(cue, anchor: .center) }
+        .dissolvingEdges()
+        .overlay(alignment: .bottom) {
+          // The keyboard leaves no room for it beside the search field.
+          if !typing && (cursor.browsing || cursor.searching || !follow) { locate(reader) }
+         }
+        .animation(.spring(response: 0.36, dampingFraction: 0.84), value: cursor.browsing)
+        .onChange(of: spoken) { cue in
+          if following, let cue { glide(reader, cue) }
+        }
+        // The next look around starts from the line being read, not from where the last one ended.
+        .onChange(of: following) { active in
+          if active { cursor.position = nil }
+        }
+        // Lines filled in above, or their translations, would push the current one away. Put it back before that is drawn.
+        .onChange(of: ObjectIdentifier(timeline)) { _ in
+          if let line = held, line.until <= Date() { hold(reader, line.cue) }
+        }
+        // Lines that arrived during a glide are made up for once it has ended.
+        .task(id: ObjectIdentifier(timeline)) {
+          guard let line = held, line.until > Date() else { return }
+          try? await Task.sleep(for: .seconds(line.until.timeIntervalSinceNow))
+          if !Task.isCancelled { hold(reader, line.cue) }
         }
         .onAppear {
-          if following, let current { reader.scrollTo(current, anchor: .center) }
+          if following, let nearest { held = (nearest, Date()); reader.scrollTo(nearest, anchor: Self.reading) }
         }
       }
     }
+    .animation(.spring(response: 0.36, dampingFraction: 0.86), value: cursor.searching)
+    .onChange(of: typing) { active in
+      withAnimation(still ? nil : .spring(response: 0.36, dampingFraction: 0.86)) { cursor.typing = active }
+    }
+    .onDisappear { cursor.typing = false }
     .modifier(CueRegeneration(item: $regenerate))
     .alert("Retranslate this line", isPresented: Binding(
       get: { retranslate != nil }, set: { if !$0 { retranslate = nil } }
@@ -100,69 +141,73 @@ struct SubtitleList: View {
     } message: { item in Text(item.row.s("translation")) }
   }
 
-  private func searchBar(_ reader: ScrollViewProxy) -> some View {
-    HStack(spacing: 4) {
+  /// A little below the top, so the lines already heard stay in sight for a moment.
+  private static let reading = UnitPoint(x: 0, y: 0.14)
+
+  private func hold(_ reader: ScrollViewProxy, _ cue: Int) {
+    guard following, held?.cue == cue, spoken == nil || spoken == cue else { return }
+    reader.scrollTo(cue, anchor: Self.reading)
+  }
+
+  private func glide(_ reader: ScrollViewProxy, _ cue: Int) {
+    held = (cue, Date().addingTimeInterval(still ? 0 : 0.65))
+    withAnimation(still ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.62)) { reader.scrollTo(cue, anchor: Self.reading) }
+  }
+
+  private var searchField: some View {
+    HStack(spacing: 8) {
       Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
       TextField("Find subtitles", text: $cursor.query)
         .accessibilityIdentifier("subtitles.search")
-        .focused($searching).submitLabel(.search)
+        .focused($typing).submitLabel(.search)
       if !cursor.query.isEmpty {
-        Button {
-          cursor.query = ""
-        } label: {
-          Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
-        }.accessibilityLabel("Clear").foregroundStyle(.secondary)
-      } else if !cursor.previousQuery.isEmpty {
-        Button { cursor.restore() } label: {
-          Image(systemName: "clock.arrow.circlepath").frame(width: 44, height: 44)
-        }.accessibilityLabel("Restore search").accessibilityIdentifier("subtitles.restoreSearch")
+        Button { cursor.query = "" } label: { Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44) }
+          .accessibilityLabel("Clear").foregroundStyle(.secondary)
       }
-      Button {
-        searching = false
-        cursor.locate()
-        if let current {
-          Task { @MainActor in
-            // Wait for the unfiltered collection before addressing its stable cue ID.
-            await Task.yield()
-            reader.scrollTo(current, anchor: .center)
-          }
-        }
-      } label: {
-        ViewThatFits(in: .horizontal) {
-          Label("Current line", systemImage: "scope").font(.subheadline).fixedSize()
-          Image(systemName: "scope")
-        }.frame(minWidth: 44, minHeight: 44)
+    }
+    .padding(.leading, 16).frame(minHeight: 46).background(.white.opacity(0.10), in: Capsule())
+    .padding(.horizontal, 16).padding(.top, 14)
+    .onAppear { if cursor.query.isEmpty { typing = true } }
+  }
+
+  private func locate(_ reader: ScrollViewProxy) -> some View {
+    Button {
+      typing = false
+      let quiet = selection.active.isEmpty ? selection.location.map { timeline.rows[$0].n("start") + offset } : nil
+      cursor.locate()
+      guard let nearest else { return }
+      Task { @MainActor in
+        // Wait for the unfiltered collection before addressing its stable cue ID.
+        await Task.yield()
+        glide(reader, nearest)
       }
-      .accessibilityLabel("Current line").accessibilityIdentifier("subtitles.current")
-      .layoutPriority(1)
-    }.padding(.horizontal, 16)
+      // Nobody is speaking, so say which line this is.
+      if let quiet {
+        store.note = String(format: quiet >= store.playbackMs ? AppLanguage.text("Next line · %@") : AppLanguage.text("Last line · %@"),
+                            timeLabel(max(0, quiet)))
+      }
+    } label: {
+      Label("Current line", systemImage: "scope").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.night)
+        .padding(.horizontal, 18).frame(minHeight: 46).background(.white, in: Capsule())
+        .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
+    }
+    .buttonStyle(PressStyle()).accessibilityIdentifier("subtitles.current").padding(.bottom, 18)
+    .transition(.move(edge: .bottom).combined(with: .opacity))
   }
 
   private func line(_ row: Record, active: Bool) -> some View {
-    HStack(alignment: .top, spacing: 4) {
-      let start = max(0, row.n("start") + offset)
-      Button { play(start) } label: {
-        VStack(alignment: .leading, spacing: 5) {
-          Text(timeLabel(start) + "  " + CoreFailure.label(row.s("speaker"))
-            + (row.n("overlap") == 1 ? AppLanguage.text(" · Overlap") : ""))
-            .monospacedDigit().font(.caption).foregroundStyle(.secondary)
-          Text(SubtitleTimeline.text(row, mode: mode))
-            .lineSpacing(3).multilineTextAlignment(.leading)
-        }
-        .padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .accessibilityIdentifier("subtitles.row.\(row.cueID)")
-      .accessibilityAddTraits(active ? .isSelected : [])
-      menu(row)
-    }
-    .padding(.leading, 16).padding(.trailing, 6)
-    .background(active ? Color.accentColor.opacity(0.14) : Color.clear)
-    .overlay(alignment: .bottom) { Divider().padding(.leading, 16) }
+    let start = max(0, row.n("start") + offset)
+    return CueRow(row: row, start: start, words: row.cueText(dual: timeline.dual), mode: mode, current: active,
+                  named: timeline.turns.contains(row.cueID), browsing: cursor.browsing || cursor.searching,
+                  options: [store.hasActiveTask, store.playbackDuration > 0]) {
+      typing = false
+      cursor.browsing = false
+      cursor.searching = false
+      play(start)
+    } actions: { menu(row) }.equatable()
   }
 
-  private func menu(_ row: Record) -> some View {
-    Menu {
+  @ViewBuilder private func menu(_ row: Record) -> some View {
       Section {
         Button { edit(row) } label: { Label("Edit subtitle", systemImage: "pencil") }
           .accessibilityIdentifier("subtitles.edit")
@@ -192,11 +237,6 @@ struct SubtitleList: View {
         }
       }
       if store.hasActiveTask { Text("Stop the current task to edit subtitles.") }
-    } label: {
-      Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
-    }
-    .accessibilityLabel("Line options").accessibilityValue(timeLabel(max(0, row.n("start") + offset)))
-    .accessibilityIdentifier("subtitles.rowMenu.\(row.cueID)")
   }
 }
 

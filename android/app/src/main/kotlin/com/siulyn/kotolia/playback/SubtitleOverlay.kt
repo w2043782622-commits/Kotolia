@@ -1,6 +1,7 @@
 package com.siulyn.kotolia.playback
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,7 +18,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -25,6 +28,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -33,14 +37,16 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.shared.Motion
+import com.siulyn.kotolia.shared.PopMenu
+import com.siulyn.kotolia.shared.PopMenuItem
 
 @Composable
-internal fun SubtitleOverlay(options: PlayerOptions, captions: List<String>, controls: Boolean, status: Boolean) {
+internal fun SubtitleOverlay(options: PlayerOptions, captions: List<CaptionPart>, controls: Boolean, status: Boolean) {
     val adjusting = options.adjusting
     if (!adjusting && captions.isEmpty()) return
-    val lines = captions.ifEmpty { listOf(stringResource(R.string.caption_preview)) }
+    val lines = captions.ifEmpty { listOf(CaptionPart(stringResource(R.string.caption_preview), false)) }
     val top = if (controls && status) 72.dp else if (adjusting || controls) 48.dp else 8.dp
-    val bottom = if (controls) 48.dp else 8.dp
+    val bottom by animateDpAsState(if (controls) 48.dp else 8.dp, tween(Motion.Emphasis), label = "Caption lift")
     BoxWithConstraints(Modifier.fillMaxSize().padding(start = 8.dp, top = top, end = 8.dp, bottom = bottom)) {
         if (maxWidth <= 0.dp || maxHeight <= 0.dp) return@BoxWithConstraints
         val viewport = constraints
@@ -60,11 +66,12 @@ internal fun SubtitleOverlay(options: PlayerOptions, captions: List<String>, con
         val minimumSize = with(density) {
             minOf(11.sp.toPx(), ((minBoxPx - vertical) / lines.size / 1.35f).coerceAtLeast(1f)).toSp()
         }
-        val style = TextStyle(color = Color.White, textAlign = TextAlign.Center, lineHeight = 1.25.em)
+        val style = TextStyle(color = Color.White, textAlign = TextAlign.Center, lineHeight = 1.25.em,
+            fontWeight = FontWeight.SemiBold, shadow = Shadow(Color.Black.copy(.7f), Offset(0f, 1f), 6f))
         val heights = remember(lines, textWidth, minimumSize, measurer) {
             val textStyle = style.copy(fontSize = minimumSize)
             val limits = Constraints(maxWidth = (textWidth - 2).coerceAtLeast(1))
-            lines.map { measurer.measure(it, textStyle, constraints = limits).size.height }
+            lines.map { measurer.measure(it.text, textStyle, constraints = limits).size.height }
         }
         // During adjustment, keep geometry independent of changing dialogue and the opposite grip fixed.
         val minHeightPx = if (adjusting) minBoxPx else maxOf(minBoxPx, heights.sum() + vertical)
@@ -93,14 +100,15 @@ internal fun SubtitleOverlay(options: PlayerOptions, captions: List<String>, con
                         alpha = .82f + .18f * reveal.value
                         translationY = 2.dp.toPx() * (1f - reveal.value)
                     }
-                    .background(Color.Black.copy(.74f), RoundedCornerShape(9.dp))
+                    .background(Color.Black.copy(.56f), RoundedCornerShape(12.dp))
                     .padding(horizontal = 6.dp, vertical = 3.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                lines.forEachIndexed { index, text ->
+                lines.forEachIndexed { index, line ->
                     BasicText(
-                        text, Modifier.heightIn(max = with(density) { budgets[index].toDp() }), style = style,
-                        autoSize = TextAutoSize.StepBased(minFontSize = minimumSize, maxFontSize = options.font.sp),
+                        line.text, Modifier.heightIn(max = with(density) { budgets[index].toDp() }),
+                        style = if (line.original) style.copy(Color.White.copy(.84f), fontWeight = FontWeight.Normal) else style,
+                        autoSize = TextAutoSize.StepBased(minFontSize = minimumSize, maxFontSize = (if (line.original) maxOf(options.font * .8f, minimumSize.value) else options.font.toFloat()).sp),
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -152,14 +160,14 @@ private fun AdjustSubtitleControls(options: PlayerOptions) {
                 IconButton({ expanded = true }, Modifier.testTag("subtitle.nudge")) {
                     Icon(Icons.Rounded.Tune, stringResource(R.string.adjust_box_steps), tint = Color.White)
                 }
-                DropdownMenu(expanded, { expanded = false }) {
+                PopMenu(expanded, { expanded = false }) {
                     val box = options.box
                     for ((label, next) in listOf(
                         R.string.move_up to box.moved(0f, -.05f), R.string.move_down to box.moved(0f, .05f),
                         R.string.move_left to box.moved(-.05f, 0f), R.string.move_right to box.moved(.05f, 0f),
                         R.string.wider to box.resized(.05f, 0f), R.string.narrower to box.resized(-.05f, 0f),
                         R.string.taller to box.resized(0f, .05f), R.string.shorter to box.resized(0f, -.05f),
-                    )) DropdownMenuItem(
+                    )) PopMenuItem(
                         text = { Text(stringResource(label)) },
                         onClick = { options.box = next.constrained(0f, 0f); options.saveBox() },
                     )

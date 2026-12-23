@@ -11,7 +11,9 @@ J Database::timeline(const string &id, string run, string tr, const string &targ
                         "FROM media_assets m LEFT JOIN native_progress p ON p.media_id=m.id "
                         "LEFT JOIN native_selection_generations g ON g.media_id=m.id WHERE m.id=?", {id});
     auto runs = query("SELECT id,asr_model_id as name,time_offset_ms as offset,status,created_at,"
-                      "instr(engine_config_json,'\"vod1\":')>0 AS watch FROM "
+                      "instr(engine_config_json,'\"vod1\":')>0 AS watch,"
+                      "CASE WHEN asr_model_id='Video subtitles' AND json_valid(engine_config_json) THEN "
+                      "coalesce(json_extract(engine_config_json,'$.track'),'') ELSE '' END AS track FROM "
                       "transcription_runs WHERE media_id=? ORDER BY created_at DESC,rowid DESC",
                       {id});
     if (run.empty() && !choice.empty())
@@ -70,6 +72,8 @@ J Database::timeline(const string &id, string run, string tr, const string &targ
                       {tr, tr, run});
     // Keep silence inside completed recognition windows. Older runs and imported
     // captions have cue timing only. Never bridge unprocessed gaps after a seek.
+    J recognized = J::array();
+    int64_t recognizedMs = 0, plannedMs = 0;
     std::vector<std::pair<int64_t, int64_t>> spans;
     if (current.value("watch", 0) &&
         !query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='native_vod_plans'").empty()) {
@@ -77,11 +81,15 @@ J Database::timeline(const string &id, string run, string tr, const string &targ
         if (!plan.empty()) {
             auto ends = J::parse(str(plan[0], "ends"), nullptr, false);
             auto completed = query("SELECT start_ms FROM native_vod_windows WHERE run_id=? ORDER BY start_ms", {run});
+            if (ends.is_array() && !ends.empty() && ends.back().is_number_integer())
+                plannedMs = ends.back().get<int64_t>();
             size_t index = 0;
             int64_t start = 0;
             for (const auto &end : ends) {
                 if (index == completed.size() || !end.is_number_integer() || end <= start) break;
                 if (completed[index]["start_ms"] == start) {
+                    recognized.push_back({{"anchor", start}, {"end", end}});
+                    recognizedMs += end.get<int64_t>() - start;
                     spans.emplace_back(start, end.get<int64_t>());
                     ++index;
                 }
@@ -106,23 +114,25 @@ J Database::timeline(const string &id, string run, string tr, const string &targ
     const bool otherTarget = str(selectedVersion, "target_lang") != target;
     size_t required = 0, translated = 0;
     for (const auto &row : rows) {
-        if (already_in_target(str(row, "text"), target, str(row, "lang"))) continue;
+        if (carries_target(str(row, "text"), target, str(row, "lang"))) continue;
         ++required;
         if (!otherTarget && !str(row, "translation").empty()) ++translated;
     }
     const bool missingText = translated < required;
     string watchLanguage, edition;
+    bool watchSplit = false;
     if (unfinished && current.value("watch", 0)) {
         auto config = query("SELECT engine_config_json FROM transcription_runs WHERE id=?", {run});
         if (!config.empty()) {
             auto options = J::parse(str(config[0], "engine_config_json"), nullptr, false);
             watchLanguage = str(options, "language");
             edition = str(options, "edition");
+            watchSplit = options.value("overlapOnly", false);
         }
     }
     return {{"runs", runs},
             {"selectionGeneration", choice.empty() ? 0 : choice[0].value("generation", int64_t(0))},
-            {"watchLanguage", watchLanguage}, {"edition", edition},
+            {"watchLanguage", watchLanguage}, {"edition", edition}, {"watchSplit", watchSplit},
             {"watch", current.value("watch", 0) == 1 && unfinished},
             {"needsTranslation", missingText},
             {"translationPaused", !hold.empty()},
@@ -132,6 +142,8 @@ J Database::timeline(const string &id, string run, string tr, const string &targ
             {"run", run},
             {"translation", tr},
             {"offset", current.value("offset", 0)},
+            {"recognizedWindows", unfinished ? std::move(recognized) : J::array()},
+            {"recognizedMs", recognizedMs}, {"plannedMs", plannedMs},
             {"captionRanges", std::move(captionRanges)},
             {"rows", rows}};
 }

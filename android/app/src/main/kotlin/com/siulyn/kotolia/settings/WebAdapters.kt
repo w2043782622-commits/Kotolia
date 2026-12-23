@@ -23,10 +23,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.edit
 import com.siulyn.kotolia.R
+import com.siulyn.kotolia.shared.FullDialog
 import com.siulyn.kotolia.core.UserFailure
 import com.siulyn.kotolia.core.checkForUser
 import com.siulyn.kotolia.app.LibraryStore
@@ -36,6 +35,8 @@ import com.siulyn.kotolia.shared.Confirm
 import com.siulyn.kotolia.shared.Group
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.siulyn.kotolia.shared.SoftField
+import com.siulyn.kotolia.shared.SoftSwitch
 
 private const val header = "// @kotolia-host "
 private val domain = Regex("""(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}""")
@@ -122,7 +123,7 @@ internal fun WebAdapters(store: LibraryStore) {
                         Text(host, Modifier.weight(1f))
                         Icon(Icons.Rounded.Edit, stringResource(R.string.edit_script), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                     }
-                    Switch(enabled[host] ?: prefs.getBoolean(enabledPrefix + host, false), {
+                    SoftSwitch(enabled[host] ?: prefs.getBoolean(enabledPrefix + host, false), {
                         if (it) pending = host
                         else setEnabled(host, false)
                     }, Modifier.semantics { contentDescription = host })
@@ -181,7 +182,7 @@ private fun ScriptEditor(
     }
     fun cancel() { if (dirty) discard = true else close() }
 
-    Dialog(onDismissRequest = ::cancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    FullDialog(::cancel) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.safeDrawingPadding().padding(horizontal = 12.dp, vertical = 4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -194,13 +195,13 @@ private fun ScriptEditor(
                     }, enabled = issue == null && (from != Source.Installed || dirty)) { Text(stringResource(R.string.save)) }
                 }
                 if (from == Source.Installed) Text(host, maxLines = 1)
-                else OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true,
+                else SoftField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text(stringResource(R.string.domain)) }, placeholder = { Text("video.example.com") },
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri))
                 Text(issue ?: stringResource(R.string.script_disabled_hint), Modifier.padding(vertical = 6.dp),
                     color = if (issue != null && name.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(code, { code = it },
+                SoftField(code, { code = it },
                     Modifier.weight(1f).fillMaxWidth().onFocusChanged { focused = it.isFocused },
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),

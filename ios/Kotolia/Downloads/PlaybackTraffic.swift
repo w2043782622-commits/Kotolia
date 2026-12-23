@@ -7,6 +7,8 @@ final class PlaybackTraffic {
   private var permitCaptionsUntil: TimeInterval = 0
   private var feedingPlayer = false
 
+  var lowBuffer: Bool { ProcessInfo.processInfo.systemUptime < until }
+
   func update(_ low: Bool, feedingPlayer: Bool = false) {
     self.feedingPlayer = feedingPlayer
     until = low ? ProcessInfo.processInfo.systemUptime + 1.8 : 0

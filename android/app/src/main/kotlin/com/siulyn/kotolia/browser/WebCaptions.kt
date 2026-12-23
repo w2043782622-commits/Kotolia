@@ -20,6 +20,7 @@ import com.siulyn.kotolia.playback.captionLines
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import org.json.JSONObject
+import com.siulyn.kotolia.shared.SoftAlert
 
 private fun WebMedia.startCaptions(store: LibraryStore, web: WebView, inPlayer: Boolean = false) {
     val source = prompt
@@ -56,17 +57,18 @@ internal fun WebCaptions(store: LibraryStore, media: WebMedia, web: WebView) {
     if (media.prompt.isNotEmpty()) {
         val share = media.info.optInt("liveStream") == 1 &&
             android.net.Uri.parse(media.prompt).path.orEmpty().endsWith(".m3u8", ignoreCase = true)
-        AlertDialog(onDismissRequest = { media.prompt = "" },
+        SoftAlert(onDismissRequest = { media.prompt = "" },
             title = { Text(stringResource(R.string.web_generate)) },
             text = { Text(stringResource(if (share) R.string.live_cache_note else R.string.web_generate_note)) },
             confirmButton = {
-                Column {
-                    TextButton({ media.startCaptions(store, web, share) }) {
-                        Text(stringResource(if (share) R.string.live_cache_player else R.string.start))
-                    }
-                    if (share) TextButton({ media.startCaptions(store, web) }) { Text(stringResource(R.string.live_cache_page)) }
+                TextButton({ media.startCaptions(store, web, share) }) {
+                    Text(stringResource(if (share) R.string.live_cache_player else R.string.start), textAlign = TextAlign.Center)
                 }
-            }, dismissButton = { TextButton({ media.prompt = "" }) { Text(stringResource(R.string.cancel)) } })
+            }, alternativeButton = if (!share) null else ({
+                TextButton({ media.startCaptions(store, web) }) {
+                    Text(stringResource(R.string.live_cache_page), textAlign = TextAlign.Center)
+                }
+            }), dismissButton = { TextButton({ media.prompt = "" }) { Text(stringResource(R.string.cancel)) } })
     }
     val source = store.webCaptionSource
     if (source.isEmpty()) return
@@ -106,7 +108,7 @@ internal fun WebCaptions(store: LibraryStore, media: WebMedia, web: WebView) {
     }
     val active = if (!store.webLive) cursor.active.map { rows[it] }
         else if (recent && liveRow != null && frame.optInt("playing") == 1) listOf(liveRow) else emptyList()
-    val text = captionLines(active, mode, store::coreLabel).joinToString("\n")
+    val text = captionLines(active, mode, label = store::coreLabel).joinToString("\n")
     if (text.isEmpty()) return
     BoxWithConstraints(Modifier.fillMaxSize()) {
         fun value(key: String) = frame.optDouble(key, 0.0).takeIf { it.isFinite() }?.coerceIn(-5.0,5.0)?.toFloat() ?: 0f

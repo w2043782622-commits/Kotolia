@@ -2,14 +2,23 @@ package com.siulyn.kotolia.downloads
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
@@ -17,15 +26,28 @@ import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.RowData
 import com.siulyn.kotolia.core.list
 import com.siulyn.kotolia.core.s
+import com.siulyn.kotolia.library.AssignSeries
+import com.siulyn.kotolia.library.CoverOrigin
 import com.siulyn.kotolia.library.VideoCover
-import com.siulyn.kotolia.library.VideoMenu
+import com.siulyn.kotolia.library.WatchedBar
 import com.siulyn.kotolia.library.displayTitle
 import com.siulyn.kotolia.library.isEpisode
+import com.siulyn.kotolia.library.openMedia
+import com.siulyn.kotolia.library.removeMedia
 import com.siulyn.kotolia.shared.Confirm
-import com.siulyn.kotolia.shared.Group
+import com.siulyn.kotolia.shared.EmptyState
+import com.siulyn.kotolia.shared.dayLabel
+import com.siulyn.kotolia.shared.localDay
+import com.siulyn.kotolia.shared.pressScale
 import com.siulyn.kotolia.shared.sizeText
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import com.siulyn.kotolia.shared.PopMenu
+import com.siulyn.kotolia.shared.PopMenuItem
+import com.siulyn.kotolia.shared.SoftProgress
 
 private fun amount(bytes: Long) = when {
     bytes >= 1_000_000 -> sizeText(bytes)
@@ -33,43 +55,124 @@ private fun amount(bytes: Long) = when {
     else -> "$bytes B"
 }
 
+/** A transfer sits at the time it began, a saved film at the time it finished. */
+private class DownloadEntry(val record: RowData, val isTask: Boolean) {
+    val id = record.s("id")
+    val time = record.optLong(if (isTask) "created_at" else "downloadedAt")
+}
+
+/** Everything downloaded or on its way, newest first, under the day it belongs to. */
 @Composable
 internal fun Downloads(store: LibraryStore) {
     val tasks = store.state.list("tasks")
-    val finished = store.media.filter { it.s("kind") == "downloaded" }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (tasks.isEmpty() && finished.isEmpty()) item {
-            Text(stringResource(R.string.no_downloads),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val media = store.media
+    val finished = remember(media) { media.filter { it.s("kind") == "downloaded" } }
+    val days = remember(tasks, finished) {
+        (tasks.map { DownloadEntry(it, true) } + finished.map { DownloadEntry(it, false) })
+            .sortedByDescending { it.time }.groupBy { localDay(it.time) }
+    }
+    val space by produceState<SavedSize?>(null, finished) {
+        value = withContext(Dispatchers.IO) {
+            SavedSize(finished.associate { it.s("id") to File(store.root, it.s("path")).length() }, store.root.usableSpace)
         }
-        items(tasks, key = { it.s("id") }) { DownloadRow(store, it) }
-        if (finished.isNotEmpty()) item {
-            Text(stringResource(R.string.downloaded_prefix) + finished.size, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium)
+    }
+    var removing by remember { mutableStateOf<RowData?>(null) }
+    LazyVerticalGrid(GridCells.Adaptive(300.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val whole: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
+        if (days.isEmpty()) item(span = whole) {
+            EmptyState(Icons.Rounded.DownloadForOffline, stringResource(R.string.no_downloads_yet), stringResource(R.string.no_downloads))
         }
-        items(finished, key = { it.s("id") }) { video ->
-            Group {
-                Row(Modifier.fillMaxWidth().clickable { store.select(video) }.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    VideoCover(store, video)
-                    Column(Modifier.weight(1f)) {
-                        Text(video.s("title"), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (video.isEpisode) Text(video.displayTitle + " · " +
-                            stringResource(R.string.library_episode, video.optInt("episode")), maxLines = 1,
-                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    VideoMenu(store, video)
+        if (finished.isNotEmpty()) item("space", span = whole) { SavedSpace(space) }
+        days.forEach { (day, entries) ->
+            item("day-$day", span = whole) {
+                Text(dayLabel(entries.first().time), Modifier.animateItem().padding(top = 12.dp).semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge)
+            }
+            items(entries, key = { it.id }) { entry ->
+                if (entry.isTask) DownloadRow(store, entry.record, Modifier.animateItem())
+                else SavedFilm(store, entry.record, space?.files?.get(entry.id) ?: 0, Modifier.animateItem()) {
+                    removing = entry.record
                 }
             }
+        }
+    }
+    removing?.let { video ->
+        Confirm(stringResource(R.string.confirm_remove_video), video.s("title") + "\n\n" + stringResource(R.string.remove_copy_detail),
+            stringResource(R.string.remove), { removing = null }) { store.removeMedia(video) }
+    }
+}
+
+private class SavedSize(val files: Map<String, Long>, val free: Long) {
+    val used = files.values.sum()
+}
+
+/** How much the saved films take up beside what is still free. */
+@Composable
+private fun SavedSpace(space: SavedSize?) {
+    val colors = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxWidth(), shape = CircleShape) {
+        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Storage, null, Modifier.size(19.dp), tint = colors.primary)
+            Text(space?.let { sizeText(it.used) } ?: " ", style = MaterialTheme.typography.labelLarge)
+            SoftProgress({ space?.let { (it.used.toFloat() / (it.used + it.free).coerceAtLeast(1)).coerceAtLeast(.02f) } ?: 0f },
+                Modifier.weight(1f).height(5.dp))
+            space?.let { Text(stringResource(R.string.space_free, sizeText(it.free)), color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall) }
         }
     }
 }
 
 @Composable
-private fun DownloadRow(store: LibraryStore, task: RowData) {
+private fun SavedFilm(store: LibraryStore, video: RowData, size: Long, modifier: Modifier, remove: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
+    val origin = remember(video.s("id")) { CoverOrigin() }
+    val length = video.optLong("duration")
+    val watched = if (length > 0) (video.optLong("position").toFloat() / length).coerceIn(0f, 1f) else 0f
+    Surface(modifier.fillMaxWidth().pressScale(press), shape = MaterialTheme.shapes.large) {
+        Row(Modifier.clickable(press, null, onClickLabel = stringResource(R.string.play)) { store.openMedia(video, origin) }
+            .padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(112.dp, 70.dp)) {
+                VideoCover(store, video, Modifier.matchParentSize(), origin = origin)
+                if (watched > 0f) WatchedBar(watched, Modifier.align(Alignment.BottomCenter).padding(7.dp))
+            }
+            Column(Modifier.weight(1f).padding(start = 14.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(video.displayTitle, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleSmall)
+                val detail = listOfNotNull(
+                    if (video.isEpisode) stringResource(R.string.library_episode, video.optInt("episode")) else null,
+                    sizeText(size).takeIf { size > 0 }).joinToString(" · ")
+                if (detail.isNotEmpty()) Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            SavedFilmMenu(store, video, remove)
+        }
+    }
+}
+
+/** Only what belongs to a download. The library has the full set of video actions. */
+@Composable
+private fun SavedFilmMenu(store: LibraryStore, video: RowData, remove: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    var assigning by remember { mutableStateOf(false) }
+    if (assigning) AssignSeries(store, video, video.isEpisode) { assigning = false }
+    Box {
+        IconButton({ menu = true }) { Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.video_actions, video.displayTitle)) }
+        PopMenu(menu, { menu = false }) {
+            PopMenuItem({ Text(stringResource(if (video.isEpisode) R.string.series_renumber else R.string.series_add)) },
+                { menu = false; assigning = true },
+                leadingIcon = { Icon(if (video.isEpisode) Icons.Rounded.Edit else Icons.Rounded.VideoLibrary, null) })
+            PopMenuItem({ Text(stringResource(R.string.remove), color = MaterialTheme.colorScheme.error) },
+                { menu = false; remove() },
+                leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) })
+        }
+    }
+}
+
+@Composable
+private fun DownloadRow(store: LibraryStore, task: RowData, modifier: Modifier) {
     val key = task.s("id")
-    val active = store.saving?.takeIf { it.key == key }
+    val active = store.transfers.find { it.key == key }
     val bytes = active?.bytes ?: task.optLong("downloaded_bytes")
     val total = active?.total ?: task.optLong("total_bytes")
     val done = active?.segments ?: task.optInt("completed_segments")
@@ -79,57 +182,71 @@ private fun DownloadRow(store: LibraryStore, task: RowData) {
         total > 0 -> (bytes * 100 / total).toInt().coerceIn(0, 100)
         else -> null
     }
+    val failed = active == null && task.s("status") == "failed"
     val status = when {
+        active?.queued == true -> stringResource(R.string.download_queued)
         active?.finalizing == true -> stringResource(R.string.saving)
         active != null -> stringResource(R.string.download_speed_prefix) + amount(active.speed) + "/s"
-        task.s("status") == "failed" -> stringResource(R.string.download_failed)
+        failed -> stringResource(R.string.download_failed)
         else -> stringResource(R.string.paused)
     }
     var removing by remember { mutableStateOf(false) }
-    val playable = if (active == null) store.saving == null else active.endpoint.isNotEmpty() && !active.finalizing
+    val playable = if (active == null) store.canDownload else !active.queued && !active.finalizing && !active.plainTransfer
     val detail = when {
-        count > 0 -> androidx.compose.ui.res.pluralStringResource(R.plurals.segment_count, count, done, count)
         total > 0 -> amount(bytes) + " / " + amount(total)
+        count > 0 -> androidx.compose.ui.res.pluralStringResource(R.plurals.segment_count, count, done, count)
         bytes > 0 -> amount(bytes)
         else -> ""
     }
-    Group {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            FilledTonalIconButton({
-                store.downloadVideo(task.s("url"), task.s("title"), key = key, play = true)
-            }, enabled = playable) {
-                if (playable) Icon(Icons.Rounded.PlayArrow, stringResource(R.string.play))
-                else Icon(Icons.Rounded.Download, stringResource(R.string.download))
+    val colors = MaterialTheme.colorScheme
+    // The title being saved lends its artwork to the download.
+    val film = remember(store.state, task) {
+        JSONObject((store.playableMedia.find { it.s("url").isNotEmpty() && it.s("url") == task.s("url") } ?: JSONObject().put("id", key)).toString())
+            .apply { if (task.s("title").isNotEmpty()) put("title", task.s("title")) }
+    }
+    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+        Row(Modifier.padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(112.dp, 70.dp).clip(RoundedCornerShape(14.dp))
+                .clickable(playable, stringResource(R.string.play)) {
+                    store.downloadVideo(task.s("url"), task.s("title"), key = key, play = true)
+                }.testTag("downloads.play"), contentAlignment = Alignment.Center) {
+                VideoCover(store, film, Modifier.matchParentSize())
+                if (playable) Box(Modifier.size(32.dp).background(Color.Black.copy(.5f), CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.PlayArrow, stringResource(R.string.play), Modifier.size(20.dp), tint = Color.White)
+                }
             }
-            Column(Modifier.weight(1f).padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(task.s("title"), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleSmall)
-                val summary = status + (percent?.let { " · $it%" } ?: "")
-                Text(summary + if (detail.isNotEmpty()) " · $detail" else "",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (percent != null) LinearProgressIndicator({ percent / 100f }, Modifier.fillMaxWidth().height(3.dp))
+            Column(Modifier.weight(1f).padding(start = 14.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(film.displayTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                Text(status, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+                    color = if (failed) colors.error else colors.onSurfaceVariant)
+                SoftProgress({ (percent ?: 0) / 100f }, Modifier.fillMaxWidth().padding(top = 2.dp).height(5.dp),
+                    if (failed) colors.error else colors.primary)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (percent != null) Text("$percent%", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant)
+                }
             }
             if (active == null) {
-                TextButton({ store.downloadVideo(task.s("url"), task.s("title"), key = key) },
-                    enabled = store.saving == null, contentPadding = PaddingValues(4.dp),
-                    modifier = Modifier.widthIn(min = 48.dp)) { Text(stringResource(R.string.resume)) }
                 var options by remember { mutableStateOf(false) }
                 Box {
-                    IconButton({ options = true }) { Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.download_options)) }
-                    DropdownMenu(options, { options = false }) {
-                        DropdownMenuItem({ Text(stringResource(R.string.remove_download), color = MaterialTheme.colorScheme.error) },
+                    IconButton({ options = true }, Modifier.width(40.dp)) { Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.download_options)) }
+                    PopMenu(options, { options = false }) {
+                        PopMenuItem({ Text(stringResource(R.string.remove_download), color = colors.error) },
                             { options = false; removing = true })
                     }
                 }
-            } else if (!active.finalizing) {
-                TextButton({ active.worker?.cancel() }) { Text(stringResource(R.string.pause)) }
+                FilledTonalIconButton({ store.downloadVideo(task.s("url"), task.s("title"), key = key) }) {
+                    Icon(if (failed) Icons.Rounded.Refresh else Icons.Rounded.ArrowDownward,
+                        stringResource(if (failed) R.string.cloud_retry else R.string.resume))
+                }
+            } else if (!active.finalizing) FilledTonalIconButton({ active.worker?.cancel() }) {
+                Icon(Icons.Rounded.Pause, stringResource(R.string.pause))
             }
         }
     }
     if (removing) Confirm(stringResource(R.string.confirm_remove_download), stringResource(R.string.clear_cached_data), stringResource(R.string.remove), { removing = false }) {
-        if (runCatching { UUID.fromString(key).toString() }.getOrNull() == key && store.saving?.key != key) {
+        if (runCatching { UUID.fromString(key).toString() }.getOrNull() == key && store.transfers.none { it.key == key }) {
             File(store.root, "incoming").listFiles()?.filter { it.name == key || it.name.startsWith("$key.") }
                 ?.forEach { it.deleteRecursively() }
             store.change("task", "id" to key, "url" to task.s("url"), "status" to "canceled")

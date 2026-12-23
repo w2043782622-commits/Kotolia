@@ -26,7 +26,9 @@ if(ANDROID)
     add_library(kotolia_audio_jni SHARED android/jni.cpp)
     target_compile_features(kotolia_audio_jni PRIVATE cxx_std_17)
     target_compile_options(kotolia_audio_jni PRIVATE -Wall -Wextra -Wpedantic)
-    target_link_libraries(kotolia_audio_jni PRIVATE kotolia_audio)
+    add_library(kotolia_remote SHARED IMPORTED)
+    set_target_properties(kotolia_remote PROPERTIES IMPORTED_LOCATION "${KOTOLIA_FFMPEG_ROOT}/../libkotolia_remote.so")
+    target_link_libraries(kotolia_audio_jni PRIVATE kotolia_audio kotolia_remote)
     target_link_options(kotolia_audio_jni PRIVATE
         "-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384"
         "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/android/exports.map")

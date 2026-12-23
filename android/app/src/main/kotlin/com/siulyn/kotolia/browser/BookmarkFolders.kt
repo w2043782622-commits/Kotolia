@@ -15,6 +15,9 @@ import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.core.RowData
 import com.siulyn.kotolia.core.s
+import com.siulyn.kotolia.shared.PopMenu
+import com.siulyn.kotolia.shared.PopMenuItem
+import com.siulyn.kotolia.shared.SoftAlert
 
 /** Paths are display labels only. A title can contain a slash or repeat in another branch. */
 internal class BookmarkTree(folders: List<RowData>) {
@@ -44,12 +47,12 @@ internal fun BookmarkFolderActions(rename: () -> Unit, move: (() -> Unit)?, remo
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton({ open = true }) { Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.folder_options)) }
-        DropdownMenu(open, { open = false }) {
-            DropdownMenuItem({ Text(stringResource(R.string.rename)) }, { open = false; rename() })
-            if (move != null) DropdownMenuItem(
+        PopMenu(open, { open = false }) {
+            PopMenuItem({ Text(stringResource(R.string.rename)) }, { open = false; rename() })
+            if (move != null) PopMenuItem(
                 { Text(stringResource(R.string.move_to_folder)) }, { open = false; move() },
             )
-            DropdownMenuItem(
+            PopMenuItem(
                 { Text(stringResource(R.string.delete_folder), color = MaterialTheme.colorScheme.error) },
                 { open = false; remove() },
             )
@@ -61,7 +64,7 @@ internal fun BookmarkFolderActions(rename: () -> Unit, move: (() -> Unit)?, remo
 internal fun BookmarkDestinationPicker(
     destinations: List<RowData>, current: String?, close: () -> Unit, choose: (String) -> Unit,
 ) {
-    AlertDialog(
+    SoftAlert(
         onDismissRequest = close,
         title = { Text(stringResource(if (current == null) R.string.bookmark_in else R.string.move_to_folder)) },
         text = {

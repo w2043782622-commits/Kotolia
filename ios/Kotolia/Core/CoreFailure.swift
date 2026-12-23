@@ -49,6 +49,8 @@ func failureMessage(_ error: Error) -> String {
   switch error {
   case is CoreFailure, is Problem, is CloudIssue:
     return error.localizedDescription
+  case let failure as ServerFailure:
+    return failure.label
   case is URLError:
     return AppLanguage.text("Could not connect. Check your network and try again.")
   case let failure as CocoaError where failure.isFileError:

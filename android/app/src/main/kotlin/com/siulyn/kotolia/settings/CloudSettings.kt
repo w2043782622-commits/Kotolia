@@ -24,6 +24,9 @@ import com.siulyn.kotolia.models.translationContext
 import com.siulyn.kotolia.cloud.FLASH_NAME
 import com.siulyn.kotolia.models.supportsLocalTranslation
 import com.siulyn.kotolia.shared.Group
+import com.siulyn.kotolia.shared.SoftAlert
+import com.siulyn.kotolia.shared.SoftField
+import com.siulyn.kotolia.shared.SoftProgress
 
 @Composable
 internal fun providerSummary(store: LibraryStore): String {
@@ -56,7 +59,7 @@ internal fun CloudSettings(store: LibraryStore, id: String?, onID: (String?) -> 
         Group { CloudConnection(editor) }
         Group { CloudOptions(editor) }
         if (editor.error.isNotEmpty()) Text(editor.error, color = MaterialTheme.colorScheme.error)
-        if (editor.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (editor.busy) SoftProgress(Modifier.fillMaxWidth())
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Button(
                 { editor.request(CloudAction.Enable) }, Modifier.fillMaxWidth().testTag("cloud.enable"),
@@ -74,7 +77,7 @@ internal fun CloudSettings(store: LibraryStore, id: String?, onID: (String?) -> 
             ) { Text(stringResource(R.string.cloud_delete)) }
         }
     }
-    if (editor.models.isNotEmpty()) AlertDialog(
+    if (editor.models.isNotEmpty()) SoftAlert(
         onDismissRequest = editor::dismiss,
         title = { Text(stringResource(R.string.cloud_model)) },
         text = {
@@ -104,18 +107,18 @@ private fun CloudConnection(editor: CloudEditor) {
             Text(draft.address, style = MaterialTheme.typography.bodySmall)
             Text(draft.model, style = MaterialTheme.typography.bodySmall)
         } else {
-            OutlinedTextField(draft.name, { editor.update(draft.copy(name = it)) },
+            SoftField(draft.name, { editor.update(draft.copy(name = it)) },
                 Modifier.fillMaxWidth().testTag("cloud.name"), label = { Text(stringResource(R.string.cloud_name)) },
                 singleLine = true, enabled = !editor.busy)
-            OutlinedTextField(draft.address, { editor.update(draft.copy(address = it)) },
+            SoftField(draft.address, { editor.update(draft.copy(address = it)) },
                 Modifier.fillMaxWidth().testTag("cloud.address"), label = { Text(stringResource(R.string.cloud_address)) },
                 placeholder = { Text("https://example.com/v1") }, singleLine = true, enabled = !editor.busy,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-            OutlinedTextField(draft.model, { editor.update(draft.copy(model = it)) },
+            SoftField(draft.model, { editor.update(draft.copy(model = it)) },
                 Modifier.fillMaxWidth().testTag("cloud.model"), label = { Text(stringResource(R.string.cloud_model)) },
                 singleLine = true, enabled = !editor.busy)
         }
-        OutlinedTextField(
+        SoftField(
             editor.entered, editor::editKey, Modifier.fillMaxWidth().testTag("cloud.key"), singleLine = true,
             enabled = !editor.busy, label = { Text(stringResource(R.string.cloud_key)) },
             visualTransformation = PasswordVisualTransformation(),
@@ -151,7 +154,7 @@ private fun CloudConfirmation(editor: CloudEditor, action: CloudAction, contextL
         CloudAction.Delete -> Triple(R.string.cloud_delete, stringResource(R.string.cloud_delete_hint), R.string.delete)
         CloudAction.Save -> return
     }
-    AlertDialog(
+    SoftAlert(
         onDismissRequest = editor::dismiss,
         title = { Text(stringResource(title)) },
         text = { Text(text, Modifier.verticalScroll(rememberScrollState())) },

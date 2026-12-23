@@ -18,6 +18,9 @@ internal class WebMedia(private val store: LibraryStore) {
     var settings by mutableStateOf<JSONObject?>(null)
         private set
     var rotationAvailable = true
+    /** Whether a vertical drag may change brightness or volume right now, as told by the page. */
+    var adjustable = false
+    var adjustment by mutableStateOf<Pair<Boolean, Float>?>(null)
     val rotation: JSONObject?
         get() = info.optJSONObject("rotation")?.takeIf {
             !blocked && info.optInt("expanded") == 1 && info.optBoolean("inlineControls") && it.s("ticket") == ticket
@@ -89,7 +92,7 @@ internal class WebMedia(private val store: LibraryStore) {
             val source = info.s("source")
             val captions = if (source.isNotEmpty() && store.webCaptionSource == source)
                 store.studio.optJSONArray("captionRanges") else null
-            val cached = store.saving?.takeIf { it.source == source }?.downloaded.orEmpty()
+            val cached = store.transfers.find { it.source == source }?.downloaded.orEmpty()
             input.put("ui", obj("captionRanges" to (captions ?: org.json.JSONArray()),
                 "downloaded" to org.json.JSONArray(cached), "ticket" to ticket, "controlKey" to controlKey, "hold" to store.holdSpeed,
                 "android" to true, "nativePinch" to true, "rotationAvailable" to rotationAvailable,
@@ -164,7 +167,7 @@ internal class WebMedia(private val store: LibraryStore) {
                                 store.note = store.message(R.string.saved_to_library)
                             }
                         }
-                        if (name == "download" && result.optInt("liveStream") == 0 && store.saving?.source != source)
+                        if (name == "download" && result.optInt("liveStream") == 0 && store.transfers.none { it.source == source })
                             open(web, source, web.title ?: host, false)
                     }
                 }
@@ -178,8 +181,18 @@ internal class WebMedia(private val store: LibraryStore) {
         if (blocked || link !in links) return
         val at = if (info.s("source") == link) info.optLong("time") else 0L
         if (play) scan(web, "pause")
-        val active = store.saving
-        if (!play || active?.source == link && active.endpoint.isNotEmpty() && !active.finalizing)
+        val active = store.transfers.find { it.source == link }
+        if (!play && info.s("source") == link && active == null) {
+            val page = web.url.orEmpty()
+            val video = info.s("videoKey")
+            store.launch {
+                val id = store.request("add", "title" to title, "url" to link, "playOnly" to true,
+                    "page" to page, "videoKey" to video).s("id")
+                if (store.media.any { it.s("id") == id && it.s("kind") == "downloaded" })
+                    store.note = store.message(R.string.video_already_downloaded)
+                else store.downloadVideo(link, title, at, streamId = id)
+            }
+        } else if (!play || active != null && active.endpoint.isNotEmpty() && !active.finalizing)
             store.downloadVideo(link, title, at, play = play)
         else store.watch(link, title, at, web.url.orEmpty(), if (info.s("source") == link) info.s("videoKey") else "",
             if (info.s("source") == link) info.optJSONArray("subtitles") else null)

@@ -14,7 +14,7 @@ android {
         applicationId = "com.siulyn.kotolia"
         minSdk = 24
         targetSdk = 36
-        versionCode = 7
+        versionCode = 8
         versionName = rootProject.file("../VERSION.txt").readText().trim()
         ndk { abiFilters += audioAbis }
     }
@@ -27,6 +27,7 @@ android {
     }
     buildFeatures { compose = true }
     sourceSets["main"].assets.directories.add("../../native/resources/web")
+    sourceSets["main"].assets.directories.add("../../native/licenses/remote")
     sourceSets["main"].jniLibs.directories.add("../../native/build/jniLibs")
     if ("arm64-v8a" in audioAbis) {
         sourceSets["main"].assets.directories.add("../../native/build/acceleratorAssets")
@@ -40,9 +41,10 @@ android {
 val audioRoot = rootProject.file("../native")
 audioAbis.forEach { abi ->
     val buildAudio = tasks.register<Exec>("buildAudio_$abi") {
-        inputs.files(listOf("core.cmake", "resources", "src", "include", "android", "scripts", "tests", "CMakeLists.txt")
+        inputs.files(listOf("core.cmake", "resources", "remote", "src", "include", "android", "scripts", "tests", "CMakeLists.txt")
             .map { audioRoot.resolve(it) })
         outputs.file(audioRoot.resolve("build/jniLibs/$abi/libkotolia_audio_jni.so"))
+        outputs.file(audioRoot.resolve("build/jniLibs/$abi/libkotolia_remote.so"))
         outputs.file(audioRoot.resolve("build/jniLibs/$abi/libsherpa-onnx-c-api.so"))
         outputs.file(audioRoot.resolve("build/jniLibs/$abi/libonnxruntime.so"))
         if (abi == "arm64-v8a") {

@@ -6,7 +6,7 @@ struct PlaybackHistory: View {
 
   var body: some View {
     let rows = store.playbackHistory
-    List {
+    PageList {
       Picker("Keep playback history", selection: Binding(
         get: { store.state.n("historyDays") },
         set: { store.change("historyPolicy", ["days": $0]) }

@@ -108,13 +108,19 @@ struct Demuxer {
         format->flags |= AVFMT_FLAG_CUSTOM_IO;
         format->io_open = Input::deny_external;
         format->interrupt_callback = {Input::interrupt, &input};
-        format->probesize = input.session.options.seekable ? 512 * 1024 : 128 * 1024;
-        format->max_analyze_duration = 450000;
-        format->max_probe_packets = 96;
+        // A TS window can start with a video-only bumper or a late PMT.
+        // Keep a bounded probe and the same interrupt deadline for missing audio.
+        const bool transport = input.session.options.format == KT_AUDIO_MPEG_TS;
+        format->probesize = transport ? 3 * 1024 * 1024 : input.session.options.seekable ? 512 * 1024 : 128 * 1024;
+        format->max_analyze_duration = transport ? 5000000 : 450000;
+        format->max_probe_packets = transport ? 512 : 96;
         format->fps_probe_size = 0;
         format->max_streams = 32;
 
-        const int status = avformat_open_input(&format, nullptr, demuxer, nullptr);
+        AVDictionary *options = nullptr;
+        if (transport) av_dict_set(&options, "scan_all_pmts", "1", 0);
+        const int status = avformat_open_input(&format, nullptr, demuxer, &options);
+        av_dict_free(&options);
         if (status < 0) return status;
         return avformat_find_stream_info(format, nullptr);
     }

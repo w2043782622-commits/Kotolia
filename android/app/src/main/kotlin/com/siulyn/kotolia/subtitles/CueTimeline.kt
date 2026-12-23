@@ -35,6 +35,12 @@ internal class CueIndex(rows: List<RowData>) {
 internal class CueTimeline(val rows: List<RowData>, previous: CueTimeline? = null) {
     val index: CueIndex = previous?.index?.takeIf { it.matches(rows) } ?: CueIndex(rows)
 
+    /** The file itself is bilingual, without any translation made here. */
+    val dual by lazy { carriesTwoLanguages(rows) }
+    val bilingual by lazy { dual || rows.any { it.s("translation").isNotBlank() } }
+    /** Names only help when somebody else is speaking too. */
+    val conversation by lazy { rows.distinctBy { it.s("speaker") }.size > 1 }
+
     data class Cursor(val active: List<Int>, val nearest: Int?)
 
     fun at(positionMs: Long, offsetMs: Long) = index.at(positionMs, offsetMs)

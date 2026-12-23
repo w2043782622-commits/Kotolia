@@ -352,6 +352,23 @@ final class CloudTranslationTests: XCTestCase {
     XCTAssertLessThanOrEqual(otherRequests, 3)
   }
 
+  @MainActor func testRejectedBatchDrainsAndReusesRepliesOnReplan() async throws {
+    var issued = [Int]()
+    var replies = [Int: String]()
+    try await CloudDispatcher.dispatch(cues(6), concurrency: 2,
+      shouldReplan: { _ in !replies.isEmpty }, didIssue: { issued.append($0) }, position: { 110 }
+    ) { $0.text } commit: { id, text in replies[id] = text }
+    XCTAssertEqual(issued, [1, 2])
+    XCTAssertEqual(replies.count, 2)
+    var writes = [Int: String]()
+    try await CloudDispatcher.dispatch(cues(6), concurrency: 2, savedReplies: replies,
+      didIssue: { issued.append($0) }, position: { 410 }
+    ) { $0.text } commit: { id, text in writes[id] = text }
+    XCTAssertEqual(issued, [1, 2, 4, 5, 6, 3])
+    XCTAssertEqual(writes.count, 6)
+    XCTAssertEqual(writes[1], replies[1])
+  }
+
   @MainActor func testNewlyRecognizedSeekWindowPreemptsOldBacklogWithoutDuplicateRequests() async throws {
     var issued = [Int]()
     var committed = Set<Int>()

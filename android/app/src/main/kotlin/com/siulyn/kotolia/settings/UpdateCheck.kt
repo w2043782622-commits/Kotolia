@@ -23,6 +23,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.siulyn.kotolia.shared.SoftAlert
 
 @Composable
 internal fun AboutSettings(store: LibraryStore) {
@@ -91,7 +92,7 @@ internal fun AboutSettings(store: LibraryStore) {
         }
     }
     available?.let { version ->
-        AlertDialog(
+        SoftAlert(
             onDismissRequest = { available = null },
             title = { Text(stringResource(R.string.app_update_available, version)) },
             text = { Text(stringResource(R.string.app_update_detail, installed.substringBefore('-'))) },

@@ -58,6 +58,7 @@ enum CloudDispatcher {
   /// priorities in the parent so overlapping cue IDs can never be interchanged.
   @MainActor
   static func dispatch(_ items: [CloudCue], concurrency: Int,
+                       savedReplies: [Int: String] = [:],
                        shouldReplan: (Int) -> Bool = { _ in false },
                        didIssue: (Int) -> Void = { _ in },
                        position: () -> Int, send: @escaping @Sendable (CloudCue) async throws -> String,
@@ -73,10 +74,14 @@ enum CloudDispatcher {
         draining = draining || shouldReplan(issued)
         if draining && active == 0 { break }
         while !draining && active < min(8, max(1, concurrency)), let cue = pending.next(at: position()) {
-          didIssue(cue.id)
-          issued += 1
+          let saved = savedReplies[cue.id]
+          if saved == nil {
+            didIssue(cue.id)
+            issued += 1
+          }
           group.addTask {
             try Task.checkCancellation()
+            if let saved { return (cue.id, saved) }
             return (cue.id, try await send(cue))
           }
           active += 1

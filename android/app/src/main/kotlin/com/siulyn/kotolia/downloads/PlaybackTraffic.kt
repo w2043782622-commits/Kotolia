@@ -11,6 +11,8 @@ internal class PlaybackTraffic {
     @Volatile private var permitCaptionsUntil = 0L
     @Volatile private var feedingPlayer = false
 
+    val lowBuffer get() = SystemClock.elapsedRealtime() < until
+
     fun update(low: Boolean, feedingPlayer: Boolean = false) {
         this.feedingPlayer = feedingPlayer
         until = if (low) SystemClock.elapsedRealtime() + 1800 else 0L

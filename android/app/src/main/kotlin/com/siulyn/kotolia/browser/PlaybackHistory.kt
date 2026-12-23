@@ -20,6 +20,8 @@ import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.library.openMedia
 import com.siulyn.kotolia.shared.Confirm
 import com.siulyn.kotolia.shared.clock
+import com.siulyn.kotolia.shared.PopMenu
+import com.siulyn.kotolia.shared.PopMenuItem
 
 @Composable
 internal fun PlaybackHistory(store: LibraryStore, close: () -> Unit) {
@@ -40,9 +42,9 @@ internal fun PlaybackHistory(store: LibraryStore, close: () -> Unit) {
             ListItem(headlineContent = { Text(stringResource(R.string.keep_history)) },
                 supportingContent = { Text(stringResource(periods[store.state.optInt("historyDays")] ?: R.string.keep_all)) },
                 modifier = Modifier.clickable { duration = true })
-            DropdownMenu(duration, { duration = false }) {
+            PopMenu(duration, { duration = false }) {
                 periods.forEach { (days, title) ->
-                    DropdownMenuItem({ Text(stringResource(title)) }, {
+                    PopMenuItem({ Text(stringResource(title)) }, {
                         duration = false
                         store.change("historyPolicy", "days" to days)
                     })
@@ -61,12 +63,12 @@ internal fun PlaybackHistory(store: LibraryStore, close: () -> Unit) {
                     trailingContent = {
                         Box {
                             IconButton({ menu = true }) { Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.more)) }
-                            DropdownMenu(menu, { menu = false }) {
-                                if (row.optInt("hidden") == 1) DropdownMenuItem({ Text(stringResource(R.string.save_media)) }, {
+                            PopMenu(menu, { menu = false }) {
+                                if (row.optInt("hidden") == 1) PopMenuItem({ Text(stringResource(R.string.save_media)) }, {
                                     menu = false
                                     store.change("saveMedia", "id" to id)
                                 })
-                                DropdownMenuItem({ Text(stringResource(R.string.forget_play)) }, {
+                                PopMenuItem({ Text(stringResource(R.string.forget_play)) }, {
                                     menu = false
                                     store.change("forgetPlayback", "id" to id)
                                 })

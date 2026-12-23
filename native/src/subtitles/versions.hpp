@@ -12,6 +12,11 @@ struct TranslationPlan {
 void save_source(Database &db, const J &q, J rows, J *regenerated = nullptr);
 void supersede_translation(Database &db, const string &media);
 
+// Hardware affects execution and provenance, not the meaning of a translation.
+string compatible_translation(Database &db, const string &run, const string &model,
+                              const string &revision, const string &style, const string &target,
+                              const string &prompt, const string &selected);
+
 // Call inside a transaction. Source utterances are immutable across edits.
 TranslationPlan prepare_version(Database &db, const J &q, const string &revision, const string &prompt);
 bool write_line(Database &db, const string &run, const string &tr, int64_t cue, const string &text);

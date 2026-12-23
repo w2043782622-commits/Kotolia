@@ -46,12 +46,12 @@ struct AddressField: View {
               .foregroundStyle(.secondary).frame(width: 44, height: 44)
           }
         }
-        Button(action: submit) {
-          Label("Go", systemImage: "arrow.right.circle.fill")
-            .font(.title2).frame(width: 44, height: 44)
+        if !query.isEmpty {
+          Button(action: submit) {
+            Label("Go", systemImage: "arrow.right.circle.fill")
+              .font(.title2).frame(width: 44, height: 44)
+          }.accessibilityIdentifier("browser.go").transition(.scale(scale: 0.5).combined(with: .opacity))
         }
-        .accessibilityIdentifier("browser.go")
-        .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
       }
       .labelStyle(.iconOnly).buttonStyle(.borderless)
       if invalid {
@@ -59,28 +59,47 @@ struct AddressField: View {
       }
     }
     .onAppear { if focusOnAppear { editing = true } }
+    .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { event in
+      // Typing replaces an address that was opened for editing.
+      if focusOnAppear, editing, let field = event.object as? UITextField { DispatchQueue.main.async { field.selectAll(nil) } }
+    }
   }
 }
 
+/// The current address is selected for replacing, with matching pages below it.
 struct EditAddressSheet: View {
-  @State var address: String
+  let address: String
   let open: (URL) -> Void
+  @EnvironmentObject private var store: LibraryStore
   @Environment(\.dismiss) private var dismiss
+  @State private var input: String
+
+  init(address: String, open: @escaping (URL) -> Void) {
+    self.address = address
+    self.open = open
+    _input = State(initialValue: address)
+  }
+
+  private func visit(_ link: URL) {
+    dismiss()
+    open(link)
+  }
 
   var body: some View {
     NavigationStack {
-      Form {
-        AddressField(input: $address, focusOnAppear: true, allowsSearch: true) { link in
-          dismiss()
-          open(link)
-        }
+      ScrollView {
+        VStack(spacing: 0) {
+          AddressField(input: $input, focusOnAppear: true, allowsSearch: true, open: visit)
+            .padding(.leading, 16).padding(.trailing, 6).padding(.vertical, 4)
+            .background(Palette.field, in: RoundedRectangle(cornerRadius: 28, style: .continuous)).padding(.bottom, 12)
+          ForEach(store.suggestions(input == address ? "" : input, limit: 20), id: \.urlKey) { SuggestionRow(row: $0, open: visit) }
+        }.padding(.horizontal, 18).padding(.top, 8)
       }
-      .navigationTitle("Edit address")
-      .navigationBarTitleDisplayMode(.inline)
+      .background(Palette.background.ignoresSafeArea())
+      .navigationTitle("Edit address").navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
       }
     }
-    .presentationDetents([.medium, .large])
   }
 }

@@ -29,8 +29,9 @@ extension LibraryStore {
 
   func infer(_ translate: Bool, _ language: String, _ style: String,
              automatic: Bool = false, intent: TranslationIntent = .pending,
-             split: Bool = SubtitlePreferences().splitOverlap) {
+             split: Bool? = nil) {
     guard !hasActiveTask else { return }
+    let split = split ?? captionSplit(resuming: translate && !automatic && intent == .pending)
     let local = selected?.s("kind") != "online_stream"
     let original = selected?["original"] as? OriginalVideo
     let windowed = local && (1...86_400_000).contains(playbackDuration) && autoTranslate

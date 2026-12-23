@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.testTag
@@ -34,7 +35,7 @@ import kotlin.math.roundToInt
 
 @Composable
 internal fun PlayerSurface(
-    session: PlaybackSession, options: PlayerOptions, captions: List<String>, pictures: List<com.siulyn.kotolia.core.RowData>,
+    session: PlaybackSession, options: PlayerOptions, captions: List<CaptionPart>, pictures: List<com.siulyn.kotolia.core.RowData>,
     hasSubtitles: Boolean, status: String, modifier: Modifier, onBack: () -> Unit, onCaptions: () -> Unit,
 ) {
     val player = session.player
@@ -47,7 +48,7 @@ internal fun PlayerSurface(
     var sliding by remember { mutableStateOf(false) }
     val rate = if (holding && playing) options.holdSpeed else options.speed
     val available = !options.drawer && !options.adjusting
-    val visible = available && controls && !pinching && !holding && preview == null
+    val visible = options.adjustment == null && available && controls && !pinching && !holding && preview == null
 
     fun interact() { controls = true; interaction++ }
     fun seek(ms: Long) {
@@ -96,38 +97,58 @@ internal fun PlayerSurface(
         contentAlignment = Alignment.Center,
     ) {
         PlayerVideo(player, options, playing, rate, hasSubtitles)
+        val target = preview
+        // It stays mounted while invisible, so keep it below everything that can be touched.
+        Box(Modifier.align(Alignment.Center).offset(y = (-14).dp).graphicsLayer {
+            alpha = if (target != null && available) 1f else 0f
+        }) { SeekFrame(session, target?.target) }
         PlayerGestures(
             player, options, available, options.swipeToSeek, playing, holding,
             { holding = it }, { preview = it }, { controls = !controls }, ::togglePlay, ::seek,
         )
-        if (visible) Box(Modifier.matchParentSize().background(
-            Brush.verticalGradient(listOf(Color.Black.copy(.75f), Color.Transparent, Color.Black.copy(.8f)))
-        ))
+        AnimatedVisibility(visible, Modifier.matchParentSize(), enter = fadeIn(tween(180)), exit = fadeOut(tween(260))) {
+            Box(Modifier.fillMaxSize().background(
+                Brush.verticalGradient(listOf(Color.Black.copy(.7f), Color.Transparent, Color.Black.copy(.76f)))))
+        }
         if (preview == null) {
-            if (pictures.isEmpty()) SubtitleOverlay(options, captions, visible, status.isNotEmpty())
+            // In the small window the controls need this space, and the script below shows the same line.
+            if (pictures.isEmpty()) { if (options.fullscreen || !visible) SubtitleOverlay(options, captions, visible, status.isNotEmpty()) }
             else if (options.mode != "hidden") com.siulyn.kotolia.subtitles.PictureOverlay(pictures, session.position)
         }
-        if (visible) PlayerControls(session, options, status, playing, hasSubtitles, onBack, onCaptions,
-            ::togglePlay, ::seek, ::interact) { sliding = it }
+        AnimatedVisibility(visible, Modifier.matchParentSize(), enter = fadeIn(tween(180)), exit = fadeOut(tween(220))) {
+            PlayerControls(session, options, status, playing, hasSubtitles, onBack, onCaptions, ::togglePlay, ::seek, ::interact) { sliding = it }
+        }
         if (available && options.fullscreen) {
             ZoomFeedback((options.zoom * 100).roundToInt(), pinching, Modifier.align(Alignment.TopCenter))
         }
-        val target = preview
+        options.adjustment?.let { (light, level) ->
+            LevelFeedback(light, level, Modifier.align(Alignment.TopCenter))
+        }
         if (available && (holding || target != null)) {
             val message = if (target == null) speedLabel(rate) + "  " +
                 stringResource(if (rate > 1f) R.string.fast_forwarding else R.string.playing)
             else clock(target.target) + "   " + (if (target.delta < 0) "−" else "+") + clock(abs(target.delta))
             Column(
                 Modifier.align(if (holding) Alignment.TopCenter else Alignment.Center)
+                    .offset(y = if (target == null) 0.dp else 44.dp)
                     .padding(6.dp).background(Color.Black.copy(.82f), RoundedCornerShape(14.dp))
                     .padding(horizontal = 10.dp, vertical = 6.dp).testTag("player.preview"),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (target != null) SeekFrame(session, options, target.target)
                 Text(message, color = Color.White, style = MaterialTheme.typography.labelLarge)
             }
         }
     }
+}
+
+/** Brightness and volume read the same in the player and over a web page. */
+@Composable
+internal fun LevelFeedback(light: Boolean, level: Float, modifier: Modifier) {
+    val label = stringResource(if (light) R.string.brightness else R.string.volume)
+    Text("$label  " + (level * 100).roundToInt() + "%",
+        modifier.padding(top = 12.dp)
+            .background(Color.Black.copy(.7f), RoundedCornerShape(24.dp)).padding(horizontal = 14.dp, vertical = 7.dp),
+        color = Color.White, style = MaterialTheme.typography.labelLarge)
 }
 
 @Composable

@@ -15,6 +15,7 @@ import com.siulyn.kotolia.models.translationContext
 import androidx.compose.ui.platform.testTag
 import com.siulyn.kotolia.shared.Group
 import com.siulyn.kotolia.shared.SwitchRow
+import com.siulyn.kotolia.shared.SoftField
 
 @Composable
 private fun TranslationPrompt(store: LibraryStore) {
@@ -29,7 +30,7 @@ private fun TranslationPrompt(store: LibraryStore) {
     if (enabled) {
         val prompt = saved ?: preset
         Column(Modifier.padding(horizontal = 16.dp)) {
-            OutlinedTextField(
+            SoftField(
                 value = prompt,
                 onValueChange = {
                     if (it.toByteArray().size <= 1024 && !it.contains(0.toChar())) {

@@ -10,7 +10,7 @@ internal suspend fun LibraryStore.pollCaptionTask(translating: Boolean, inferrin
     var checks = 0
     var cloudCount: Int? = null
     while (currentCoroutineContext().isActive) {
-        delay(if (waiting && (inferring() || listening)) 60L else 500L)
+        delay(if (waiting && (inferring() || listening)) 60L else if (timeline.rows.size > 400) 1200L else 500L)
         val s = request("status")
         if (s.optBoolean("running")) {
             progress = s.optInt("percent") / 100f

@@ -35,8 +35,9 @@ extension LibraryStore {
 
   func inferenceRequirements(_ translate: Bool,
                              intent: TranslationIntent = .pending,
-                             split: Bool = SubtitlePreferences().splitOverlap, automatic: Bool = false) -> [Record] {
+                             split: Bool? = nil, automatic: Bool = false) -> [Record] {
     let watch = translate && !automatic && intent == .pending && studio.n("watch") == 1
+    let split = split ?? captionSplit(resuming: watch)
     let categories = SubtitleResources.inferenceCategories(
       translate: translate, resumeWatch: watch,
       manual: split ? 2 : 0,

@@ -1,9 +1,10 @@
 import CryptoKit
+import Combine
 import Foundation
 
 extension LibraryStore {
-  func cachedPart(_ address: URL, source: URL) -> URL? {
-    guard let saving, saving.source.absoluteString == source.absoluteString else { return nil }
+  func cachedPart(_ address: URL, source: String) -> URL? {
+    guard let saving, saving.source.absoluteString == source else { return nil }
     return saving.cachedParts[address.absoluteString]
   }
 
@@ -82,25 +83,26 @@ extension LibraryStore {
       preview.count = parts.count
       try await preview.begin(self, ["plan": plan])
       var keyFiles = [URL:URL]()
-      try await withThrowingTaskGroup(of: Int.self) { group in
+      try await withThrowingTaskGroup(of: (Int, Bool).self) { group in
         var done = -1
         while true {
           try Task.checkCancellation()
           let order = try await preview.next(done, parallel: true)
           preview.segments = order.n("readyCount")
-          if saving === preview { downloadPercent = preview.segments * 100 / parts.count }
-          for index in order["jobs"] as? [Int] ?? [] {
+          if saving === preview { objectWillChange.send() }
+          for (slot, index) in (order["jobs"] as? [Int] ?? []).enumerated() {
+            let playback = preview.streaming || slot < order.n("playbackCount")
             let target = file.appendingPathExtension(String(index))
             let address = try webURL(parts[index].s("url"), relativeTo: base)
             group.addTask {
               try Task.checkCancellation()
               if !FileManager.default.fileExists(atPath: target.path) {
-                try await self.transfer(address, to: target, limit: 64 * 1024 * 1024, video: preview)
+                try await self.transfer(address, to: target, limit: 64 * 1024 * 1024, video: preview, playback: playback)
               }
-              return index
+              return (index, playback)
             }
           }
-          guard let index = try await group.next() else { break }
+          guard let (index, playback) = try await group.next() else { break }
           let part = parts[index]
           let target = file.appendingPathExtension(String(index))
           if !part.s("key").isEmpty {
@@ -110,13 +112,13 @@ extension LibraryStore {
             if let cached = keyFiles[keyURL] {
               try Data(contentsOf: cached).write(to: key, options: .atomic)
             } else {
-              try await transfer(keyURL, to: key, expected: 16, video: preview)
+              try await transfer(keyURL, to: key, expected: 16, video: preview, playback: playback)
               keyFiles[keyURL] = key
             }
           }
           preview.bytes += (try target.resourceValues(forKeys: [.fileSizeKey])).fileSize ?? 0
           let address = try webURL(part.s("url"), relativeTo: base)
-          if !preview.onDemand { preview.cachedParts[address.absoluteString] = target }
+          preview.cachedParts[address.absoluteString] = target
           done = index
         }
       }

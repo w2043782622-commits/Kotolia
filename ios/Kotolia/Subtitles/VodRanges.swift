@@ -5,8 +5,9 @@ func rangePlan(_ url: URL, duration: Int) async throws -> Record? {
   guard (1...86_400_000).contains(duration) else { return nil }
   let client = URLSession(configuration: .ephemeral)
   defer { client.invalidateAndCancel() }
-  guard let (_, response) = try? await client.bytes(for: rangeRequest(url, start: 0, count: 1)),
-    let http = response as? HTTPURLResponse, http.statusCode == 206,
+  let (_, response) = try await client.bytes(for: rangeRequest(url, start: 0, count: 1))
+  try checkCaptionResponse(response)
+  guard let http = response as? HTTPURLResponse, http.statusCode == 206,
     let header = http.value(forHTTPHeaderField: "Content-Range"), header.hasPrefix("bytes 0-0/"),
     let length = Int(header.dropFirst("bytes 0-0/".count)), length > 0
   else { return nil }
@@ -26,9 +27,8 @@ private func cachedRange(_ file: URL, start: Int, count: Int) async -> [UInt8]? 
   } catch { return nil }
 }
 
-func feedRanges(_ url: URL, _ session: String, length: Int, validator: String, store: LibraryStore) async throws {
-  let client = URLSession(configuration: .ephemeral)
-  defer { client.invalidateAndCancel() }
+func feedRanges(_ url: URL, _ session: String, length: Int, validator: String, store: LibraryStore,
+                client: URLSession, preview: Bool) async throws {
   while true {
     try Task.checkCancellation()
     let range = try await Core.call("streamRange", ["session": session])
@@ -42,8 +42,9 @@ func feedRanges(_ url: URL, _ session: String, length: Int, validator: String, s
       else { throw Problem(AppLanguage.text("Incomplete audio range")) }
       continue
     }
-    try await store.playbackTraffic.yieldToPlayer()
+    if !preview { try await store.playbackTraffic.yieldToPlayer() }
     let (stream, response) = try await client.bytes(for: rangeRequest(url, start: start, count: count))
+    try checkCaptionResponse(response)
     guard let http = response as? HTTPURLResponse, http.statusCode == 206,
       http.value(forHTTPHeaderField: "Content-Range") == "bytes \(start)-\(start + count - 1)/\(length)"
     else { throw Problem(AppLanguage.text("Seeking is no longer supported. Download to create subtitles.")) }
@@ -53,8 +54,8 @@ func feedRanges(_ url: URL, _ session: String, length: Int, validator: String, s
       data.append(byte)
       if data.count == count { break }
     }
-    guard data.count == count,
-      data.withUnsafeBufferPointer({ kt_stream_push(session, $0.baseAddress, Int32($0.count)) }) == 1
+    guard data.count == count else { throw URLError(.networkConnectionLost) }
+    guard data.withUnsafeBufferPointer({ kt_stream_push(session, $0.baseAddress, Int32($0.count)) }) == 1
     else { throw Problem(AppLanguage.text("Incomplete audio range")) }
   }
 }

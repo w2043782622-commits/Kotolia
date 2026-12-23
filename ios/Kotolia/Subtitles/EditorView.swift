@@ -52,7 +52,7 @@ struct EditorView: View {
   }
   var body: some View {
     NavigationStack {
-      Form {
+      PageForm {
         Section("Subtitles") {
           TextField("Original", text: $text, axis: .vertical)
           TextField("translation", text: $translation, axis: .vertical)

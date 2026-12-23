@@ -14,7 +14,7 @@ import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.RowData
 import com.siulyn.kotolia.core.list
 import com.siulyn.kotolia.core.s
-import com.siulyn.kotolia.models.splitOverlap
+import com.siulyn.kotolia.models.captionSplit
 import com.siulyn.kotolia.models.preferredStyle
 import com.siulyn.kotolia.models.missing
 import com.siulyn.kotolia.models.selectedModels
@@ -22,6 +22,8 @@ import com.siulyn.kotolia.models.downloadBytes
 import com.siulyn.kotolia.shared.SwitchRow
 import com.siulyn.kotolia.shared.sizeText
 import java.util.Locale
+import com.siulyn.kotolia.shared.SoftAlert
+import com.siulyn.kotolia.shared.SoftField
 
 internal val RowData.currentVersion: RowData?
     get() = list("versions").firstOrNull { it.s("id") == s("translation") }
@@ -41,7 +43,7 @@ internal fun TranslationDialog(
         mode, row?.getLong("id"), preserveEdits, instructions,
         includeAllLanguages = resume?.allLanguages == true && resume.cue == null,
     )
-    val split = store.splitOverlap
+    val split = store.captionSplit(intent.foreignOnly)
     val resources = store.translationResources(intent, split)
     val missing = store.selectedModels(resources).missing
     val count = remember(store.studio, store.target, preserveEdits) {
@@ -65,7 +67,7 @@ internal fun TranslationDialog(
         TranslationMode.All -> R.string.retranslate_all
         TranslationMode.Line -> R.string.retranslate_line
     }
-    AlertDialog(
+    SoftAlert(
         onDismissRequest = close,
         title = { Text(stringResource(title)) },
         text = {
@@ -83,7 +85,7 @@ internal fun TranslationDialog(
                 when (mode) {
                     TranslationMode.Line -> {
                         Text(row!!.s("text"))
-                        OutlinedTextField(instructions, { instructions = it }, Modifier.fillMaxWidth(),
+                        SoftField(instructions, { instructions = it }, Modifier.fillMaxWidth(),
                             label = { Text(stringResource(R.string.single_prompt)) }, maxLines = 5)
                         Text(stringResource(R.string.single_prompt_hint), style = MaterialTheme.typography.bodySmall)
                     }

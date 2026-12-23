@@ -123,6 +123,7 @@ if [[ ! -f "$prefix/lib/libavformat.a" || ! -f "$stamp" ]] || ! cmp -s "$candida
 fi
 
 python3 "$root/scripts/deps.py" "$target"
+source "$root/scripts/remote.sh"
 source "$root/scripts/llama.sh"
 cmake -S "$root" -B "$out/core" -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     -DKOTOLIA_FFMPEG_ROOT="$prefix" ${cmake_flags[@]+"${cmake_flags[@]}"}

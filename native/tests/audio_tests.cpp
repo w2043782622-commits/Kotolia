@@ -100,7 +100,7 @@ int main(int argc, char **argv) {
     const std::string dir = std::string(argv[1]) + "/";
     for (auto [file, format] : {std::pair{"tone.mp4", KT_AUDIO_MP4}, {"clip.mp4", KT_AUDIO_MP4},
          {"tone.webm", KT_AUDIO_WEBM}, {"tone.flv", KT_AUDIO_FLV},
-         {"tone.ts", KT_AUDIO_MPEG_TS}, {"fragmented.mp4", KT_AUDIO_MP4}}) {
+         {"tone.ts", KT_AUDIO_MPEG_TS}, {"late-audio.ts", KT_AUDIO_MPEG_TS}, {"fragmented.mp4", KT_AUDIO_MP4}}) {
         std::puts(file);
         const auto data = load(dir + file);
         const bool seekable = format == KT_AUDIO_WEBM ||

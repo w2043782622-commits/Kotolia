@@ -113,5 +113,8 @@ private fun ModelDetail(store: LibraryStore, model: RowData, close: () -> Unit) 
         stringResource(R.string.remove_model_title, model.s("name")),
         stringResource(if (active) R.string.remove_active_model_hint else R.string.remove_model_hint),
         stringResource(R.string.remove), close,
-    ) { store.change("removeModel", "id" to model.s("id")) }
+    ) {
+        if (listOf(model).splitsOverlap) store.setSplitOverlap(false)
+        store.change("removeModel", "id" to model.s("id"))
+    }
 }

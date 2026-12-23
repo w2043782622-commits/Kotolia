@@ -2,6 +2,45 @@
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-23
+
+本页列出 0.1.3-beta.2 之后的变化。从 0.1.2 升级还会获得两个测试版的内容，包括新版媒体库和统一的播放器操作，详见 [完整更新日志](https://github.com/QRICHQ/Kotolia/blob/main/CHANGELOG.md)。
+
+### NAS 与媒体服务器
+
+- 连接 Jellyfin、Plex、DLNA、WebDAV、SMB、SFTP 或 NFS，直接浏览、搜索、播放和下载其中的视频。Kotolia 不会修改服务器上的文件。
+- 也可通过系统文件选择器浏览网络文件夹。
+
+### 界面与播放
+
+- 重新设计媒体库、浏览器起始页和设置，并适配折叠屏与横屏布局。
+- 网页播放器支持滑动调节：左侧亮度，右侧音量，横向滑动定位。
+- 倍速播放和长按加速更顺畅，iOS 切换倍速时减少画面停顿和重新加载。
+
+### 字幕
+
+- 边看边生成时，优先翻译当前播放位置附近的内容。
+- 修复生成过程中字幕列表闪动、跳到其他句子的问题。
+- 「区分两人说话」更名为「分开重叠人声」。两人同时说话时尽量拆成两条字幕，只影响之后新生成的字幕。首次开启会提示下载模型，下载完成后自动打开。
+- 修复生成到一半更改这项设置后，继续生成时前半段字幕消失的问题。
+- 搜索字幕时，键盘不再遮挡输入框和搜索结果。
+
+### 下载
+
+- 下载页按日期合并显示进行中的任务和已保存的视频。
+- 可设置同时下载的视频数，超出的任务自动排队，并优先保证正在播放的视频。
+- 视频边播边存时，字幕生成不再中断。
+
+### 安装与升级
+
+- **Android 7.0+ · arm64-v8a** 下载签名版 `Kotolia-v0.1.5-arm64-v8a.apk`，可覆盖安装之前的正式版和测试版，构建号为 8。
+- **iOS / iPadOS 16.4+** 构建完成后会追加 `Kotolia-v0.1.5-unsigned.ipa` 和校验文件。安装前需自行签名。
+- 首次打开会升级媒体库数据库。如需退回旧版，请先备份数据。
+
+**English** — Browse, play and download videos from Jellyfin, Plex, DLNA, WebDAV, SMB, SFTP and NFS. The library, browser start page and settings have a new design, and downloads now queue. Subtitles stay still while they are generated, and lines near the playhead are translated first. Unfinished subtitles keep their earlier lines when the overlapping voices setting changes. The library database is upgraded on first launch, so back up before going back to an older version. The Android APK is signed. Sign the iOS IPA before installing.
+
+**日本語** — Jellyfin、Plex、DLNA、WebDAV、SMB、SFTP、NFS の動画を閲覧、再生、ダウンロードできます。ライブラリ、ブラウザのスタートページ、設定のデザインを一新し、ダウンロードは順番待ちに対応しました。字幕の生成中に一覧が揺れる問題を修正し、再生位置に近い行から翻訳します。重なった声の設定を途中で変えても、生成済みの字幕は消えません。初回起動時にライブラリのデータベースを更新するため、旧バージョンに戻す場合は事前にバックアップしてください。Android 版 APK は署名済みです。iOS 版 IPA はインストール前に署名してください。
+
 ## [0.1.3-beta.2] - 2026-12-21
 
 ### 媒体库与播放器

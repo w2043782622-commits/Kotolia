@@ -44,7 +44,7 @@ struct WebAdapters: View {
   }
 
   var body: some View {
-    List {
+    PageList {
       Section {
         Button {
           do {
@@ -163,7 +163,7 @@ private struct ScriptEditor: View {
           .clipShape(RoundedRectangle(cornerRadius: 14))
       }
       .padding(.horizontal).padding(.vertical, 8)
-      .background(Color(uiColor: .systemGroupedBackground))
+      .background(Palette.background)
       .navigationTitle(draft.source == .template ? AppLanguage.text("New script") : draft.source == .file ? AppLanguage.text("Import script") : AppLanguage.text("Edit script"))
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {

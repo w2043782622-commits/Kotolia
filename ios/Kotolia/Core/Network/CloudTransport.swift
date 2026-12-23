@@ -64,7 +64,9 @@ final class CloudHTTP: CloudTransport {
     } catch let issue as CloudIssue { throw issue }
     catch let failure as URLError {
       switch failure.code {
-      case .cancelled: throw CancellationError()
+      case .cancelled:
+        try Task.checkCancellation()
+        throw CloudIssue.unavailable
       case .notConnectedToInternet, .dataNotAllowed: throw CloudIssue.offline
       case .timedOut, .networkConnectionLost, .cannotConnectToHost: throw CloudIssue.unavailable
       default: throw CloudIssue.unsupported

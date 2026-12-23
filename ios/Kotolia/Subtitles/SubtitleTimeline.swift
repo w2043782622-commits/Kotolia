@@ -47,6 +47,14 @@ final class SubtitleTimeline {
   let rows: [Record]
   let timing: CueTiming
   private var search: (String, [Record])?
+  /// The file itself is bilingual, without any translation made here.
+  private(set) lazy var dual = CueText.carriesTwoLanguages(rows)
+  private(set) lazy var bilingual = dual || rows.contains { !$0.s("translation").isEmpty }
+  /// Lines where somebody else starts to speak. Names only help there, and only in a conversation.
+  private(set) lazy var turns: Set<Int> = {
+    guard Set(rows.map { $0.s("speaker") }).count > 1 else { return [] }
+    return Set(rows.indices.filter { $0 == 0 || rows[$0].s("speaker") != rows[$0 - 1].s("speaker") }.map { rows[$0].cueID })
+  }()
 
   init(_ rows: [Record], reusing timing: CueTiming? = nil) {
     self.rows = rows
@@ -66,11 +74,13 @@ final class SubtitleTimeline {
     return filtered
   }
 
+  /// At most two people can be read at once.
+  func captions(_ active: [Int], mode: String) -> [CaptionLine] {
+    active.prefix(2).flatMap { rows[$0].cueText(dual: dual).lines(mode) }
+  }
+
   static func text(_ row: Record, mode: String) -> String {
-    let source = row.s("text")
-    let translation = row.s("translation")
-    if translation.isEmpty || translation == source || mode == "original" { return source }
-    return mode == "translation" ? translation : translation + "\n" + source
+    row.cueText(dual: false).lines(mode).map(\.text).joined(separator: "\n")
   }
 }
 

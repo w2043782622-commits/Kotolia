@@ -19,10 +19,12 @@ test-web:
 	npm test
 
 test-core:
+	cd native/remote && go test -mod=readonly ./...
 	native/scripts/fixtures.sh
 	native/scripts/build.sh host
 	ctest --test-dir native/build/host/core --output-on-failure
 	python3 native/tests/check.py
+	python3 native/tests/preview.py
 	python3 native/tests/text_tracks.py
 	python3 native/tests/translation_actions.py
 	python3 native/tests/cloud_translation.py
@@ -38,12 +40,15 @@ ios-project:
 	python3 native/scripts/deps.py ios-device
 	cd ios && xcodegen generate
 
+# The simulator needs an app identifier entitlement to access the Keychain.
+ios-simulator: IOS_SIGNING = CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-
+ios-device: IOS_SIGNING = CODE_SIGNING_ALLOWED=NO
 ios-simulator ios-device: ios-project
 	native/scripts/build.sh $@
 	xcodebuild -project ios/Kotolia.xcodeproj -scheme Kotolia \
 		-configuration $(if $(filter ios-simulator,$@),Debug,Release) \
 		-destination 'generic/platform=$(if $(filter ios-simulator,$@),iOS Simulator,iOS)' \
-		-derivedDataPath native/build/xcode CODE_SIGNING_ALLOWED=NO build
+		-derivedDataPath native/build/xcode $(IOS_SIGNING) build
 
 test-android:
 	native/scripts/fixtures.sh
@@ -57,10 +62,7 @@ test-ios:
 
 test-ios-unit: ios-project
 	native/scripts/build.sh ios-simulator
-	xcodebuild test -project ios/Kotolia.xcodeproj -scheme KotoliaUnitTests -configuration Debug \
-		-destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
-		-derivedDataPath native/build/ios-unit -parallel-testing-enabled NO \
-		-only-testing:KotoliaTests KOTOLIA_APP_IDENTIFIER=com.siulyn.kotolia.unittests
+	python3 native/scripts/ios_unit.py
 
 harmonyos:
 	bash native/scripts/build-ohos.sh

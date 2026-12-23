@@ -37,7 +37,7 @@ struct ModelsView: View {
   }
 
   var body: some View {
-    List {
+    PageList {
       if store.models.isEmpty {
         ProgressView()
       } else {
@@ -62,7 +62,7 @@ struct ModelsView: View {
               Text(installed.isEmpty ? AppLanguage.text("No models downloaded")
                    : sizeLabel(SubtitleResources(models: installed).totalBytes))
             } label: {
-              Label("Manage downloads", systemImage: "internaldrive")
+              Label("Downloaded models", systemImage: "internaldrive")
             }
           }.accessibilityIdentifier("resources.installed")
           NavigationLink { TranslationPerformance() } label: {
@@ -90,7 +90,7 @@ private struct TranslationModelsView: View {
   @State private var services: [SavedCloudModel] = []
 
   var body: some View {
-    List {
+    PageList {
       if let download = store.packDownload {
         Section { SubtitleDownloadStatus(download: download) }
       }

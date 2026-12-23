@@ -49,7 +49,7 @@ def check_android():
 
 def check_ios():
     count = 0
-    for name in ("Localizable", "CoreMessages"):
+    for name in ("Localizable", "CoreMessages", "InfoPlist"):
         entries = json.loads((IOS / (name + ".xcstrings")).read_text())["strings"]
         for key, entry in entries.items():
             locales = entry["localizations"]

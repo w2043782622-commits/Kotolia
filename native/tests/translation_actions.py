@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import tempfile
+import sqlite3
 
 CLI = Path(__file__).resolve().parents[1] / "build/host/core/kotolia_cli"
 
@@ -21,6 +22,12 @@ def exercise(root, models=None):
             assert "error" not in result, (op, result)
         return result
 
+    # Only opaque NAS media references can be stored as remote playback sources.
+    source_id = "nas://8c62f941-683f-45f3-b6d3-e93974d35803/ZmlsbQ~.mp4"
+    nas = call("add", url=source_id, title="Remote")
+    assert call("add", url=source_id, title="Remote") == nas
+    for unsafe in ["nas://example.org/video.mp4", source_id + "?password=example", source_id + "/extra"]:
+        call("add", url=unsafe, title="Invalid", error="core_failure")
     media = call("add", url="https://example.invalid/action", title="Fixture")
     source = [
         dict(start=0, end=900, speaker="A", text="Wait.", translation="等一下。", overlap=1),
@@ -71,6 +78,74 @@ def exercise(root, models=None):
     assert "等一下" in call("export", **selected, mode="bilingual")["content"]
     other = call("save", **media, rows=source)
     call("clearTranslation", **media, run=other["run"], translation=first["translation"], error="invalid_version")
+    # Each CLI invocation starts a fresh process. Seed a completed window and
+    # one interrupted window as if the decoder had exited before translation.
+    page = dict(page="https://site.invalid/episode/1", videoKey="episode-1", playOnly=True, title="Test")
+    link = "https://cdn.invalid/one.m3u8?token=old"
+    stream = call("add", url=link, **page)
+    request = dict(**stream, session="test", model="sensevoice-small-int8", llm=opts["model"],
+                   vodKey="fixture", windowCount=3, windowEnds=[5000, 10000, 7081015], anchor=5000,
+                   windowEnd=10000, format="ts", translationBackend="hexagon", preview=False)
+    if models is None:
+        call("listen", **request, error="model_required")
+        current = call("studio", **stream)
+        run, version = current["run"], current["translation"]
+        with sqlite3.connect(root / "kotolia.sqlite") as db:
+            db.execute("insert into native_vod_windows values(?,?)", (run, 5000))
+            for index, start in enumerate([5500, 10500]):
+                uid = db.execute("insert into transcript_utterances(run_id,seq_index,start_ms,end_ms,raw_text) "
+                                 "values(?,?,?,?,?)", (run, index, start, start + 800, "Hello")).lastrowid
+                db.execute("insert into native_vod_cues values(?,?)", (uid, start - 500))
+                if index == 0:
+                    db.execute("insert into translated_utterances(translation_run_id,utterance_id,translated_text) "
+                               "values(?,?,?)", (version, uid, "你好"))
+        timing = dict(**stream, run=run, windowEnds=request["windowEnds"])
+        assert call("resumePlan", **timing, preview=False)["fingerprint"] == "fixture"
+        assert call("resumePlan", **timing, preview=True)["fingerprint"] == "fixture"
+        assert not call("resumePlan", **dict(timing, windowEnds=[5000, 10200, 7081015]))
+        for hardware in ["cpu", "opencl", "vulkan", "metal", "hexagon"]:
+            request["translationBackend"] = hardware
+            assert call("listen", **request)["cached"]
+            state = call("studio", **stream)
+            assert state["recognizedMs"] == 5000 and state["plannedMs"] == 7081015
+            assert state["recognizedWindows"] == [{"anchor": 5000, "end": 10000}]
+            assert state["run"] == run and state["translation"] == version
+            assert state["translated"] == 1 and state["rows"][0]["translation"] == "你好"
+            assert len(state["versions"]) == 1 and len(state["rows"]) == 2
+            assert state["watchSplit"] is False
+        # Clients resume with the choice an unfinished run began with, whatever the setting says by then.
+        with sqlite3.connect(root / "kotolia.sqlite") as db:
+            config = db.execute("select engine_config_json from transcription_runs where id=?", (run,)).fetchone()[0]
+            db.execute("update transcription_runs set engine_config_json=? where id=?",
+                       (json.dumps(dict(json.loads(config), overlapOnly=True)), run))
+        assert call("studio", **stream)["watchSplit"] is True
+        with sqlite3.connect(root / "kotolia.sqlite") as db:
+            db.execute("update transcription_runs set engine_config_json=? where id=?", (config, run))
+        # Keep a paid reply in flight across a cached ASR window and offline conversion.
+        batch = call("cloudPlan", **stream, run=run, model="fixture", revision="a" * 64,
+                     selectionGeneration=state["selectionGeneration"])
+        binding = {key: batch[key] for key in ("id", "run", "translation", "session")}
+        assert call("listen", **dict(request, llm="", position=5500))["cached"]
+        assert call("add", url=link.replace("old", "new"), **page) == stream
+        (root / "media").mkdir(exist_ok=True)
+        (root / "media/merged.mp4").write_bytes(b"fixture")
+        assert call("add", url="https://cdn.invalid/rotated.m3u8", **page) == stream
+        assert call("add", url=link, path="media/merged.mp4", title="Test", preview=True,
+                    streamId=stream["id"]) == stream
+        assert call("cloudWrite", **binding, cue=batch["items"][-1]["cue"], text="Fixture reply")["accepted"]
+        assert call("cloudFinish", **binding)["accepted"]
+        saved = call("studio", **stream)
+        assert saved["run"] == run and saved["selectionGeneration"] == state["selectionGeneration"]
+        assert [r["id"] for r in saved["rows"]] == [r["id"] for r in state["rows"]]
+        assert saved["rows"][-1]["translation"] == "Fixture reply"
+        assert call("add", url="https://cdn.invalid/other.m3u8?token=next", **page) == stream
+        assert call("add", url="https://cdn.invalid/different.m3u8", **dict(page, videoKey="episode-2")) != stream
+        plan = call("resumePlan", **stream, run=run, duration=7082474)
+        assert plan["fromStream"] and plan["windows"][-1]["end"] == 7082474
+        assert not call("resumePlan", **stream, run=run, duration=7086015)
+        assert call("watch", **dict(request, fromStream=True, translationBackend="cpu"))["cached"]
+        assert call("studio", **stream)["translation"] == version
+        print("Cross-process hardware changes, interrupted windows and online-to-download resume passed")
     print("Per-cue undo, edit preservation, full retry, explicit clear and version isolation passed")
 
 

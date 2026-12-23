@@ -79,6 +79,7 @@ internal suspend fun LibraryStore.useTrack(item: RowData, track: RowData, manual
             val rows = result.list("pictures")
             if (rows.isEmpty()) return false
             pictureCues = rows
+            pictureTrack = track.trackKey
             return true
         }
         return result.optBoolean("saved")

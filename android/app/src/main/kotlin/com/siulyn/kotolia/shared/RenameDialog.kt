@@ -11,8 +11,8 @@ import com.siulyn.kotolia.core.s
 @Composable
 internal fun RenameDialog(store: LibraryStore, item: RowData, bookmark: Boolean, close: () -> Unit) {
     var name by remember(item.s("id")) { mutableStateOf(item.s("title")) }
-    AlertDialog(onDismissRequest = close, title = { Text(stringResource(R.string.rename)) },
-        text = { OutlinedTextField(name, { name = it }, singleLine = true) },
+    SoftAlert(onDismissRequest = close, title = { Text(stringResource(R.string.rename)) },
+        text = { SoftField(name, { name = it }, singleLine = true) },
         confirmButton = {
             TextButton({
                 store.change(if (bookmark) "renameBookmark" else "renameMedia",

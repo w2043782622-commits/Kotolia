@@ -5,9 +5,9 @@ struct BrowserSettings: View {
   @AppStorage("exploreTabs") private var exploreTabs = true
   @State private var confirming = false
   var body: some View {
-    Form {
+    PageForm {
       EngineSetting()
-      Toggle("Show tabs in Explore", isOn: $exploreTabs)
+      Toggle("Show tabs in the start page menu", isOn: $exploreTabs)
       NavigationLink("Userscripts") { UserScripts() }
       NavigationLink("Web video scripts") { WebAdapters() }
       Button("Clear browsing history", role: .destructive) { confirming = true }

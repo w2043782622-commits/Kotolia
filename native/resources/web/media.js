@@ -1,5 +1,5 @@
 // Evaluated in the active top-level document. No native object is exposed.
-(({ui, apple = false, host, blockAds = false, script, action, rate, holdSpeed = 3, fastLabel = "Fast-forwarding", playLabel = "Playing"}, inline) => {
+(({ui, apple = false, host, blockAds = false, script, action, rate, holdSpeed = 3, fastLabel = "Fast-forwarding", playLabel = "Playing", limitLabel = "This video supports up to 2×."}, inline) => {
   // Only hide explicitly labelled ad containers. Removing the stylesheet
   // restores the page without reloading it or overwriting inline styles.
   const overlays = ".ad-popup,.ads-popup,.popup-ad,.ad-modal,.ad-overlay,.advertisement-overlay," +
@@ -43,13 +43,24 @@
   }
   const media = [...document.querySelectorAll("video,audio")];
   const expanded = document[Symbol.for("kotolia.inline")];
+  const viewport = globalThis.visualViewport;
+  const left = viewport?.offsetLeft || 0, top = viewport?.offsetTop || 0;
+  const width = viewport?.width || globalThis.innerWidth || 0;
+  const height = viewport?.height || innerHeight;
   const score = el => {
     if (expanded?.expanded && expanded.video === el && !el.error) return Infinity;
     const rect = el.getBoundingClientRect();
     if (el.tagName === "VIDEO" && (!rect.width || !rect.height || el.error ||
         getComputedStyle(el).visibility === "hidden")) return -1;
-    const visible = rect.top < innerHeight && rect.bottom > 0;
-    return (!el.paused ? 1e10 : 0) + (visible ? 1e9 : 0) + rect.width * rect.height;
+    // Feeds often contain dozens of nearly identical players. A sliver of
+    // the next card must not steal the current player's subtitle controls.
+    const visibleWidth = width ? Math.max(0, Math.min(left + width, rect.left + rect.width) -
+      Math.max(left, rect.left)) : rect.width;
+    const visibleHeight = Math.max(0, Math.min(top + height, rect.bottom) - Math.max(top, rect.top));
+    const area = visibleWidth * visibleHeight;
+    const distance = Math.abs(rect.top + rect.height / 2 - top - height / 2);
+    const priority = area ? 1e9 + area * (1 - 0.05 * Math.min(1, distance / height)) : 0;
+    return (!el.paused ? 1e10 : 0) + priority;
   };
   const scores = new Map(media.map(el => [el,score(el)]));
   const player = media.sort((a,b) => scores.get(b) - scores.get(a))[0];
@@ -60,12 +71,17 @@
     const pending = fastHLS?.current?.(el);
     return pending?.loading ? {currentTime:pending.start, duration:pending.duration} : el;
   }
-  const currentRate = el => el?.__kotoliaStep?.speed ?? el?.playbackRate ?? 1;
+  function currentRate(el) {
+    // While a faster engine gets ready the picture runs at the closest speed it has.
+    const next = fastHLS?.current?.(el);
+    return el?.__kotoliaStep?.speed ?? (next?.warming && next.rate > 2 ? next.rate : el?.playbackRate) ?? 1;
+  }
   function setRate(el, speed) {
     if (!validRate(speed)) return false;
     if (fastHLS && !blocked) {
       try { if (fastHLS.set(el, speed)) return true; } catch (_) {}
     }
+    if (fastHLS?.limit?.(el, speed)) return true;
     const old = el.__kotoliaStep;
     if (old) {
       clearInterval(old.timer);
@@ -122,10 +138,9 @@
         if (!setRate(target, validRate(holdSpeed) ? holdSpeed : 3)) return reset();
         const applied = currentRate(target);
         badge = document.createElement("span");
-        badge.textContent = applied + "×";
-        badge.ariaLabel = badge.textContent + " " + (applied > 1 ? fastLabel : playLabel);
+        badge.textContent = fastHLS?.limited?.(target) ? limitLabel : applied + "×  " + (applied > 1 ? fastLabel : playLabel);
         const rect = target.getBoundingClientRect();
-        badge.style.cssText = `position:fixed;top:calc(max(${rect.top}px,env(safe-area-inset-top)) + 12px);left:${rect.left + rect.width / 2}px;transform:translateX(-50%);` + "font:600 12px system-ui;border-radius:12px;padding:3px 8px;background:#0009;color:white;pointer-events:none;z-index:2147483647";
+        badge.style.cssText = `position:fixed;top:calc(max(${rect.top}px,env(safe-area-inset-top)) + 12px);left:${rect.left + rect.width / 2}px;transform:translateX(-50%);` + "font:700 15px system-ui;white-space:pre;border-radius:20px;padding:7px 14px;background:#000000ad;color:white;pointer-events:none;z-index:2147483647";
         document.body.appendChild(badge);
       }, 420);
     }, true);
@@ -189,7 +204,7 @@
     time: Math.floor((clock(player)?.currentTime || 0) * 1000),
     duration: Number.isFinite(clock(player)?.duration) ? Math.floor(clock(player).duration * 1000) : 0,
     tracks: tracks.length, captions: tracks.some(t => t.mode === "showing"),
-    rate: currentRate(player), rateError, fit: player?.style.objectFit || "contain",
+    rate: currentRate(player), rateError, rateLimited: !!fastHLS?.limited?.(player), fit: player?.style.objectFit || "contain",
     links: [], source: "", error: false
   };
   if (action) return result;
@@ -265,7 +280,8 @@
     try { return url(JSON.parse(config)?.video?.url); } catch (_) { return ""; }
   }
   const qualities = new Map();
-  const sources = el => [original(el), el.src, configuredSource(el), el.getAttribute("data-source"), el.getAttribute("data-src"),
+  const sources = el => [original(el), el.src, configuredSource(el),
+    el.getAttribute("data-hls"), el.getAttribute("data-manifest"), el.getAttribute("data-source"), el.getAttribute("data-src"),
     ...Array.from(el.querySelectorAll("source"), s => {
       const link = s.src || s.getAttribute("data-src");
       const label = s.getAttribute?.("data-quality") || s.getAttribute?.("label") || s.getAttribute?.("size") || s.getAttribute?.("res");
@@ -360,13 +376,41 @@
   const current = declared[0]?.[0] || "";
   if (result.links.includes(current)) {
     result.source = current;
-    const container = player.closest?.("[data-video-id],[data-video_id]");
-    const key = container?.getAttribute("data-video-id") || container?.getAttribute("data-video_id");
-    if (typeof key === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(key)) result.videoKey = key;
   }
   else if (chosen.length === 1) result.source = chosen[0].url;
   else if (player && result.links.length === 1 && !declared.slice(1).some(group => group.includes(result.links[0])))
     result.source = result.links[0];
+  // A page can preload unrelated MP4 thumbnails while its only MSE player
+  // consumes HLS. Never pick an ad, a second player's manifest or an audio track.
+  if (!enabled && !current && player && /^blob:/.test(src) &&
+      media.filter(el => /^blob:/.test(original(el) || "")).length===1) {
+    const manifests = result.videos.filter(v => v.format==="m3u8" &&
+      !declared.slice(1).some(group => group.includes(v.url)));
+    const state = document[webKey];
+    if (manifests.length===1 && !/(?:^|[/_.-])(?:audio|subtitle|ads?)(?:[/_.-]|$)/i.test(new URL(manifests[0].url).pathname)) {
+      result.source=manifests[0].url;
+      if (state) state.playlist=result.source;
+    } else if (!manifests.length && state?.playlist && state.valid()) {
+      // Resource Timing evicts old entries during long videos. Keep the
+      // associated playlist only for this document and the same blob.
+      result.source=state.playlist;
+      result.videos.unshift({url:result.source,format:"m3u8",quality:"",title:"",language:""});
+      result.links.unshift(result.source);
+    } else if (state) delete state.playlist;
+  }
+  if (result.source && player) {
+    const container = player.closest?.("[data-video-id],[data-video_id],[data-media-id]");
+    const key = container?.getAttribute("data-video-id") || container?.getAttribute("data-video_id") ||
+      container?.getAttribute("data-media-id");
+    if (typeof key === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(key)) result.videoKey = key;
+    // A single VOD on a detail permalink can rotate its CDN path every visit.
+    // The native key also includes the document URL and its episode parameters.
+    // Do not bind feeds, hash routers, live streams or multiple players by page.
+    else if (!location.hash && /\/(?:videos?|watch|movies?|episodes?|play)\/[^/]+\/?$/i.test(location.pathname || "") &&
+             media.filter(el => el.tagName === "VIDEO").length === 1 && player.tagName === "VIDEO" &&
+             Number.isFinite(player.duration) && player.duration >= 30)
+      result.videoKey = "vod:" + Math.round(player.duration);
+  }
   // Keep the complete, signed links intact. Only group alternatives declared by the
   // same player. A resource timing entry alone cannot identify a rendition or audio track.
   const byLink = new Map(result.videos.map(v => [v.url, v]));
@@ -399,6 +443,7 @@
       seen.add(label);
     }
   }
-  try { inline?.(player, result, ui, currentRate, setRate, needsBuffer, clock); } catch (_) {}
+  try { inline?.(player, result, ui, currentRate, setRate, needsBuffer, clock,
+    {fast:fastLabel, play:playLabel, limit:limitLabel}); } catch (_) {}
   return result;
 })

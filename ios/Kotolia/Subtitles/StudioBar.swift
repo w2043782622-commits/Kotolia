@@ -5,6 +5,7 @@ struct StudioBar: View {
   let media: Record
   let time: Int
   @Binding var mode: String
+  @Binding var cursor: SubtitleCursor
   let add: () -> Void
   @EnvironmentObject var store: LibraryStore
   @AppStorage("language") var language = "auto"
@@ -85,72 +86,118 @@ struct StudioBar: View {
       share = ShareFile(url: url)
     }
   }
-  private var primary: some View {
+  /// The offer to translate stands where the languages are switched afterwards.
+  private var offersTranslation: Bool {
+    !empty && !store.timeline.bilingual && !store.captionActive && store.playbackDownload == nil && studio.n("watch") == 0 &&
+      studio.n("translated") < studio.n("required") && store.cloudRetryCount == 0
+  }
+
+  private var header: some View {
     HStack(spacing: 8) {
-      if let download = store.playbackDownload {
-        PlaybackResourceStatus(download: download)
-      } else if store.captionActive {
-        CaptionProgressView(time: time)
+      if store.timeline.bilingual { LanguageSwitch(mode: $mode) }
+      else { Text(empty ? AppLanguage.text("Subtitles") : AppLanguage.text("Lines")).font(.title2.weight(.bold)).padding(.leading, 4) }
+      Spacer(minLength: 0)
+      if offersTranslation {
+        Button { start(true) } label: {
+          Label("Translate", systemImage: "translate").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+            .padding(.horizontal, 14).frame(minHeight: 38).background(.white.opacity(0.14), in: Capsule())
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }.disabled(store.hasActiveTask).accessibilityIdentifier("subtitles.translate")
+      }
+      if !empty { find }
+      options
+    }
+    .buttonStyle(PressStyle())
+  }
+
+  private var find: some View {
+    let restore = !cursor.searching && !cursor.previousQuery.isEmpty
+    return Button {
+      if restore { cursor.restore() } else { cursor.searching.toggle() }
+    } label: {
+      Image(systemName: restore ? "clock.arrow.circlepath" : cursor.searching ? "xmark" : "magnifyingglass")
+        .font(.body.weight(.semibold)).frame(width: 44, height: 44).contentShape(Rectangle())
+    }
+    .accessibilityLabel(restore ? AppLanguage.text("Restore search") : cursor.searching ? AppLanguage.text("Close search")
+      : AppLanguage.text("Find subtitles"))
+    .accessibilityIdentifier(restore ? "subtitles.restoreSearch" : "subtitles.find")
+  }
+
+  /// A finished script needs no caption about itself.
+  @ViewBuilder private var status: some View {
+    let done = studio.n("translated"), required = studio.n("required")
+    let partial = studio.n("watch") == 1
+    if let download = store.playbackDownload {
+      PlaybackResourceStatus(download: download).statusCard()
+    } else if store.captionActive {
+      HStack(spacing: 12) {
+        ListeningBars()
+        CaptionProgressView()
         Spacer(minLength: 0)
-        StopCaptions()
-          .disabled(store.stopping)
-          .buttonStyle(.bordered).accessibilityIdentifier("subtitles.stop")
-      } else if store.cloudRetryCount > 0 && !empty {
-        Text(String(format: AppLanguage.text("%@ lines left to retry"), String(store.cloudRetryCount)))
-          .font(.subheadline).monospacedDigit()
+        // Lines already translated are kept, so this one only takes a rest.
+        StopCaptions(title: store.captionsCanRest ? "Pause" : "Stop").disabled(store.stopping).buttonStyle(.bordered).accessibilityIdentifier("subtitles.stop")
+      }.statusCard()
+    } else if store.cloudRetryCount > 0 && !empty {
+      HStack {
+        Text(String(format: AppLanguage.text("%@ lines left to retry"), String(store.cloudRetryCount))).font(.subheadline).monospacedDigit()
         Spacer(minLength: 0)
         Button("Retry") { start(true) }.buttonStyle(.bordered)
           .disabled(store.hasActiveTask).accessibilityIdentifier("subtitles.retry")
-      } else if online && (empty || studio.n("watch") == 1) {
-        OnlineButton(time: time)
-        Spacer(minLength: 0)
-      } else if empty {
-        Button("Create subtitles") { start(false) }
-          .buttonStyle(.borderedProminent).disabled(store.hasActiveTask)
-          .accessibilityIdentifier("subtitles.generate")
-        Spacer(minLength: 0)
-      } else {
-        let done = studio.n("translated"), required = studio.n("required")
-        VStack(alignment: .leading, spacing: 1) {
-          Text("Subtitles").font(.headline)
-          if required > 0 && done > 0 {
-            Text(CaptionProgress.lineCount(done, required)).font(.caption.monospacedDigit())
-              .foregroundStyle(.secondary)
-          }
-        }
-        Spacer(minLength: 0)
-        if studio.n("watch") == 1 && !store.canAutoTranslate {
-          Button("Resume transcription", action: resumeOriginal)
-            .buttonStyle(.bordered).disabled(store.hasActiveTask)
-            .accessibilityIdentifier("subtitles.resumeSource")
-        } else if done < required || studio.n("watch") == 1 {
-          Button(done > 0 ? AppLanguage.text("Continue translation") : AppLanguage.text("Translate")) {
-            start(true)
-          }.buttonStyle(.bordered).disabled(store.hasActiveTask)
-            .accessibilityIdentifier("subtitles.translate")
-        }
-      }
-      options
+      }.statusCard()
+    } else if partial && (online || empty || !store.canAutoTranslate) {
+      RestCard(title: AppLanguage.text("Subtitles paused"), detail: planned, amount: heard, action: AppLanguage.text("Continue"),
+               identifier: "subtitles.resumeSource", resume: resumeOriginal)
+    } else if !empty && !offersTranslation && !store.timeline.dual && (done < required || partial) {
+      RestCard(title: AppLanguage.text(partial ? "Subtitles paused" : "Translation paused"),
+               detail: partial ? planned : CaptionProgress.lineCount(done, required),
+               amount: partial ? heard : Double(done) / Double(max(1, required)), action: AppLanguage.text("Continue"),
+               identifier: "subtitles.translate") { start(true) }
     }
   }
 
-  private var options: some View {
+  private var heard: Double { Double(studio.n("recognizedMs")) / Double(max(1, studio.n("plannedMs"))) }
+  private var planned: String {
+    studio.n("plannedMs") > 0 ? timeLabel(studio.n("recognizedMs")) + " / " + timeLabel(studio.n("plannedMs")) : ""
+  }
+
+  @ViewBuilder private var beginning: some View {
+    // Nothing can be said about a film's subtitles before they have been looked for.
+    if empty && studio["rows"] != nil && studio.n("watch") == 0 && !store.captionActive && store.playbackDownload == nil {
+      let hint = !store.pictureCues.isEmpty
+        ? AppLanguage.text("These subtitles are pictures and appear on the film itself. Create subtitles to read and translate them line by line.")
+        : studio.heardNothing ? AppLanguage.text("No one was heard speaking in this video. If someone does, choose the video language in Settings and try again.")
+        : online ? AppLanguage.text("Start transcription or import subtitles")
+        : AppLanguage.text("Create or import subtitles, then tap a line to jump to it.")
+      ScrollView {
+        EmptyScript(hint: hint, enabled: !store.hasActiveTask, load: { importing = true }) {
+          if online { OnlineButton(time: time).buttonStyle(RoomButton()) }
+          else {
+            Button { start(false) } label: { Label(studio.heardNothing ? "Try again" : "Create subtitles", systemImage: "sparkles") }
+              .buttonStyle(RoomButton()).disabled(store.hasActiveTask).accessibilityIdentifier("subtitles.generate")
+          }
+        }
+      }.scrollBounceBehavior(.basedOnSize)
+    } else if empty { Spacer(minLength: 0) }
+  }
+
+  /// Everything the menu shows, so that it is only built again when one of them changes.
+  private var shown: [String] {
+    let session = store.saving
+    return [mode, "\(empty)", "\(estimating)", "\(store.hasActiveTask)", "\(store.canAutoTranslate)", "\(store.cloudRetryCount)",
+            studio.s("run"), studio.s("translation"), "\(studio.n("watch"))", "\(studio.n("offset"))",
+            session.map { "\($0.completed) \(store.downloadPercent)" } ?? "", media.identifier, "\(store.media.count)"]
+      + store.subtitleSources.map { "\($0.id) \($0.name) \($0.selected)" } + studio.list("versions").map(\.identifier)
+  }
+
+  private var options: some View { Steady(shown) { menu } }
+
+  private var menu: some View {
     Menu {
-      if !store.pictureCues.isEmpty {
-        Button("Return to text subtitles") { store.pictureCues = [] }
-      }
-      ForEach(store.sourceTracks.indices, id: \.self) { index in
-        let track = store.sourceTracks[index]
-        let label = track.n("picture") == 1 ? AppLanguage.text("Picture subtitles") : AppLanguage.text("Video subtitles")
-        Button([label, track.s("language"), String(index + 1)].filter { !$0.isEmpty }.joined(separator: " · ")) {
-          store.chooseTrack(track)
-        }.disabled(store.hasActiveTask)
-      }
       if online && !store.media.contains(where: { $0.identifier == media.identifier }) {
         Button("Add to library") { store.change("saveMedia", ["id": media.identifier]) }
       }
       if !empty { SubtitleModePicker(mode: $mode) }
-      if online, let url = try? webURL(media.s("url")) {
+      if online, let url = try? PlaybackDownload.mediaURL(media.s("url")) {
         if let session = store.saving, session.source == url {
           if session.completed { Text("Saved to library") }
           else { Button(String(format: AppLanguage.text("Pause download · %@%%"), String(store.downloadPercent))) { session.worker?.cancel() } }
@@ -181,7 +228,11 @@ struct StudioBar: View {
         Button("Add a line", action: add)
         if !empty {
           Button("Generate a new version from audio") { start(false) }
-          SubtitleVersions(deleteOriginal: { removing = true }, deleteTranslation: { removeTranslation = true })
+          SubtitleVersions(store: store, deleteOriginal: { removing = true }, deleteTranslation: { removeTranslation = true })
+        } else if !store.subtitleSources.isEmpty {
+          SubtitleVersions(store: store)
+        }
+        if !empty {
           Button("Adjust timing") {
             offset = studio.n("offset")
             adjusting = true
@@ -196,18 +247,16 @@ struct StudioBar: View {
       }
       if store.hasActiveTask { Text("Stop the current task to edit subtitles.") }
     } label: {
-      Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
+      Image(systemName: "ellipsis").font(.body.weight(.semibold)).frame(width: 44, height: 44).contentShape(Rectangle())
     }.accessibilityLabel("Subtitle options").accessibilityIdentifier("subtitles.more")
   }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {
-      primary
-      if !media.s("preview").isEmpty && store.saving?.endpoint == media.s("preview") && store.downloadPercent < 100 {
-        Text(String(format: AppLanguage.text("Video download · %@%%"), String(store.downloadPercent)))
-          .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-      }
-    }.padding(.horizontal, 12).padding(.vertical, 5)
+      header
+      if !cursor.typing { status }
+      beginning
+    }.padding(.horizontal, 16).padding(.top, 6)
       .confirmationDialog("Retranslate all?", isPresented: $confirmAll, titleVisibility: .visible) {
         Button("Keep my edits") { start(true, intent: .all(preserveEdits: true)) }
         Button("Translate edited lines too") { start(true, intent: .all(preserveEdits: false)) }

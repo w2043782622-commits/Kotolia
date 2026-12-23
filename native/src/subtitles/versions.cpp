@@ -54,6 +54,31 @@ void update_translation_status(Database &db, const string &tr) {
              "THEN 'partial' ELSE 'done' END WHERE id=?", {tr});
 }
 
+string compatible_translation(Database &db, const string &run, const string &model,
+                              const string &revision, const string &style, const string &target,
+                              const string &prompt, const string &selected) {
+    auto content = [](string value) {
+        if (value.size() >= 9 && value.compare(value.size() - 9, 9, ":fallback") == 0)
+            value.resize(value.size() - 9);
+        if (value.rfind("native1:", 0) == 0) {
+            for (const string tag : {":hexagon", ":opencl", ":vulkan", ":metal"}) {
+                auto index = value.find(tag + ":");
+                if (index != string::npos) value.erase(index, tag.size());
+            }
+        }
+        return value;
+    };
+    const auto expected = content(prompt);
+    auto candidates = db.query(
+        "SELECT id,prompt_version FROM translation_runs WHERE transcription_run_id=? AND llm_model_id=? "
+        "AND llm_model_revision=? AND prompt_style=? AND target_lang=? AND status<>'pending' "
+        "ORDER BY (id=?) DESC,(prompt_version IN (?,?)) DESC,rowid DESC",
+        {run, model, revision, style, target, selected, prompt, prompt + ":fallback"});
+    for (const auto &row : candidates)
+        if (content(str(row, "prompt_version")) == expected) return str(row, "id");
+    return {};
+}
+
 TranslationPlan prepare_version(Database &db, const J &q, const string &revision, const string &prompt) {
     TranslationPlan plan;
     const auto run = str(q,"run"), id = str(q,"id"), name = str(q,"model");
@@ -81,12 +106,7 @@ TranslationPlan prepare_version(Database &db, const J &q, const string &revision
     // compatible older version after clearing would modify and reveal it.
     const bool fromOriginal = selected.empty() && translation_paused(db, run);
     if (mode == "continue" && !fromOriginal) {
-        auto existing = db.query(
-            "SELECT id FROM translation_runs WHERE transcription_run_id=? AND llm_model_id=? AND "
-            "llm_model_revision=? AND prompt_style=? AND target_lang=? AND prompt_version IN (?,?) "
-            "ORDER BY (id=?) DESC,rowid DESC LIMIT 1",
-            {run, name, revision, style, target, prompt, prompt + ":fallback", selected});
-        if (!existing.empty()) plan.version = existing[0]["id"];
+        plan.version = compatible_translation(db, run, name, revision, style, target, prompt, selected);
     }
     auto &tr = plan.version;
     const bool creating = tr.empty();

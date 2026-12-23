@@ -14,6 +14,8 @@ internal object AudioCore {
 
     external fun call(directory: String, data: ByteArray, fd: Int = -1, offset: Long = 0, size: Long = 0): ByteArray
 
+    external fun remote(request: ByteArray, output: ByteArray?): ByteArray?
+
     external fun push(session: String, data: ByteArray, count: Int): Int
 
     private external fun waveform(

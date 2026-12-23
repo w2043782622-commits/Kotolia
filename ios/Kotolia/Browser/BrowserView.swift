@@ -8,6 +8,7 @@ private struct WebSurface: UIViewRepresentable {
   let expanded: Bool
   final class Coordinator {
     var originalPinch: Bool?
+    var expanded = false
     func updatePinch(_ web: WKWebView, expanded: Bool) {
       guard let pinch = web.scrollView.pinchGestureRecognizer else { return }
       if expanded {
@@ -19,6 +20,16 @@ private struct WebSurface: UIViewRepresentable {
       }
     }
   }
+  /// WebKit extends the color of fixed elements behind the bars, and keeps the black of a full screen video there
+  /// until another one comes and goes. This one is too faint to see, but WebKit ignores a fully transparent one.
+  private static let refreshEdges = """
+    (() => {
+      const edge = document.createElement("div");
+      edge.style.cssText = "position:fixed!important;inset:0!important;pointer-events:none!important;background:rgba(255,255,255,.004)!important";
+      document.documentElement.append(edge);
+      setTimeout(() => edge.remove(), 100);
+    })()
+    """
   func makeCoordinator() -> Coordinator { Coordinator() }
   static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
     coordinator.updatePinch(uiView, expanded: false)
@@ -36,6 +47,8 @@ private struct WebSurface: UIViewRepresentable {
       var insets = viewportInsets
       insets.bottom += toolbarHeight
       if uiView.obscuredContentInsets != insets { uiView.obscuredContentInsets = insets }
+      if context.coordinator.expanded && !expanded { uiView.evaluateJavaScript(Self.refreshEdges) }
+      context.coordinator.expanded = expanded
     }
   }
 }
@@ -111,7 +124,7 @@ struct BrowserView: View {
           .padding(.top, vertical ? 0 : max(0, division.maxY))
       }
     }
-    .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+    .background(Palette.background.ignoresSafeArea())
     .statusBarHidden(page.info.n("expanded") == 1)
     .persistentSystemOverlays(page.info.n("expanded") == 1 ? .hidden : .automatic)
     .onAppear { page.start(store) }

@@ -74,10 +74,20 @@ class TimelineTest {
         fun window(a: Long, b: Long) = obj("anchor" to a, "end" to b)
         val coverage = WindowCoverage.from(
             listOf(window(5_400_000, 5_430_000), window(0, 30_000), window(0, 30_000), window(20_000, 40_000)),
-            7_200_000, 5_430_000,
+            7_200_000,
         )
         assertEquals(70_000L, coverage.completedMs)
-        assertEquals(5_430_000L, coverage.currentEndMs)
+    }
+
+    @Test fun listeningAndTranslatingAreCountedInLayers() {
+        fun window(a: Long, b: Long) = obj("anchor" to a, "end" to b)
+        fun line(a: Long, b: Long) = obj("start" to a, "end" to b)
+        val coverage = WindowCoverage.from(listOf(window(0, 100)), 200, listOf(window(0, 100), window(100, 200)))
+        assertEquals(100L, coverage.heardMs(emptyList()))
+        assertEquals(150L, coverage.heardMs(listOf(line(10, 90), line(110, 150))))
+        assertEquals(200L, coverage.heardMs(listOf(line(110, 150), line(190, 230))))
+        assertEquals(.75f, CaptionLayers(150, 200).translatedShare)
+        assertEquals(.375f, CaptionLayers(150, 200, 1, 2).translatedShare)
     }
 
     @Test fun translationIntentCarriesStableCueIdAndDefaultsToPreservingUserEdits() {

@@ -13,6 +13,7 @@ import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.models.*
 import com.siulyn.kotolia.shared.sizeText
+import com.siulyn.kotolia.shared.SoftAlert
 
 @Composable
 internal fun GenerationDialog(
@@ -20,7 +21,7 @@ internal fun GenerationDialog(
     importFile: (() -> Unit)? = null, onStart: () -> Unit = {},
 ) {
     val bilingual = store.autoTranslateCurrent
-    val split = store.splitOverlap
+    val split = store.captionSplit(resume)
     val missing = (if (online || resume) store.playbackRequirements(split) else store.requirements(false, split, split)) +
         if (bilingual) store.requirements(true, false) else emptyList()
     fun start() {
@@ -36,7 +37,7 @@ internal fun GenerationDialog(
         LaunchedEffect(Unit) { start() }
         return
     }
-    AlertDialog(
+    SoftAlert(
         onDismissRequest = close,
         title = {
             Text(stringResource(when {
@@ -48,13 +49,14 @@ internal fun GenerationDialog(
         },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (importFile != null) Text(stringResource(R.string.generate_missing_subtitles))
+                if (importFile != null) Text(stringResource(
+                    if (store.studio.heardNothing) R.string.silent_video_hint else R.string.generate_missing_subtitles))
                 if (online) Text(stringResource(R.string.online_data_hint))
                 if (missing.isNotEmpty()) Text(stringResource(R.string.first_download_size, sizeText(missing.downloadBytes)))
                 if (bilingual && store.cloud.enabled)
                     Text(stringResource(R.string.cloud_destination, store.cloud.profile?.name.orEmpty()),
                         style = MaterialTheme.typography.bodySmall)
-                if (importFile != null) TextButton({ close(); importFile() }, enabled = store.canEditStudio) {
+                if (importFile != null) TextButton({ close(); importFile() }, enabled = store.canEditStudio, contentPadding = PaddingValues(vertical = 8.dp)) {
                     Text(stringResource(R.string.import_srt))
                 }
             }

@@ -24,6 +24,19 @@ struct SpeedMenu<Content: View>: View {
   private var title: String { hold ? AppLanguage.text("Long-press speed") : AppLanguage.text("Playback speed") }
 
   var body: some View {
+    Steady(rate) { menu }
+    .accessibilityLabel(title)
+    .accessibilityValue("\(rate.formatted())×")
+    .alert(hold ? AppLanguage.text("Custom long-press speed") : AppLanguage.text("Custom playback speed"), isPresented: $entering) {
+      TextField("e.g. 12.5", text: $customSpeed).keyboardType(.decimalPad)
+      Button("Save") { if let value = PlaybackSpeed.parse(customSpeed) { select(value) } }
+        .disabled(PlaybackSpeed.parse(customSpeed) == nil)
+      Button("Cancel", role: .cancel) {}
+    } message: { Text("Enter a speed from 0.1 to 30. Decimals are allowed. High speeds may mute audio or skip frames.") }
+    .onChange(of: entering) { if !$0 { editing(false) } }
+  }
+
+  private var menu: some View {
     Menu {
       Button("Custom…") {
         customSpeed = ""
@@ -38,14 +51,5 @@ struct SpeedMenu<Content: View>: View {
         }
       }
     } label: { label() }
-    .accessibilityLabel(title)
-    .accessibilityValue("\(rate.formatted())×")
-    .alert(hold ? AppLanguage.text("Custom long-press speed") : AppLanguage.text("Custom playback speed"), isPresented: $entering) {
-      TextField("e.g. 12.5", text: $customSpeed).keyboardType(.decimalPad)
-      Button("Save") { if let value = PlaybackSpeed.parse(customSpeed) { select(value) } }
-        .disabled(PlaybackSpeed.parse(customSpeed) == nil)
-      Button("Cancel", role: .cancel) {}
-    } message: { Text("Enter a speed from 0.1 to 30. Decimals are allowed. High speeds may mute audio or skip frames.") }
-    .onChange(of: entering) { if !$0 { editing(false) } }
   }
 }

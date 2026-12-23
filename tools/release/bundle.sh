@@ -12,7 +12,7 @@ cp "$base"/core/libkotolia_{core,audio,subtitles}.a \
     "$base"/core/CMakeFiles/kotolia_audio_jni.dir/android/jni.cpp.o \
     "$base"/ffmpeg/lib/lib{avcodec,avformat,avutil,swresample}.a \
     native/android/exports.map tools/release/relink.sh \
-    "native/build/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" native/scripts/{build.sh,ffmpeg.lock} \
+    "native/build/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" native/scripts/{build.sh,ffmpeg.lock,remote.sh} \
     LICENSE NOTICE "$tmp/"
 cp -R native/licenses "$tmp/"
 mv "$tmp/licenses/RELINK.md" "$tmp/"

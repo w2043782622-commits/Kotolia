@@ -36,7 +36,7 @@ struct CloudSettings: View {
   private var usable: Bool { task == nil && ready && (canReuseKey || !key.isEmpty) }
 
   var body: some View {
-    Form {
+    PageForm {
       Section {
         Toggle("Use this cloud model", isOn: Binding(
           get: { active },
@@ -262,7 +262,7 @@ private struct ModelChooser: View {
   var body: some View {
     NavigationStack {
       let matches = choices.names.filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
-      List {
+      PageList {
         if matches.isEmpty { Text("No matching models").foregroundStyle(.secondary) }
         ForEach(matches.indices, id: \.self) { index in
           let name = matches[index]
@@ -295,7 +295,7 @@ private struct CloudOptionsView: View {
   private var validJSON: Bool { (try? options.requestFields()) != nil }
 
   var body: some View {
-    Form {
+    PageForm {
       Section {
         Stepper(value: $options.concurrency, in: 1...8) {
           LabeledContent("Concurrent requests", value: String(options.concurrency))

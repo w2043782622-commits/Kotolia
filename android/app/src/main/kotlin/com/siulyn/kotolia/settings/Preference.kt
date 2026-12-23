@@ -20,6 +20,8 @@ import androidx.core.content.edit
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.shared.SwitchRow
+import com.siulyn.kotolia.shared.PopMenu
+import com.siulyn.kotolia.shared.PopMenuItem
 
 /** A second pane or a completed model download can update the same preference. */
 @Composable
@@ -74,10 +76,9 @@ internal fun ChoiceRow(label: String, options: Map<String, String>, selected: St
         }
         Box {
             Icon(Icons.Rounded.UnfoldMore, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.medium,
-                containerColor = MaterialTheme.colorScheme.surface, shadowElevation = 10.dp) {
+            PopMenu(open, { open = false }) {
                 options.forEach { (id, name) ->
-                    DropdownMenuItem(
+                    PopMenuItem(
                         text = { Text(name) },
                         modifier = Modifier.semantics { optionSelected = id == selected },
                         trailingIcon = {

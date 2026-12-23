@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -24,8 +25,12 @@ import com.siulyn.kotolia.playback.PlaybackScreen
 import com.siulyn.kotolia.playback.rememberPlayerOptions
 import com.siulyn.kotolia.settings.Settings
 import com.siulyn.kotolia.shared.Confirm
+import com.siulyn.kotolia.shared.LocalBackdrop
 import com.siulyn.kotolia.shared.LocalDockInset
-import com.siulyn.kotolia.shared.PageSlide
+import com.siulyn.kotolia.shared.LocalPageBackdrop
+import com.siulyn.kotolia.shared.TabFade
+import com.siulyn.kotolia.shared.backdropSource
+import com.siulyn.kotolia.shared.rememberBackdrop
 import kotlinx.coroutines.*
 
 @Composable
@@ -49,22 +54,31 @@ internal fun Shell(store: LibraryStore) {
                     store.tab = destination
                     store.tabs.select(null)
                 }
-            } else if (!playing || store.openingCover != null) Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+            } else if (!playing || store.openingCover != null) Box(Modifier.fillMaxSize().imePadding()) {
+                val backdrop = rememberBackdrop()
                 var inset by remember { mutableStateOf(84.dp) }
                 val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-                CompositionLocalProvider(LocalDockInset provides if (keyboard) 0.dp else inset) {
-                    PageSlide(store.tab, forward = { from, to -> to > from }) { tab ->
-                        tabs.SaveableStateProvider(tab) {
-                            when (tab) {
-                                0 -> Box(Modifier.fillMaxSize().padding(bottom = LocalDockInset.current)) { Explore(store) }
-                                1 -> Library(store, open)
-                                else -> Settings(store)
+                CompositionLocalProvider(LocalDockInset provides if (keyboard) 0.dp else inset, LocalPageBackdrop provides backdrop) {
+                    Box(Modifier.fillMaxSize().backdropSource(backdrop).background(colors.background)) {
+                        TabFade(store.tab) { tab ->
+                            tabs.SaveableStateProvider(tab) {
+                                // The library fills the screen with its picture and keeps clear of the edges itself.
+                                val page = if (tab == 1) Modifier.fillMaxSize() else Modifier.fillMaxSize().windowInsetsPadding(
+                                    WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+                                Box(page) {
+                                    when (tab) {
+                                        0 -> Explore(store)
+                                        1 -> Library(store, open)
+                                        else -> Settings(store)
+                                    }
+                                }
                             }
                         }
                     }
                 }
-                if (!keyboard) NavigationDock(store.tab, { store.tab = it }, { inset = it },
-                    Modifier.align(Alignment.BottomCenter))
+                if (!keyboard) CompositionLocalProvider(LocalBackdrop provides backdrop) {
+                    NavigationDock(store.tab, { store.tab = it }, { inset = it }, Modifier.align(Alignment.BottomCenter))
+                }
             }
             if (playing && media != null) {
                 val options = rememberPlayerOptions(store)
@@ -86,13 +100,14 @@ internal fun Shell(store: LibraryStore) {
                         .statusBarsPadding()
                         .padding(12.dp)
                         .clickable { store.note = "" },
-                    color = colors.inverseSurface,
+                    // Over a film the notice takes the colour of a dark room, not of the app outside.
+                    color = if (playing) Color(0xF01B1716) else colors.inverseSurface,
                     shape = RoundedCornerShape(24.dp),
                 ) {
                     Text(
                         store.note,
                         Modifier.padding(16.dp),
-                        color = colors.inverseOnSurface,
+                        color = if (playing) Color.White else colors.inverseOnSurface,
                         maxLines = 3,
                     )
                 }

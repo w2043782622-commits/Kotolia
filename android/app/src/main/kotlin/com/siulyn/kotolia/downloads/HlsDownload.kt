@@ -72,7 +72,9 @@ internal suspend fun LibraryStore.downloadHls(link: String, target: File, previe
                 }
             }
             audio?.let { source ->
-                transfer(source.toString(), manifest, limit = 8L * 1024 * 1024, video = preview)
+                var audioBase = source
+                transfer(source.toString(), manifest, limit = 8L * 1024 * 1024, video = preview,
+                    responseUrl = { audioBase = it })
                 val separate = request("playlist", "content" to manifest.readText())
                 manifest.delete()
                 val parts = plan.getJSONArray("parts")
@@ -81,7 +83,7 @@ internal suspend fun LibraryStore.downloadHls(link: String, target: File, previe
                     .put("audioFragmented", separate.getBoolean("fragmented"))
                 for (part in separate.list("parts")) {
                     for (key in listOf("url", "key")) if (part.s(key).isNotEmpty())
-                        part.put(key, resolve(part.s(key), source).toString())
+                        part.put(key, resolve(part.s(key), audioBase).toString())
                     parts.put(part)
                 }
             }
@@ -98,30 +100,31 @@ internal suspend fun LibraryStore.downloadHls(link: String, target: File, previe
                 preview.begin(this@downloadHls, "plan" to plan)
                 val keys = mutableMapOf<String, File>()
                 coroutineScope {
-                    val finished = Channel<Int>(3)
+                    val finished = Channel<Pair<Int, Boolean>>(16)
                     var pending = 0
                     var done = -1
                     while (true) {
                         val order = preview.next(this@downloadHls, done, parallel = true)
                         preview.segments = order.getInt("readyCount")
-                        if (saving === preview) downloadPercent = preview.segments * 100 / parts.size
                         val jobs = order.getJSONArray("jobs")
                         repeat(jobs.length()) { slot ->
                             val index = jobs.getInt(slot)
+                            val playback = preview.streaming || slot < order.optInt("playbackCount")
                             val url = resolve(parts[index].s("url")).toString()
                             pending++
                             launch {
                                 val saved = File(pieces, index.toString())
                                 if (!saved.isFile) {
                                     val tmp = File(pieces, "$index.tmp")
-                                    transfer(url, tmp, limit = 64L * 1024 * 1024, video = preview)
+                                    transfer(url, tmp, limit = 64L * 1024 * 1024, video = preview, playback = playback)
                                     check(tmp.renameTo(saved))
                                 }
-                                finished.send(index)
+                                finished.send(index to playback)
                             }
                         }
                         if (pending == 0) break
-                        done = finished.receive()
+                        val (index, playback) = finished.receive()
+                        done = index
                         pending--
                         val saved = File(pieces, done.toString())
                         val part = parts[done]
@@ -131,12 +134,12 @@ internal suspend fun LibraryStore.downloadHls(link: String, target: File, previe
                             val dest = File(saved.path + ".key")
                             val cached = keys[url]
                             if (cached == null) {
-                                transfer(url, dest, 16, video = preview)
+                                transfer(url, dest, 16, video = preview, playback = playback)
                                 keys[url] = dest
                             } else dest.writeBytes(cached.readBytes())
                         }
                         preview.bytes += saved.length()
-                        if (!preview.onDemand) preview.cachedParts[resolve(part.s("url")).toString()] = saved
+                        preview.cachedParts[resolve(part.s("url")).toString()] = saved
                     }
                 }
                 check(preview.segments == parts.size)

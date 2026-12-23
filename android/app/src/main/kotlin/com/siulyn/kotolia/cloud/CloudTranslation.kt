@@ -59,16 +59,17 @@ internal suspend fun LibraryStore.followCloud(
                 for (change in changes) {
                     if (id != media) break
                     val plannedRevision = revision
-                    val view = refreshSubtitles(media, confirmed = true) ?: break
+                    val view = refreshSubtitles(media, confirmed = true) ?: continue
                     if (captions.sequential && view.s("run") == originalRun) continue
                     if (!translation.process(view) { revision != plannedRevision }) break
                 }
             }
         }
         var previousCount = 0
-        if (captions.sequential) captions.onTimeline = { view ->
+        val initialCount = studio.optJSONArray("rows")?.length() ?: 0
+        captions.onTimeline = { view ->
             val count = view.optJSONArray("rows")?.length() ?: 0
-            if (view.s("run") != originalRun && count > previousCount) {
+            if (count > previousCount && (view.s("run") != originalRun || (!captions.sequential && count > initialCount))) {
                 previousCount = count
                 publish()
             }
@@ -97,6 +98,9 @@ private class CloudTranslation(
     private val contextLines = store.translationContext
     private val attempted = hashSetOf<Long>()
     private var sourceRun: String? = null
+    private var sourceGeneration: Long? = null
+    private val replies = mutableMapOf<Long, String>()
+    private class Superseded(val version: String) : Exception()
     private var key: Credential? = null
 
     private suspend fun verify() {
@@ -107,13 +111,37 @@ private class CloudTranslation(
 
     /** Returns false after a terminal failure. New ASR windows can continue without billing failed text again. */
     suspend fun process(view: RowData, refreshRequested: () -> Boolean = { false }): Boolean {
+        var latest = view
+        var retries = 0
+        while (true) {
+            try {
+                return execute(latest, refreshRequested)
+            } catch (stale: Superseded) {
+                verify()
+                if (intent.mode != TranslationMode.Continue) return false
+                latest = store.refreshSubtitles(media, confirmed = true) ?: return false
+                if (latest.s("run") != sourceRun || latest.optLong("selectionGeneration") != sourceGeneration ||
+                    latest.optBoolean("translationPaused") || latest.s("translation") != stale.version) return false
+                if (retries >= 2) {
+                    store.note = store.cloudMessage(CloudFailure(CloudIssue.Interrupted))
+                    return false
+                }
+                // Clear only our provisional marker after confirming the same selection.
+                store.cloud.pause(latest.s("run"), null)
+                delay(150L * ++retries)
+            }
+        }
+    }
+
+    private suspend fun execute(view: RowData, refreshRequested: () -> Boolean): Boolean {
         verify()
         val run = view.s("run")
         if (run.isEmpty() || view.optJSONArray("rows")?.length() == 0) return true
-        if (sourceRun != null && sourceRun != run) return false
+        if (sourceRun != null && (sourceRun != run || sourceGeneration != view.optLong("selectionGeneration"))) return false
         val previousFailure = store.cloud.paused(view, language)
         if (automatic && (view.optBoolean("translationPaused") || previousFailure != null)) return false
         sourceRun = run
+        sourceGeneration = view.optLong("selectionGeneration")
         val selected = view.s("translation")
         val generation = view.optLong("selectionGeneration")
         var version = selected
@@ -149,7 +177,7 @@ private class CloudTranslation(
             verify()
             val cues = plan.list("items").mapNotNull { item ->
                 val cue = item.getLong("cue")
-                if (cue !in attempted) CloudCue(
+                if (cue !in attempted || cue in replies) CloudCue(
                     cue, item.getLong("start"), item.getLong("end"), item.s("text"), item.s("previous"),
                 ) else null
             }
@@ -160,8 +188,8 @@ private class CloudTranslation(
             store.captions.cloud = CloudProgress(translated, required)
             if (outstanding > 0) {
                 pause(CloudIssue.Interrupted, 0)
-                CloudQueue(config.concurrency, config.retries).run(
-                    cues, position = { (store.playbackMs - view.optLong("offset")).coerceAtLeast(0) },
+                val acceptedBatch = CloudQueue(config.concurrency, config.retries).run(
+                    cues, position = { store.captionPosition },
                     send = { cue ->
                         verify()
                         attempted += cue.id
@@ -171,21 +199,27 @@ private class CloudTranslation(
                         retrying += delta
                         store.captions.cloud = CloudProgress(translated, required, retrying)
                     },
-                    refreshRequested = refreshRequested,
+                    refreshRequested = refreshRequested, savedReplies = replies.toMap(),
                     commit = { cue, text ->
                         verify()
                         val result = store.request("cloudWrite", *binding, "cue" to cue.id, "text" to text)
                         val accepted = result.optBoolean("accepted")
                         if (accepted) {
+                            replies.remove(cue.id)
                             outstanding--
                             store.captions.cloud = CloudProgress(++translated, required, retrying)
                             if (result.optBoolean("unchanged") && intent.mode == TranslationMode.Line)
                                 store.note = store.message(R.string.translation_unchanged)
-                        }
+                        } else replies[cue.id] = text
                         accepted
                     },
                 )
+                if (!acceptedBatch) throw Superseded(version)
             }
+            val finished = withContext(NonCancellable) { store.request("cloudFinish", *binding) }
+            session = null
+            verify()
+            if (!finished.optBoolean("accepted")) throw Superseded(version)
             val otherFailure = previousFailure?.takeIf {
                 intent.mode == TranslationMode.Line && it.cue != intent.cue
             }
@@ -196,7 +230,8 @@ private class CloudTranslation(
                 pause(CloudIssue.Interrupted, 0)
             throw cancel
         } catch (error: Exception) {
-            if (error is CoreFailure && error.code == "stale_translation") throw CancellationException()
+            if (error is Superseded) throw error
+            if (error is CoreFailure && error.code == "stale_translation") throw Superseded(selected)
             val failure = when (error) {
                 is CloudFailure -> error
                 is CoreFailure -> CloudFailure(CloudIssue.Configuration)

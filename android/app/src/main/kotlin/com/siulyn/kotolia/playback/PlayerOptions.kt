@@ -57,6 +57,7 @@ internal class PlayerOptions(private val prefs: SharedPreferences, hold: Float, 
     }
 
     var speed by mutableFloatStateOf(1f)
+    var adjustment by mutableStateOf<Pair<Boolean, Float>?>(null)
     var muted by mutableStateOf(false)
     var direction by mutableStateOf(ScreenDirection.saved(prefs))
     var priorOrientation: Int? = null

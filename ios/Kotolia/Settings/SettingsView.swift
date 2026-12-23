@@ -2,13 +2,16 @@ import SwiftUI
 
 struct SettingsView: View {
   private enum Page: String, Hashable {
-    case appearance, playback, subtitles, models, browser, downloads, about
+    case appearance, playback, subtitles, models, browser, servers, downloads, about
   }
 
   @AppStorage("target") private var target = "zh-CN"
   @AppStorage("autoTranslate") private var autoTranslate = true
   @AppStorage("subtitleMode") private var mode = "bilingual"
+  /// Shows one server in the library.
+  let openServer: (String) -> Void
   @EnvironmentObject private var store: LibraryStore
+  @EnvironmentObject private var remote: RemoteShelves
   @Environment(\.horizontalSizeClass) private var widthClass
   @Environment(\.colorScheme) private var scheme
   @State private var page: Page?
@@ -30,8 +33,9 @@ struct SettingsView: View {
       // A split-view sidebar otherwise swaps the contrast of the row and
       // canvas relative to a Form. Match the detail in either appearance.
       .scrollContentBackground(.hidden)
-      .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+      .background(Palette.background.ignoresSafeArea())
       .navigationTitle("Settings")
+      .onAppear { remote.refresh() }
     } detail: {
       NavigationStack {
         switch page ?? .subtitles {
@@ -40,6 +44,7 @@ struct SettingsView: View {
         case .subtitles: TranslationSettings()
         case .models: ModelsView()
         case .browser: BrowserSettings()
+        case .servers: ServerList(open: openServer)
         case .downloads: DownloadsView()
         case .about: AboutSettings()
         }
@@ -56,11 +61,17 @@ struct SettingsView: View {
     return creation + " · " + translation
   }
 
+  private var serverSummary: String {
+    remote.shelves.isEmpty ? AppLanguage.text("Jellyfin, Plex, WebDAV, SMB and more")
+      : ListFormatter.localizedString(byJoining: remote.shelves.map(\.server.name))
+  }
+
   private var downloadSummary: String {
-    if store.saving?.completed == false {
-      return String(format: AppLanguage.text("Downloading %@"), "\(store.downloadPercent)%")
+    if let first = store.transfers.first(where: { !$0.completed }) {
+      return String(format: AppLanguage.text("Downloading %@"), "\(first.percent)%")
     }
-    return AppLanguage.text("Download tasks and saved videos")
+    let saved = store.media.count { $0.s("kind") == "downloaded" }
+    return saved > 0 ? String(format: AppLanguage.text("Downloaded · %@"), String(saved)) : AppLanguage.text("Download tasks and saved videos")
   }
 
   private var sidebar: some View {
@@ -73,17 +84,21 @@ struct SettingsView: View {
              detail: AppLanguage.text("Gestures, speed and rotation"))
         link(.subtitles, title: "Subtitles and translation", icon: "captions.bubble", detail: subtitleSummary)
         link(.models, title: "Models and services", icon: "cpu", detail: store.resourceSummary)
-        link(.browser, title: "Browser", icon: "globe", detail: AppLanguage.text("Video scripts and browsing history"))
+      }
+      // Where films come from and where they are kept.
+      Section {
+        link(.servers, title: "My servers", icon: "server.rack", detail: serverSummary)
         link(.downloads, title: "Downloads", icon: "arrow.down.circle", detail: downloadSummary)
+        link(.browser, title: "Browser", icon: "globe", detail: AppLanguage.text("Video scripts and browsing history"))
       }
       Section {
         NavigationLink(value: Page.about) {
           Label("About Kotolia", systemImage: "info.circle")
         }
           .accessibilityIdentifier("settings.about")
-          .listRowBackground(Color(uiColor: .secondarySystemGroupedBackground))
+          .listRowBackground(Palette.surface)
         DiagnosticExport()
-          .listRowBackground(Color(uiColor: .secondarySystemGroupedBackground))
+          .listRowBackground(Palette.surface)
       }
     }
   }
@@ -94,7 +109,7 @@ struct SettingsView: View {
       SettingsRowLabel(title: title, detail: detail, icon: icon, selected: selected)
     }
     .listRowBackground(
-      Color(uiColor: .secondarySystemGroupedBackground)
+      Palette.surface
         .overlay { if selected { Color.accentColor.opacity(scheme == .dark ? 0.22 : 0.11) } }
     )
     .accessibilityAddTraits(selected ? .isSelected : [])
@@ -132,7 +147,7 @@ private struct AppearanceSettings: View {
   @AppStorage("theme") private var theme = "system"
 
   var body: some View {
-    Form {
+    PageForm {
       Picker("Appearance", selection: $theme) {
         Text("System").tag("system")
         Text("Light").tag("light")

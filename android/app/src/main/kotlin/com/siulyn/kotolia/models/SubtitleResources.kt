@@ -43,7 +43,7 @@ internal val LibraryStore.preferredStyle: String
     get() = prefs.getString("style", null)?.takeIf { it in setOf("natural", "literal", "compact") } ?: "natural"
 
 internal fun LibraryStore.automaticResources(watch: Boolean) =
-    SubtitleResources(watch, !cloud.enabled && autoTranslateCurrent, overlapMode(splitOverlap, watch && playbackDuration > 0))
+    SubtitleResources(watch, !cloud.enabled && autoTranslateCurrent, overlapMode(captionSplit(watch), watch && playbackDuration > 0))
 
 internal fun LibraryStore.localResources() =
     SubtitleResources(true, !cloud.enabled && translateOnOpen, overlapMode(splitOverlap))

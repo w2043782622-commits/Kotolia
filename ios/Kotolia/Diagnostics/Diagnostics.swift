@@ -3,7 +3,14 @@ import KotoliaAudio
 
 enum Diagnostics {
   private static let queue = DispatchQueue(label: "KotoliaDiagnostics", qos: .utility)
-  private static let cache = URL.cachesDirectory
+  private static let cache: URL = {
+    #if DEBUG && targetEnvironment(simulator)
+      if ProcessInfo.processInfo.arguments.contains("-viewingTest") {
+        return Core.root.appending(path: "Diagnostics", directoryHint: .isDirectory)
+      }
+    #endif
+    return .cachesDirectory
+  }()
   private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
   private static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
 

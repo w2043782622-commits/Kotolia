@@ -5,8 +5,19 @@ import KotoliaAudio
 enum Core {
   static let root: URL = {
     #if DEBUG && targetEnvironment(simulator)
+      // Test movies, models and diagnostics belong to one launch. Prune only
+      // previous UI-test runs, including after an interrupted test.
+      let tests = URL.temporaryDirectory.appending(path: "ViewingTests", directoryHint: .isDirectory)
+      let active = UUID().uuidString
+      Task.detached(priority: .utility) {
+        let files = FileManager.default
+        guard let runs = try? files.contentsOfDirectory(atPath: tests.path) else { return }
+        for run in runs where run != active && UUID(uuidString: run) != nil {
+          try? files.removeItem(at: tests.appending(path: run))
+        }
+      }
       if ProcessInfo.processInfo.arguments.contains("-viewingTest") {
-        return URL.temporaryDirectory.appending(path: "ViewingTests/\(UUID().uuidString)")
+        return tests.appending(path: active, directoryHint: .isDirectory)
       }
     #endif
     return .applicationSupportDirectory

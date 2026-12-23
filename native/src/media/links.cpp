@@ -10,6 +10,19 @@ bool valid_path(const string &s) {
 bool web(const string &s) {
     return s.rfind("https://", 0) == 0 || s.rfind("http://", 0) == 0;
 }
+// Private media references contain a server UUID and an opaque item locator.
+// Never accept these in navigation, bookmarks or page scripts.
+bool media_source(const string &url) {
+    if (web(url)) return true;
+    if (url.rfind("nas://", 0) != 0 || url.size() < 50 || url.size() > 16384 || url[42] != '/') return false;
+    if (url.find_first_not_of("0123456789abcdefABCDEF-", 6) != 42 ||
+        url.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.~", 43) != string::npos)
+        return false;
+    auto dot = url.rfind('.');
+    if (dot == string::npos || url.find('~', 44) >= dot) return false;
+    auto ext = url.substr(dot);
+    return ext == ".mp4" || ext == ".m4v" || ext == ".mov" || ext == ".webm" || ext == ".mkv";
+}
 // Signed URLs are usable for the current process only. Never write credentials
 // into library, history or download rows. Keep ordinary video identity parameters.
 static std::mutex linkLock;

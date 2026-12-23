@@ -2,5 +2,6 @@
     global: Java_com_siulyn_kotolia_AudioCore_waveform;
             Java_com_siulyn_kotolia_AudioCore_call;
             Java_com_siulyn_kotolia_AudioCore_push;
+            Java_com_siulyn_kotolia_AudioCore_remote;
     local: *;
 };

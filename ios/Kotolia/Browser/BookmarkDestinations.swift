@@ -63,7 +63,7 @@ struct BookmarkDestinations: View {
       .filter { query.isEmpty || $0.s("path").localizedCaseInsensitiveContains(query) }
       .sorted { $0.s("path").localizedStandardCompare($1.s("path")) == .orderedAscending }
     NavigationStack {
-      List {
+      PageList {
         if query.isEmpty || rootTitle.localizedCaseInsensitiveContains(query) {
           row("", title: rootTitle)
         }

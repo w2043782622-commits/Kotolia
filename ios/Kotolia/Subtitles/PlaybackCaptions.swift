@@ -1,5 +1,16 @@
 import Foundation
 
+enum CaptionScheduling {
+  // Delayed player samples at up to 3x are still continuous playback.
+  static func isSeek(from: Int, to: Int, elapsedMs: Int) -> Bool {
+    to >= 0 && (from - to > 900 || to - from > max(2000, elapsedMs * 3 + 500))
+  }
+
+  static func next(_ pending: [Record], at position: Int) -> Int {
+    pending.firstIndex { $0.n("end") > position } ?? 0
+  }
+}
+
 final class PlaybackCaptions {
   private var autoPending = false
   private var playbackStarted = false
@@ -44,7 +55,8 @@ final class PlaybackCaptions {
 extension LibraryStore {
   private var playbackTask: String? {
     PlaybackCaptions.openingTask(webLive: webLive, webRequest: !webCaptionSource.isEmpty,
-      action: studio.s("playbackAction"), translate: studio.n("needsTranslation") == 1 && canAutoTranslate)
+      action: studio.s("playbackAction"), translate: studio.n("watch") == 0 && studio.n("translationPaused") == 0 &&
+        studio.n("needsTranslation") == 1 && canAutoTranslate)
   }
 
   func followPlayback(_ mediaID: String, playing: Bool) {

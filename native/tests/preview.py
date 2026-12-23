@@ -49,6 +49,7 @@ def run():
                 (folder/f'{task}.{index}').write_bytes(f'piece{index}'.encode())
                 got=call('previewNext',done=index)
                 assert got['index']==want,(index,want,got)
+                assert got['playbackCount'] == (1 if want == 2 else 0), got
                 if index == 2:
                     assert got['downloaded'] == [dict(start=0,end=3000),dict(start=6000,end=9000)]
             assert got['downloaded'] == [dict(start=0,end=9000)]
@@ -56,16 +57,40 @@ def run():
             assert captions.result()==(200,b'piece1')
             assert read(url.replace('index.m3u8','p0.ts'))==(200,b'piece0')
             call('previewClose')
+            # A seek and sequential prefetch in the same batch must use distinct budgets.
+            url=call('previewOpen',plan=plan)['url']
+            waiting=pool.submit(read,url.replace('index.m3u8','p2.ts'))
+            time.sleep(.15)
+            mixed=call('previewNext',parallel=True)
+            assert mixed['jobs']==[2,0,1] and mixed['playbackCount']==1, mixed
+            call('previewClose')
+            assert waiting.result()[0]==404
+            # Six saved videos must not block a separate playback cache.
+            sessions = [(str(uuid.uuid4()),str(uuid.uuid4())) for _ in range(7)]
+            for index,(task,token) in enumerate(sessions):
+                call('previewOpen', plan=plan, onDemand=index==6)
+            assert call('previewNext',parallel=True)['idle']
+            for task,token in sessions:
+                call('previewClose')
             # A late seek overtakes background work. A busy tail is not a completed merge.
-            parallel_plan=call('playlist',content='#EXTM3U\n'+''.join(f'#EXTINF:2,\n{i}.ts\n' for i in range(6))+'#EXT-X-ENDLIST\n')
+            parallel_plan=call('playlist',content='#EXTM3U\n'+''.join(f'#EXTINF:2,\n{i}.ts\n' for i in range(20))+'#EXT-X-ENDLIST\n')
+            for limit, expected in [(0, 1), (1, 1), (4, 4), (16, 16), (99, 16)]:
+                call('previewOpen', plan=parallel_plan)
+                assert call('previewNext', parallel=True, connections=limit)['jobs'] == list(range(expected))
+                call('previewClose')
+            call('previewOpen',plan=parallel_plan)
+            assert call('previewNext',parallel=True)['jobs']==list(range(6))
+            call('previewClose')
+            parallel_plan['parts'] = parallel_plan['parts'][:6]
             url=call('previewOpen',plan=parallel_plan)['url']
-            assert call('previewNext',parallel=True)['jobs']==[0,1,2]
+            assert call('previewNext',parallel=True,connections=3)['jobs']==[0,1,2]
             waiting=pool.submit(read,url.replace('index.m3u8','p5.ts'))
             time.sleep(.15)
             for done,expected in [(2,[5]),(5,[3]),(1,[4]),(0,[]),(4,[]),(3,[])]:
                 (folder/f'{task}.{done}').write_bytes(f'piece{done}'.encode())
-                batch=call('previewNext',parallel=True,done=done)
+                batch=call('previewNext',parallel=True,connections=3,done=done)
                 assert batch['jobs']==expected, batch
+                assert batch['playbackCount']==(1 if expected==[5] else 0), batch
             assert waiting.result()==(200,b'piece5')
             assert batch['readyCount']==6 and batch['downloaded']==[dict(start=0,end=12000)]
             call('previewClose')
@@ -148,6 +173,7 @@ def run():
                 (folder/f'{task}.block').write_bytes(bytes([index])*(3 if index==2 else block))
                 got=call('previewNext',done=index)
                 assert got['index']==want,(index,want,got)
+                assert got['playbackCount'] == (1 if want == 2 else 0), got
             assert waiting.result()==(206,b'\x02'*3)
             assert cached(block-1,2) and not cached(2*block,4)
             assert not cached(-1,1) and not cached(0,0)
@@ -169,6 +195,26 @@ def run():
             call('previewOpen',**dict(options,validator='v2'))
             assert call('previewNext')['index']==0
             assert (folder/task).stat().st_size==0
+            call('previewClose')
+            # Out-of-order ranges leave a sparse checkpoint. Never serve a hole.
+            staging = folder/f'{task}.blocks'
+            staging.mkdir()
+            url = call('previewOpen', **options)['url']
+            assert call('previewNext', parallel=True)['jobs'] == [0,1,2]
+            for index, data in [(2,b'end'), (0,b'x'*block)]:
+                chunk = staging/str(index)
+                chunk.write_bytes(data)
+                step = call('previewNext', done=index, parallel=True)
+                assert not chunk.exists() and not step['jobs']
+            assert step['cached'] == block+3 and not cached(block,1)
+            assert read(url,'bytes=-3') == (206,b'end')
+            call('previewClose')
+            url = call('previewOpen', **options)['url']
+            assert call('previewNext', parallel=True)['jobs'] == [1]
+            (staging/'1').write_bytes(b'y'*block)
+            step = call('previewNext', parallel=True, done=1)
+            assert step['cached'] == 2*block+3 and step['readyCount']==3
+            assert read(url)[1] == b'x'*block + b'y'*block + b'end'
             call('previewClose')
             def demand():
                 for _ in range(80):
@@ -226,6 +272,22 @@ def run():
                 (folder / f'{task}.{i}').write_bytes(b'piece')
                 assert call('previewNext', done=i)['index'] == expected
             assert read(video) == (200, b'shared')
+            call('previewClose')
+            # Save can arrive while the first requested piece is still in flight.
+            task, token = str(uuid.uuid4()), str(uuid.uuid4())
+            url = call('previewOpen', plan=plan, onDemand=True)['url']
+            first = pool.submit(read, url.replace('index.m3u8', 'p1.ts'))
+            assert demand() == 1
+            (folder / f'{task}.1').write_bytes(b'in-flight')
+            step = call('previewNext', done=1, save=True, parallel=True, connections=3)
+            assert step['jobs'] == [0, 2] and step['readyCount'] == 1
+            assert first.result() == (200, b'in-flight')
+            assert read(url.replace('index.m3u8', 'captions/p1.ts')) == (200, b'in-flight')
+            for index in (2, 0):
+                (folder / f'{task}.{index}').write_bytes(b'other')
+                step = call('previewNext', done=index, save=True, parallel=True, connections=3)
+                assert not step['jobs']
+            assert step['readyCount'] == 3
             call('previewClose')
             # A bounded streaming cache may discard old blocks. Promotion must
             # refill only the missing block, never turn a hole into zero audio.

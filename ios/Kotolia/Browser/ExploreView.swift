@@ -10,8 +10,7 @@ struct ExploreView: View {
   var currentPage: URL?
   var openInBrowser: ((URL) -> Void)?
   @State private var input = ""
-  @AppStorage("exploreTabs") private var exploreTabs = true
-  @Environment(\.colorScheme) private var colorScheme
+  @State private var switching = false
 
   private func visit(_ link: URL) {
     input = ""
@@ -24,96 +23,80 @@ struct ExploreView: View {
     }
   }
 
-  private func shortcut(_ title: LocalizedStringKey, icon: String, route: ExploreRoute) -> some View {
-    NavigationLink(value: route) {
-      VStack(spacing: 8) {
-        Image(systemName: icon).font(.title2).foregroundStyle(.tint)
-          .frame(width: 52, height: 52)
-          .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 17))
-        Text(title).font(.subheadline.weight(.medium))
-      }
-      .frame(maxWidth: .infinity).contentShape(Rectangle())
-    }.buttonStyle(.plain)
-  }
-
-  private var shortcuts: some View {
-    VStack(spacing: 20) {
-      shortcutsRow
-      let favorites = store.state.list("bookmarks").filter { !store.hiddenBookmarks.contains($0.identifier) }.prefix(8)
-      if !favorites.isEmpty {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 14) {
-          ForEach(Array(favorites), id: \.identifier) { entry in
-            if let url = URL(string: entry.s("url")) {
-              Button { visit(url) } label: {
-                VStack(spacing: 6) {
-                  SiteIcon(url: url).frame(width: 44, height: 44)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
-                  Text(verbatim: entry.s("title").isEmpty ? url.host ?? "" : entry.s("title"))
-                    .font(.caption).lineLimit(1)
-                }.frame(maxWidth: .infinity)
-              }.buttonStyle(.plain)
-                .contextMenu {
-                  Button { store.hiddenBookmarks.insert(entry.identifier) } label: {
-                    Label("Remove from Explore", systemImage: "minus.circle")
-                  }
-                  Text("The page will stay in Bookmarks.")
+  /// One row of sites. The rest stay with the bookmarks.
+  @ViewBuilder private var shortcuts: some View {
+    let favorites = store.state.list("bookmarks").filter { !store.hiddenBookmarks.contains($0.identifier) }.prefix(4)
+    if !favorites.isEmpty {
+      LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .top), count: 4)) {
+        ForEach(Array(favorites), id: \.identifier) { entry in
+          if let url = URL(string: entry.s("url")) {
+            let name = entry.s("title").isEmpty ? url.host ?? "" : entry.s("title")
+            Button { visit(url) } label: {
+              VStack(spacing: 8) {
+                SiteTile(url: url, name: name, size: 56)
+                Text(verbatim: name).font(.caption.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
+              }.frame(maxWidth: .infinity).contentShape(Rectangle())
+            }.buttonStyle(PressStyle(scale: 0.92))
+              .contextMenu {
+                Button { store.hiddenBookmarks.insert(entry.identifier) } label: {
+                  Label("Remove from start page", systemImage: "minus.circle")
                 }
-            }
+                Text("The page will stay in Bookmarks.")
+              }
           }
         }
       }
-      if exploreTabs && openInBrowser == nil { TabShortcuts() }
-    }.frame(maxWidth: 440)
-  }
-
-  private var shortcutsRow: some View {
-    HStack(alignment: .top, spacing: 16) {
-      shortcut("Bookmarks", icon: "bookmark.fill", route: .bookmarks)
-      shortcut("Playback history", icon: "play.circle", route: .playback)
-      shortcut("Recent pages", icon: "clock.arrow.circlepath", route: .history)
-    }.frame(maxWidth: 390)
+    }
   }
 
   private func home(shortcutsVisible: Bool) -> some View {
     GeometryReader { frame in
       let height = frame.size.height
-      let logoHeight = min(144, height * 0.20, height - 326)
-      let lift = shortcutsVisible && height > 510 ? max(0, logoHeight - 66) : 0
+      let mascot = min(142, height - 100)
+      let typing = !input.trimmingCharacters(in: .whitespaces).isEmpty
+      // The mascot and the field sit at the optical centre and make way for matches while typing.
+      let top = typing || height < 480 ? 12 : height * 0.22
       ScrollView {
-        VStack(spacing: 24) {
-          if logoHeight >= 60 {
-            VStack(spacing: 8) {
-              KotoliaLogo(height: logoHeight)
-              Text(verbatim: "Kotolia").font(.system(.largeTitle, design: .rounded).bold())
-                .foregroundStyle(colorScheme == .dark
-                  ? Color(red: 0.85, green: 0.91, blue: 1) : Color(red: 0.06, green: 0.24, blue: 0.44))
-                .accessibilityAddTraits(.isHeader)
-            }
+        VStack(spacing: 0) {
+          MascotField(height: mascot) {
+            AddressField(input: $input, allowsSearch: true, open: visit)
+              .padding(.leading, 16).padding(.trailing, 6).padding(.vertical, 6)
+              .background(Palette.field, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+              .shadow(color: Palette.night.opacity(0.1), radius: 16, y: 6)
           }
-          AddressField(input: $input, allowsSearch: true, open: visit)
-            .padding(.leading, 16).padding(.trailing, 6).padding(.vertical, 6)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 28))
-            .shadow(color: .black.opacity(0.06), radius: 10, y: 4)
-          if shortcutsVisible { shortcuts }
+          .background(alignment: .top) {
+            if mascot >= 60 { Moon(radius: mascot * 1.02).offset(y: mascot * 0.56 - mascot * 1.938) }
+          }
+          if typing {
+            VStack(spacing: 0) {
+              ForEach(store.suggestions(input), id: \.urlKey) { SuggestionRow(row: $0, open: visit) }
+            }.padding(.horizontal, 10).padding(.top, 14)
+          } else if shortcutsVisible { shortcuts.padding(.top, 30) }
         }
-        .frame(maxWidth: 560)
-        .padding(20)
-        .padding(.bottom, lift)
-        .frame(maxWidth: .infinity, minHeight: frame.size.height)
+        .padding(.horizontal, 20).padding(.top, top).padding(.bottom, 24)
+        .frame(maxWidth: 560).frame(maxWidth: .infinity)
+        .animation(.spring(response: 0.42, dampingFraction: 0.86), value: typing)
       }.scrollBounceBehavior(.basedOnSize).scrollDismissesKeyboard(.interactively)
     }
+    .overlay(alignment: .topTrailing) { menu.padding(.trailing, 10) }
+    .sheet(isPresented: $switching) { TabSwitcher() }
+  }
+
+  private var menu: some View {
+    ExploreMenu(showsTabs: openInBrowser == nil, tabs: { switching = true }) { path.append($0) }
   }
 
   private func navigation(shortcutsOnly: Bool) -> some View {
     NavigationStack(path: $path) {
       Group {
         if shortcutsOnly {
-          ScrollView { shortcuts.padding() }.frame(maxWidth: .infinity, maxHeight: .infinity)
+          ScrollView { shortcuts.padding(.horizontal, 20).padding(.top, 60) }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .topTrailing) { menu.padding(.trailing, 10) }
         } else {
           home(shortcutsVisible: true)
         }
       }
-      .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+      .background(Palette.background.ignoresSafeArea())
       .toolbar(.hidden, for: .navigationBar)
       .navigationDestination(for: ExploreRoute.self) { route in
         if route == .playback { PlaybackHistory() }
@@ -134,13 +117,14 @@ struct ExploreView: View {
         navigation(shortcutsOnly: false)
       }
     }
-    .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+    .background(Palette.background.ignoresSafeArea())
   }
 }
 
 struct ExploreCollection: View {
   @EnvironmentObject private var store: LibraryStore
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.locale) private var locale
   let route: ExploreRoute
   let currentPage: URL?
   let visit: (URL) -> Void
@@ -165,7 +149,7 @@ struct ExploreCollection: View {
 
   private var bookmarkList: some View {
     let children = folders.filter { $0.s("parent") == folder }
-    return List {
+    return PageList {
       if !children.isEmpty {
         let counts = Dictionary(grouping: bookmarks) { $0.s("folder") }.mapValues { $0.count }
         let subfolderCounts = Dictionary(grouping: folders) { $0.s("parent") }.mapValues { $0.count }
@@ -199,11 +183,28 @@ struct ExploreCollection: View {
     }
   }
 
+  /// Recent pages in the order they were read, under the day they were read on.
+  private var days: [(day: Date, title: String, rows: [Record])] {
+    let style = DateFormatter()
+    style.locale = locale
+    style.dateStyle = .long
+    style.timeStyle = .none
+    style.doesRelativeDateFormatting = true
+    let groups = Dictionary(grouping: recent) { Calendar.current.startOfDay(for: $0.visited) }
+    return groups.keys.sorted(by: >).map { ($0, style.string(from: $0), groups[$0] ?? []) }
+  }
+
   private var historyList: some View {
-    List {
+    PageList {
       if recent.isEmpty { Text("No recent pages").foregroundStyle(.secondary) }
       let byURL = Dictionary(bookmarks.map { ($0.urlKey, $0) }, uniquingKeysWith: { first, _ in first })
-      ForEach(recent, id: \.urlKey) { row in siteRow(row, saved: byURL[row.urlKey]) }
+      ForEach(days, id: \.day) { group in
+        Section {
+          ForEach(group.rows, id: \.urlKey) { row in siteRow(row, saved: byURL[row.urlKey]) }
+        } header: {
+          Text(verbatim: group.title).font(.headline).foregroundStyle(.primary).textCase(nil)
+        }
+      }
     }
   }
 
@@ -274,7 +275,7 @@ struct ExploreCollection: View {
       HStack(spacing: 8) {
         Button { visit(link) } label: {
           HStack(spacing: 10) {
-            SiteIcon(url: link)
+            SiteTile(url: link, name: row.s("title"), size: 36)
             VStack(alignment: .leading, spacing: 4) {
               let title = row.s("title").isEmpty ? link.host ?? AppLanguage.text("Web page") : row.s("title")
               Text(title).lineLimit(2)
@@ -283,6 +284,9 @@ struct ExploreCollection: View {
               }
             }
             Spacer(minLength: 0)
+            if row.n("visited") > 0 {
+              Text(row.visited, style: .time).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
             if currentPage == link {
               Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
             }
@@ -291,7 +295,7 @@ struct ExploreCollection: View {
         if let saved {
           Menu {
             if store.hiddenBookmarks.contains(saved.identifier) {
-              Button("Show in Explore") { store.hiddenBookmarks.remove(saved.identifier) }
+              Button("Show on start page") { store.hiddenBookmarks.remove(saved.identifier) }
             }
             Button { renameSite = DisplayNameEdit(saved) } label: { Label("Rename", systemImage: "pencil") }
             if !folders.isEmpty {
@@ -313,4 +317,8 @@ struct ExploreCollection: View {
       }.listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 6))
     }
   }
+}
+
+private extension Dictionary where Key == String, Value == Any {
+  var visited: Date { Date(timeIntervalSince1970: Double(n("visited"))) }
 }

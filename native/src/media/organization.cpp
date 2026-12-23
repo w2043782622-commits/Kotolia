@@ -168,7 +168,7 @@ J Command::organize() {
     } else if (op == "clearHistory")
         db.exec("DELETE FROM browser_history");
     else if (op == "task") {
-        require(web(url) && valid_path(id), "Invalid download URL");
+        require(media_source(url) && valid_path(id), "Invalid download URL");
         sql(R"(INSERT INTO download_tasks(id,url,title,stream_type,status,downloaded_bytes,total_bytes,etag,
              completed_segments,total_segments)
              VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,

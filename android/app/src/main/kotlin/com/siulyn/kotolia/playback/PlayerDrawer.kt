@@ -31,6 +31,10 @@ import com.siulyn.kotolia.shared.SpeedDialog
 import com.siulyn.kotolia.shared.speedLabel
 import com.siulyn.kotolia.subtitles.subtitleDisplayOptions
 import kotlin.math.roundToInt
+import com.siulyn.kotolia.shared.PopMenu
+import com.siulyn.kotolia.shared.PopMenuItem
+import com.siulyn.kotolia.shared.SoftSheet
+import com.siulyn.kotolia.shared.SoftSlider
 
 @Composable
 internal fun PlayerDrawer(
@@ -112,7 +116,7 @@ internal fun PlaybackPanel(
             }
         }
     } else {
-        ModalBottomSheet(onDismissRequest = close, containerColor = MaterialTheme.colorScheme.background,
+        SoftSheet(onDismissRequest = close, containerColor = MaterialTheme.colorScheme.background,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             body(close)
         }
@@ -145,7 +149,7 @@ internal fun PlaybackPreferences(
                 Icon(Icons.Rounded.RestartAlt, stringResource(R.string.reset))
             }
         }
-        Slider(zoom.toFloat(), { change("zoom", it.roundToInt()) },
+        SoftSlider(zoom.toFloat(), { change("zoom", it.roundToInt()) },
             Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp).testTag("player.zoom").semantics { contentDescription = label },
             valueRange = 50f..maxZoom.toFloat())
     }
@@ -180,10 +184,9 @@ internal fun SettingMenu(icon: ImageVector, label: String, items: List<String>, 
     Box(contentAlignment = Alignment.CenterEnd) {
         SettingLine(icon, label, items.getOrElse(selected) { items.first() }) { open = true }
         Box(Modifier.padding(end = 24.dp)) {
-            DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.medium,
-                containerColor = MaterialTheme.colorScheme.surface) {
+            PopMenu(open, { open = false }) {
                 items.forEachIndexed { index, name ->
-                    DropdownMenuItem(text = { Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    PopMenuItem(text = { Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                         trailingIcon = { if (index == selected) Icon(Icons.Rounded.Check, null) },
                         onClick = { open = false; choose(index) })
                 }

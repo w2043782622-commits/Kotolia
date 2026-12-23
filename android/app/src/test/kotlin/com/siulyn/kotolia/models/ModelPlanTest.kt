@@ -24,6 +24,13 @@ class ModelPlanTest {
         assertEquals(listOf("vad", "asr", "diarization", "separation"), categories(true, true))
     }
 
+    @Test fun unfinishedSubtitlesKeepTheirOverlapChoice() {
+        assertEquals(true, obj("watch" to true, "watchSplit" to true).resumedSplit)
+        assertEquals(false, obj("watch" to true, "watchSplit" to false).resumedSplit)
+        assertNull(obj("watch" to false, "watchSplit" to false).resumedSplit)
+        assertNull(obj().resumedSplit)
+    }
+
     @Test fun knownOriginalOnlyNeedsTranslation() {
         assertEquals(listOf("translation"), SubtitleResources(false, true, 2).categories)
         assertTrue(SubtitleResources(false, false, 2).categories.isEmpty())

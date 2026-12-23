@@ -29,6 +29,17 @@ const scope = { URL, innerHeight:800, document, location:{hostname:host,protocol
   performance: { getEntriesByType: () => resources.map(name => ({name})) },
   getComputedStyle: e => ({objectFit:e.style.objectFit || "contain"}) };
 const scan = vm.runInNewContext(scanner, scope);
+{
+  const first = element("/first.mp4", 310);
+  const next = element("/next.mp4", 735);
+  const feed = vm.runInNewContext(scanner, {...scope, innerWidth:390,
+    document:{baseURI:base, querySelectorAll:q => q === "video,audio" ? [next, first] : []}});
+  assert.equal(feed({}).source, base + "/first.mp4");
+  next.getBoundingClientRect = () => ({left:24, width:320, height:181, top:600, bottom:781});
+  assert.equal(feed({}).source, base + "/first.mp4");
+  next.paused = false;
+  assert.equal(feed({}).source, base + "/next.mp4");
+}
 player.paused = false;
 player.readyState = 4;
 player.buffered = {length:2,start:i=>[0,20][i],end:i=>[14,40][i]};
@@ -156,9 +167,8 @@ const press = () => {
   hold();
 };
 press();
-assert.equal(badge.textContent, "30×");
+assert.equal(badge.textContent, "30×  早送り中");
 assert.match(badge.style.cssText, /left:184px;transform:translateX\(-50%\)/);
-assert.equal(badge.ariaLabel, "30× 早送り中");
 assert.equal(video.muted, true);
 assert.equal(web({}).rate, 30);
 now += 200;
@@ -251,6 +261,39 @@ console.log("Subtitle tracks, source changes and protected page cleanup passed")
   assert.equal(test({}).links.length, 0);
 }
 
+// Blob-backed players must not confuse init fragments or alternate audio with a main playlist.
+{
+  const mse = {...element(""), currentSrc:"blob:local", tagName:"VIDEO",
+    closest:() => ({getAttribute:key => key==="data-media-id"?"episode-01":null})};
+  const entries = ["/master.m3u8?token=1", "/init.mp4", "/chunk-12.mp4", "/unrelated-preview.mp4"];
+  const test = vm.runInNewContext(scanner, {...scope,
+    document:{baseURI:base, querySelectorAll:q => q === "video,audio" ? [mse] : []},
+    performance:{getEntriesByType:() => entries.map(name => ({name}))}});
+  assert.equal(test({}).source,base+"/master.m3u8?token=1");
+  assert.equal(test({}).videoKey,"episode-01");
+  delete mse.closest;
+  const detail = new URL(base + "/videos/movie-1/");
+  const players = [mse];
+  const pageScan = vm.runInNewContext(scanner, {...scope, location:detail,
+    document:{baseURI:base, querySelectorAll:q => q === "video,audio" ? players.slice() : []},
+    performance:{getEntriesByType:() => entries.map(name => ({name}))}});
+  assert.equal(pageScan({}).videoKey,"vod:40");
+  entries[0] = "/rotated/master.m3u8?token=2";
+  assert.equal(pageScan({}).videoKey,"vod:40");
+  detail.hash = "#episode2";
+  assert.equal(pageScan({}).videoKey,undefined);
+  detail.hash = "";
+  players.push({...mse,currentSrc:base+"/preview.mp4"});
+  assert.equal(pageScan({}).videoKey,undefined);
+  players.pop();
+  detail.pathname = "/";
+  assert.equal(pageScan({}).videoKey,undefined);
+  entries.push("/audio.m3u8");
+  assert.equal(test({}).source,"");
+  mse.mediaKeys={};
+  assert.equal(test({}).links.length,0);
+}
+
 // WKWebView replaces native HLS with an MSE blob. Keep the original source
 // identity and progress, including release before the first frame is ready.
 {
@@ -265,7 +308,7 @@ console.log("Subtitle tracks, source changes and protected page cleanup passed")
   const setup = vm.runInNewContext(fs.readFileSync(__dirname+"/../resources/web/fast-hls.js","utf8"), context);
   let engine;
   class FakeHls {
-    static Events = {ERROR:"error"};
+    static Events = {ERROR:"error", FRAG_LOADED:"loaded", MANIFEST_PARSED:"parsed"};
     static isSupported(){return true;}
     constructor(config){engine=this; this.config=config;}
     on(name,callback){this[name]=callback;}
@@ -282,15 +325,23 @@ console.log("Subtitle tracks, source changes and protected page cleanup passed")
   assert.equal(change(3).rate, 3);
   assert.equal(engine.config.startPosition,12);
   assert.equal(engine.url,source);
+  // The system picture keeps running at its own best speed until the first part has arrived.
+  assert.equal(v.src,source);
+  assert.equal(v.playbackRate,2);
+  v.currentTime=13;
+  engine.loaded(null,{frag:{type:"main",sn:3}});
+  assert.equal(v.src,"blob:local");
+  assert.equal(v.playbackRate,3);
   const pending = read({apple:true});
   assert.equal(pending.source,source);
   assert.equal(pending.webSource,before.webSource);
-  assert.equal(pending.time,12000);
+  assert.equal(pending.time,13000);
   assert.equal(pending.duration,40000);
   change(1.5);
   v.currentTime=12;
   v.duration=40;
   v.loadeddata();
+  assert.equal(v.currentTime,13);
   assert.equal(v.playbackRate,1.5);
   change(3);
   v.currentTime=19;
@@ -305,3 +356,83 @@ console.log("Subtitle tracks, source changes and protected page cleanup passed")
   change(3);
   assert.equal(engine,previous);
 }
+
+// Native HLS moves to the bundled engine as it starts, so holding for speed later never swaps
+// the picture. Playlists the engine cannot play in full stay native.
+const engineStart = (async () => {
+  const run = async (files, options = {}) => {
+    const source = base + "/show/master.m3u8";
+    const handlers = {}, engines = [], fetched = [];
+    const video = {...element(source), tagName:"VIDEO", src:source, currentSrc:source, paused:false, readyState:1,
+      isConnected:true, disableRemotePlayback:false, playbackRate:1, played:{length:0}, getAttribute:()=>source,
+      querySelectorAll:()=>[], setAttribute(name,value){this[name]=value;}, load(){this.currentSrc=this.src;},
+      addEventListener(){}, ...options};
+    const page = {baseURI:base, addEventListener:(name,fn)=>handlers[name]=fn, querySelectorAll:()=>[video]};
+    const context = {URL, AbortController, setTimeout, clearTimeout, document:page,
+      window:{ManagedMediaSource:true, addEventListener(){}},
+      fetch:async url => {
+        fetched.push(url);
+        const name = url.split("/").pop();
+        if (!(name in files)) throw new TypeError("CORS");
+        return {ok:true, url, text:async()=>files[name]};
+      }};
+    class Engine {
+      static Events = {ERROR:"error", FRAG_LOADED:"loaded", MANIFEST_PARSED:"parsed"};
+      static isSupported(){return true;}
+      constructor(){engines.push(this);}
+      on(name,fn){this[name]=fn;}
+      attachMedia(target){target.currentSrc=target.src="blob:local";}
+      loadSource(url){this.url=url;}
+      destroy(){this.destroyed=true;}
+    }
+    vm.runInNewContext(fs.readFileSync(__dirname+"/../resources/web/fast-hls.js","utf8"), context)(()=>Engine);
+    handlers.play({target:video});
+    await new Promise(resolve=>setTimeout(resolve,20));
+    return {api:page[Symbol.for("kotolia.hls")], play:()=>handlers.play({target:video}), video, engines, fetched, source};
+  };
+  const master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8\n";
+  const list = "#EXTM3U\n#EXTINF:4,\na.ts\n#EXT-X-ENDLIST\n";
+  const started = await run({"master.m3u8":master, "low.m3u8":list, "a.ts":""});
+  assert.equal(started.engines.length,1);
+  assert.equal(started.engines[0].url,started.source);
+  assert.equal(started.video.src,started.source);
+  started.engines[0].loaded(null,{frag:{type:"main",sn:0}});
+  assert.equal(started.video.src,"blob:local");
+  // Holding now changes only the rate, and closing the controls keeps the engine.
+  assert.equal(started.api.set(started.video,3),true);
+  assert.equal(started.engines.length,1);
+  started.api.release(started.video);
+  assert.equal(started.engines[0].destroyed,undefined);
+  started.video.isConnected=false;
+  started.api.release(started.video);
+  assert.equal(started.engines[0].destroyed,true);
+
+  const audio = '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",URI="audio.m3u8"\n';
+  for (const files of [
+    {"master.m3u8":audio+master, "low.m3u8":list, "a.ts":""},
+    {"master.m3u8":list.replace("#EXTINF","#EXT-X-KEY:METHOD=SAMPLE-AES\n#EXTINF"), "a.ts":""},
+    {"master.m3u8":list.replace("#EXT-X-ENDLIST\n",""), "a.ts":""},
+    {"master.m3u8":list},
+  ]) {
+    const kept = await run(files);
+    assert.equal(kept.engines.length,0);
+    assert.equal(kept.api.set(kept.video,3),false);
+    // It plays at the fastest steady speed instead, and says so until the next change.
+    assert.equal(kept.api.limit(kept.video,3),true);
+    assert.equal(kept.video.playbackRate,2);
+    assert.equal(kept.api.limited(kept.video),true);
+    assert.equal(kept.api.limit(kept.video,1.5),false);
+    assert.equal(kept.api.limited(kept.video),false);
+    assert.equal(kept.video.src,kept.source);
+  }
+  const separate = await run({"master.m3u8":audio+master, "low.m3u8":list, "audio.m3u8":list, "a.ts":""});
+  assert.equal(separate.engines.length,1);
+  // A picture that has been running for a while is left alone.
+  const running = await run({"master.m3u8":list, "a.ts":""}, {played:{length:1,start:()=>0,end:()=>9}});
+  assert.equal(running.engines.length,0);
+  // The next press of play is a natural moment to change.
+  running.play();
+  assert.equal(running.engines.length,1);
+  console.log("HLS engine start, unsupported playlists and release passed");
+})();
+engineStart.catch(error=>{console.error(error);process.exitCode=1;});

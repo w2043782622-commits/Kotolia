@@ -30,7 +30,7 @@ internal data class TranslationIntent(
     }.toTypedArray()
 }
 
-internal fun LibraryStore.translationResources(intent: TranslationIntent, split: Boolean = splitOverlap) = intent.resources(
+internal fun LibraryStore.translationResources(intent: TranslationIntent, split: Boolean = captionSplit(intent.foreignOnly)) = intent.resources(
     studio.optBoolean("watch"), cloud.enabled, overlapMode(split, playbackDuration > 0),
 )
 

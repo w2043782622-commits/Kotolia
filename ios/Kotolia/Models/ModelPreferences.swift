@@ -11,6 +11,22 @@ struct SubtitlePreferences {
       && defaults.string(forKey: "subtitleMode") != "original"
   }
   var splitOverlap: Bool { defaults.object(forKey: "splitOverlappingSpeech") as? Bool ?? false }
+  func splitOverlap(resuming studio: Record) -> Bool {
+    studio.n("watch") == 1 ? studio.n("watchSplit") == 1 : splitOverlap
+  }
+  /// Splitting voices turns on once its models are verified, so a paused or failed download leaves it off.
+  /// The wish outlives the app, as such a download may be resumed later and from another page.
+  func splitOverlapWhenReady() { defaults.set(true, forKey: "splitOverlapPending") }
+  func setSplitOverlap(_ enabled: Bool) {
+    defaults.removeObject(forKey: "splitOverlapPending")
+    defaults.set(enabled, forKey: "splitOverlappingSpeech")
+  }
+  func finishSplitOverlap(_ installed: [Record]) {
+    if defaults.bool(forKey: "splitOverlapPending"), Self.splitsOverlap(installed) { setSplitOverlap(true) }
+  }
+  static func splitsOverlap(_ models: [Record]) -> Bool {
+    models.contains { ["diarization", "separation"].contains($0.s("category")) }
+  }
   var manualMode: Int { splitOverlap ? 2 : 0 }
   var watchMode: Int { manualMode }
 
@@ -93,6 +109,11 @@ extension LibraryStore {
   func playbackOverlapMode(_ enabled: Bool) -> Int {
     playbackDuration > 0 && enabled ? 2 : 0
   }
+  /// Unfinished subtitles keep the choice they began with, as another one would start a new version
+  /// without the lines already heard. The setting applies to the next video or a new version.
+  func captionSplit(resuming: Bool = true) -> Bool {
+    SubtitlePreferences().splitOverlap(resuming: resuming ? studio : [:])
+  }
   func activeResources(_ categories: [String]) -> SubtitleResources {
     let ids = Set(categories.map(modelID))
     return SubtitleResources(models: models.filter { ids.contains($0.identifier) })
@@ -102,8 +123,8 @@ extension LibraryStore {
     return activeResources(SubtitleResources.categories(for: mode, translate: autoTranslate && !cloudEnabled))
   }
   func playbackRequirements(translate: Bool = false,
-                            split: Bool = SubtitlePreferences().splitOverlap) -> [Record] {
-    let mode = playbackOverlapMode(split)
+                            split: Bool? = nil) -> [Record] {
+    let mode = playbackOverlapMode(split ?? captionSplit())
     return activeResources(SubtitleResources.categories(for: mode, translate: translate && !cloudEnabled)).missing
   }
 

@@ -1,5 +1,6 @@
 #pragma once
 #include "core.hpp"
+#include <algorithm>
 #include <string_view>
 
 namespace kt {
@@ -37,6 +38,22 @@ inline bool already_in_target(const string &text, const string &target, const st
     }
     if (latin) return target == "en" && (hint.empty() || hint == "auto" || hint == "en" || hint == "<|en|>");
     return true; // Numbers and punctuation are independent of the language.
+}
+
+// Bilingual files set both languages in one cue, one below the other. The
+// line in the target language already is the translation of its neighbour.
+inline bool carries_target(const string &text, const string &target, const string &hint = "") {
+    if (already_in_target(text, target, hint)) return true;
+    bool translated = false, foreign = false;
+    for (size_t start = 0; start < text.size();) {
+        const auto end = std::min(text.find('\n', start), text.size());
+        const auto line = text.substr(start, end - start);
+        start = end + 1;
+        // Lines without letters say nothing about either language.
+        if (already_in_target(line, "", "")) continue;
+        (already_in_target(line, target) ? translated : foreign) = true;
+    }
+    return translated && foreign;
 }
 
 } // namespace kt

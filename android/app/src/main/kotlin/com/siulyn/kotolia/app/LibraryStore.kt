@@ -21,6 +21,7 @@ import com.siulyn.kotolia.core.localizedCoreMessage
 import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.diagnostics.Diagnostics
 import com.siulyn.kotolia.downloads.PlaybackDownload
+import com.siulyn.kotolia.downloads.VideoRequests
 import com.siulyn.kotolia.downloads.prepareStream
 import com.siulyn.kotolia.downloads.discardStreamFiles
 import com.siulyn.kotolia.downloads.releasePlaybackDownload
@@ -32,6 +33,7 @@ import com.siulyn.kotolia.models.reconcileModels
 import com.siulyn.kotolia.models.shareTranslationSettings
 import com.siulyn.kotolia.models.autoTranslateCurrent
 import com.siulyn.kotolia.shared.parsePlaybackSpeed
+import com.siulyn.kotolia.subtitles.isCaptionSeek
 import com.siulyn.kotolia.subtitles.PlaybackCaptions
 import com.siulyn.kotolia.subtitles.pollCaptionTask
 import com.siulyn.kotolia.subtitles.CaptionProgress
@@ -42,6 +44,7 @@ import com.siulyn.kotolia.subtitles.useTrack
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 internal class LibraryStore(val app: Application) : AndroidViewModel(app) {
@@ -77,15 +80,34 @@ internal class LibraryStore(val app: Application) : AndroidViewModel(app) {
         private set
     val playbackTraffic = com.siulyn.kotolia.downloads.PlaybackTraffic()
     var streamCache by mutableStateOf<PlaybackDownload?>(null)
-    var saving by mutableStateOf<PlaybackDownload?>(null)
-    var downloadPercent by mutableIntStateOf(0)
+    val transfers = mutableStateListOf<PlaybackDownload>()
+    @Volatile var pendingPlayback: String? = null
+    val saving get() = transfers.firstOrNull { it.source == selected?.s("url") || (id.isNotEmpty() && it.mediaId == id) }
+    val downloadPercent get() = saving?.percent ?: 0
+    var videoLimit by mutableIntStateOf(prefs.getInt("videoLimit", 3).coerceIn(1, 6))
+    var segmentLimit by mutableIntStateOf(prefs.getInt("segmentLimit", 6).coerceIn(1, 16))
+    var globalRequestLimit by mutableIntStateOf(VideoRequests.valid(prefs.getInt("globalRequestLimit", VideoRequests.DEFAULT)))
+        private set
+
+    init { VideoRequests.shared.resize(globalRequestLimit) }
+
+    fun changeRequestLimit(limit: Int) {
+        globalRequestLimit = VideoRequests.valid(limit)
+        VideoRequests.shared.resize(globalRequestLimit)
+        prefs.edit().putInt("globalRequestLimit", globalRequestLimit).apply()
+    }
+
+    val canDownload get() = transfers.count { !it.completed && !it.queued } < videoLimit
     private var inferring by mutableStateOf(false)
     val captions = CaptionProgress()
     val captionActive get() = busy.isNotEmpty() && translationMedia == id && id.isNotEmpty()
     private var studioRevision = 0L
+    private val snapshotLock = kotlinx.coroutines.sync.Mutex()
     private var activeRead: Any? = null
     var sourceTracks by mutableStateOf(emptyList<RowData>())
     var pictureCues by mutableStateOf(emptyList<RowData>())
+    /** The track that is being drawn while [pictureCues] has any. */
+    var pictureTrack = ""
     var studioUpdating by mutableStateOf(false)
         private set
     val canEditStudio get() = !studioUpdating && busy.isEmpty() && studio.has("rows")
@@ -129,17 +151,22 @@ internal class LibraryStore(val app: Application) : AndroidViewModel(app) {
     var onWindowReady: ((Long) -> Unit)? = null
     private var translationSession = ""
     private var translationMedia by mutableStateOf("")
+    private var lastSample: Long? = null
+    val captionPosition get() = (playbackMs - studio.optLong("offset")).coerceAtLeast(0L)
     private var lastPriority = 0L
     private var priorityRevision = 0L
 
     fun playbackPosition(mediaId: String, ms: Long, duration: Long) {
         if (mediaId != id) return
         playbackDuration = duration
-        if (ms >= 0 && (ms + 900 < playbackMs || ms > playbackMs + 2000)) onWindowSeek?.invoke(ms)
+        val now = android.os.SystemClock.elapsedRealtime()
+        val seek = isCaptionSeek(playbackMs, ms, now - (lastSample ?: now))
+        lastSample = now
         playbackMs = ms.coerceAtLeast(0L)
+        val position = captionPosition
+        if (seek) onWindowSeek?.invoke(position)
         if (mediaId != translationMedia || translationSession.isEmpty()) return
-        val position = (playbackMs - studio.optLong("offset")).coerceAtLeast(0L)
-        if (position >= lastPriority && position - lastPriority < 600) return
+        if (!seek && position >= lastPriority && position - lastPriority < 250) return
         lastPriority = position
         val session = translationSession
         val revision = ++priorityRevision
@@ -158,6 +185,8 @@ internal class LibraryStore(val app: Application) : AndroidViewModel(app) {
     }.also { if (it != prefs.getString("theme", "system")) prefs.edit().putString("theme", it).apply() })
     var tab by mutableIntStateOf(1)
     var libraryFolder by mutableStateOf("all")
+    internal val remote = com.siulyn.kotolia.library.RemoteShelves(this)
+    internal val pages = com.siulyn.kotolia.library.LibraryPages()
     var seriesArtwork by mutableStateOf(emptySet<String>())
     internal var checkedSeriesArtwork = false
     var coverRevision by mutableIntStateOf(0)
@@ -218,8 +247,9 @@ internal class LibraryStore(val app: Application) : AndroidViewModel(app) {
         inferring = true
     }
 
-    fun prepareTranslation(mediaId: String): Pair<String, Long> {
-        translationSession = UUID.randomUUID().toString()
+    fun prepareTranslation(mediaId: String, session: String = UUID.randomUUID().toString()): Pair<String, Long> {
+        translationMedia = mediaId
+        translationSession = session
         lastPriority = if (mediaId == id) (playbackMs - studio.optLong("offset")).coerceAtLeast(0L) else 0L
         return translationSession to lastPriority
     }
@@ -231,7 +261,11 @@ internal class LibraryStore(val app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                note = if (e is CloudFailure) cloudMessage(e) else failureMessage(e, ::message)
+                note = when (e) {
+                    is CloudFailure -> cloudMessage(e)
+                    is com.siulyn.kotolia.library.ServerFailure -> message(com.siulyn.kotolia.library.serverError(e))
+                    else -> failureMessage(e, ::message)
+                }
             }
         }
 
@@ -247,6 +281,20 @@ internal class LibraryStore(val app: Application) : AndroidViewModel(app) {
     }
 
     fun select(source: RowData) {
+        pendingPlayback = null
+        // Hand the same timeline to the native player without resetting the clock or subtitles.
+        if (id.isNotEmpty() && id == source.s("id") && !webLive && !source.optBoolean("webLive") &&
+            source.s("webCaptionSource").isEmpty() && selected?.optBoolean("browserMedia") != true &&
+            (webCaptionSource.isNotEmpty() || selected?.s("kind") == "online_stream" || captionActive)) {
+            selected = JSONObject(selected.toString()).put("position", playbackMs).apply {
+                remove("webCaptionSource")
+                if (source.s("preview").isNotEmpty()) {
+                    put("preview", source.s("preview"))
+                    remove("waitingForCache")
+                }
+            }
+            return
+        }
         if (id.isNotEmpty() && id != source.s("id")) {
             if (listening || following) cancel()
             releasePlaybackDownload()
@@ -255,6 +303,7 @@ internal class LibraryStore(val app: Application) : AndroidViewModel(app) {
         val item = prepareStream(source)
         playbackCaptions.select(item.isEpisode && selected?.collectionId == item.collectionId)
         recorded = false
+        lastSample = null
         playbackMs = item.optLong("position")
         playbackDuration = item.optLong("duration")
         sourceTracks = emptyList()
@@ -266,6 +315,7 @@ internal class LibraryStore(val app: Application) : AndroidViewModel(app) {
     }
 
     fun close() {
+        pendingPlayback = null
         webAudio?.end()
         webAudio = null
         streamCache?.worker?.cancel()
@@ -365,7 +415,10 @@ internal class LibraryStore(val app: Application) : AndroidViewModel(app) {
         val read = Any()
         activeRead = read
         try {
-            val updated = subtitleView.read(core, "studio", "id" to mediaId, "target" to target)
+            val updated = snapshotLock.withLock {
+                if (read !== activeRead || revision != studioRevision || id != mediaId) return null
+                subtitleView.read(core, "studio", "id" to mediaId, "target" to target)
+            }
             currentCoroutineContext().ensureActive()
             if (read !== activeRead || revision != studioRevision || id != mediaId) return null
             if (updated !== subtitleView) {
@@ -394,8 +447,10 @@ internal class LibraryStore(val app: Application) : AndroidViewModel(app) {
                 work()
                 Diagnostics.event("task.completed")
             } catch (e: Exception) {
-                Diagnostics.event(if (e is CancellationException) "task.cancelled" else "task.failed")
-                throw e
+                // The core reports a stop as a failed call. Whoever stopped it needs no notice about that.
+                val stopped = stopping || e is CancellationException
+                Diagnostics.event(if (stopped) "task.cancelled" else "task.failed")
+                throw if (stopped && e !is CancellationException) CancellationException("Stopped") else e
             } finally {
                 inferring = false
                 translationSession = ""

@@ -19,6 +19,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.app.LibraryStore
+import com.siulyn.kotolia.shared.PopMenu
+import com.siulyn.kotolia.shared.PopMenuItem
+import com.siulyn.kotolia.shared.SoftAlert
 
 internal enum class SearchEngine(val logo: Int, val prefix: String) {
     Bing(R.drawable.search_bing, "https://www.bing.com/search?q="),
@@ -64,9 +67,9 @@ internal fun EngineMenu(engine: SearchEngine, select: (SearchEngine) -> Unit) {
         IconButton({ expanded = true }) {
             Image(painterResource(engine.logo), engine.label(), Modifier.size(24.dp))
         }
-        DropdownMenu(expanded, { expanded = false }) {
+        PopMenu(expanded, { expanded = false }) {
             SearchEngine.entries.forEach { item ->
-                DropdownMenuItem(text = { Text(item.label()) },
+                PopMenuItem(text = { Text(item.label()) },
                     leadingIcon = { Image(painterResource(item.logo), null, Modifier.size(24.dp)) },
                     trailingIcon = { if (engine == item) Icon(Icons.Rounded.Check, null) },
                     onClick = { select(item); expanded = false })
@@ -85,7 +88,7 @@ internal fun EngineSetting(store: LibraryStore) {
         Image(painterResource(engine.logo), null, Modifier.size(24.dp))
         Text(engine.label(), Modifier.padding(start = 8.dp))
     }
-    if (show) AlertDialog(onDismissRequest = { show = false },
+    if (show) SoftAlert(onDismissRequest = { show = false },
         title = { Text(stringResource(R.string.default_engine)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {

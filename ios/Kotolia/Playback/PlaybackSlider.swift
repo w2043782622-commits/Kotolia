@@ -31,6 +31,11 @@ struct PlaybackSlider: UIViewRepresentable {
 
   final class Slider: UISlider {
     var commit: ((Float) -> Void)?
+    // The rail takes the touches, which must not make the slider sound switched off to VoiceOver.
+    override var accessibilityTraits: UIAccessibilityTraits {
+      get { .adjustable }
+      set {}
+    }
     override func accessibilityIncrement() { commit?(min(maximumValue, value + 10_000)) }
     override func accessibilityDecrement() { commit?(max(0, value - 10_000)) }
   }

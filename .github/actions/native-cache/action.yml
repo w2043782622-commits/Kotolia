@@ -7,6 +7,11 @@ inputs:
 runs:
   using: composite
   steps:
+    - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      if: inputs.target != 'ios-device'
+      with:
+        go-version-file: native/remote/go.mod
+        cache-dependency-path: native/remote/go.sum
     - name: Configure compiler cache and identify the toolchain
       id: config
       shell: bash
@@ -36,7 +41,7 @@ runs:
         prefix="native-v1-$RUNNER_OS-$RUNNER_ARCH-$TARGET-$digest-${{ hashFiles('native/scripts/**', '.github/actions/native-cache/action.yml') }}-"
         {
           echo "prefix=$prefix"
-          echo "key=${prefix}${{ hashFiles('native/src/**', 'native/include/**', 'native/android/**', 'native/*.cmake', 'native/CMakeLists.txt', 'native/resources/**') }}"
+          echo "key=${prefix}${{ hashFiles('native/src/**', 'native/remote/**', 'native/include/**', 'native/android/**', 'native/*.cmake', 'native/CMakeLists.txt', 'native/resources/**') }}"
           echo 'paths<<END_PATHS'
           # The simulator step already restored shared archives on this Mac.
           if [[ "$TARGET" != ios-device ]]; then

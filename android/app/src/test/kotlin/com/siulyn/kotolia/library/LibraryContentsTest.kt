@@ -43,7 +43,6 @@ class LibraryContentsTest {
 
     @Test fun allTitlesRemainInTheGridWhenEveryVideoHasProgress() {
         val library = LibraryContents(listOf(movie, stream), "all", "")
-        assertTrue(library.showGrid)
         assertEquals(listOf(movie, stream), library.videos)
         assertEquals(library.videos, library.inProgress)
     }
@@ -77,10 +76,8 @@ class LibraryContentsTest {
         assertEquals(episodes[1], library.coverFor(episodes[0]))
         assertEquals(episodes[2], library.coverFor(obj("seriesId" to "season", "coverId" to "e2")))
         assertEquals(listOf(episodes[1]), library.videos)
-        assertFalse(library.showGrid)
         assertEquals(1, library.counts["favorites"])
         val saved = LibraryContents(episodes, "favorites", "show")
-        assertTrue(saved.showGrid)
         assertEquals(listOf(episodes[1]), saved.videos)
         assertEquals(listOf(1, 2, 3), saved.episodes["season"]!!.map { it.optInt("episode") })
     }

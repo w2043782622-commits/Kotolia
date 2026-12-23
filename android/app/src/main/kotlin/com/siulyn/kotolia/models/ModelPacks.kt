@@ -61,6 +61,7 @@ private suspend fun LibraryStore.downloadModels(plan: ModelPlan) {
             if (setup.startsWith("select:") && plan.members.single().s("category") == "translation" && cloud.enabled)
                 cloud.disable()
         }
+        finishSplitOverlap(plan.members)
         packDownload = null
     } finally {
         packDownload?.let { pending ->

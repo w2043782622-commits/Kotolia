@@ -50,6 +50,8 @@ struct PlayerGestures: UIViewRepresentable {
   @Binding var offset: CGSize
   @Binding var preview: SeekPreview?
   @Binding var held: Bool
+  @Binding var volume: Float
+  @Binding var adjustment: String?
   let tap: () -> Void
   let doubleTap: (CGFloat) -> Void
   let seek: (Int) -> Void
@@ -80,13 +82,26 @@ struct PlayerGestures: UIViewRepresentable {
     return view
   }
 
-  func updateUIView(_ uiView: UIView, context: Context) { context.coordinator.owner = self }
+  func updateUIView(_ uiView: UIView, context: Context) {
+    context.coordinator.owner = self
+    if !fullscreen { context.coordinator.restoreBrightness() }
+  }
+  static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) { coordinator.restoreBrightness() }
 
   @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
     var owner: PlayerGestures
     private var origin = 0
     private var start: CGFloat = 0
     private var moving = false
+    private var vertical = false
+    private var baseline: CGFloat = 0
+    private var brightness: CGFloat?
+    private weak var screen: UIScreen?
+
+    func restoreBrightness() {
+      if let brightness { screen?.brightness = brightness }
+      brightness = nil
+    }
     private var cancelledSeek = false
 
     init(_ owner: PlayerGestures) { self.owner = owner }
@@ -100,7 +115,7 @@ struct PlayerGestures: UIViewRepresentable {
         }
         cancelledSeek = false
         moving = owner.fullscreen && owner.zoom > 1
-        guard moving || (owner.swipe && owner.duration > 0) else { return false }
+        guard owner.fullscreen || (owner.swipe && owner.duration > 0) else { return false }
         start = touch.location(in: gesture.view).x
         origin = owner.time
       }
@@ -109,8 +124,11 @@ struct PlayerGestures: UIViewRepresentable {
 
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
       guard let pan = gesture as? UIPanGestureRecognizer, let view = pan.view else { return true }
-      return !owner.held && !cancelledSeek &&
-        (moving || SeekPreview.allowsPan(start: start, width: view.bounds.width, velocity: pan.velocity(in: view)))
+      let velocity = pan.velocity(in: view)
+      vertical = !moving && owner.fullscreen && start > 22 && start < view.bounds.width - 22 &&
+        abs(velocity.y) > abs(velocity.x) * 1.25
+      return !owner.held && !cancelledSeek && (moving || vertical ||
+        (owner.swipe && owner.duration > 0 && SeekPreview.allowsPan(start: start, width: view.bounds.width, velocity: velocity)))
     }
 
     @objc func tap() { owner.tap() }
@@ -125,7 +143,21 @@ struct PlayerGestures: UIViewRepresentable {
     }
 
     @objc func pan(_ sender: UIPanGestureRecognizer) {
-      guard let view = sender.view, !cancelledSeek, !owner.pinching else { owner.preview = nil; return }
+      guard let view = sender.view, !cancelledSeek, !owner.pinching else { owner.preview = nil; owner.adjustment = nil; return }
+      if vertical, let display = view.window?.windowScene?.screen {
+        guard sender.state == .began || sender.state == .changed else { owner.adjustment = nil; return }
+        let light = start < view.bounds.midX
+        if sender.state == .began {
+          baseline = light ? display.brightness : CGFloat(owner.volume)
+          if light && brightness == nil { brightness = baseline; screen = display }
+        }
+        let value = min(1, max(0, baseline - sender.translation(in: view).y / max(1, view.bounds.height)))
+        if light { display.brightness = max(0.01, value) }
+        else { owner.volume = Float(value) }
+        owner.adjustment = (light ? AppLanguage.text("Brightness") : AppLanguage.text("Volume")) +
+          "  " + Double(value).formatted(.percent.precision(.fractionLength(0)))
+        return
+      }
       if moving {
         guard sender.state == .began || sender.state == .changed else { return }
         let delta = sender.translation(in: view)

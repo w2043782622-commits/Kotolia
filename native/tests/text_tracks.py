@@ -37,7 +37,15 @@ with tempfile.TemporaryDirectory() as tmp:
         call('embeddedTracks',id=key,index=tracks[0]['index'],manualTrack=True)
         switched = call('studio',id=key)
         assert switched['run']==view['run'] and len(switched['runs'])==2
-        assert call('studio',id=key,run=original)['rows'][0]['text']=='manual version'
+        # Going back and forth keeps both, and the run in use names the track it came from.
+        for _ in range(2):
+            assert call('studio',id=key,run=original)['rows'][0]['text']=='manual version'
+            assert call('studio',id=key)['run']==original
+            call('embeddedTracks',id=key,index=tracks[0]['index'],manualTrack=True)
+            back = call('studio',id=key)
+            chosen = next(run for run in back['runs'] if run['id']==back['run'])
+            assert len(back['runs'])==2 and chosen['track']==str(tracks[0]['index']), chosen
+        assert next(run for run in back['runs'] if run['id']==original)['track']==''
     master = '#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",LANGUAGE="ja",URI="ja.m3u8"\n'
     master += '#EXT-X-STREAM-INF:BANDWIDTH=123,SUBTITLES="s"\nvideo.m3u8\n'
     assert call('captionPlan',content=master)['tracks'][0]['url']=='ja.m3u8'
@@ -45,6 +53,7 @@ with tempfile.TemporaryDirectory() as tmp:
     segments = [dict(content=f'WEBVTT\nX-TIMESTAMP-MAP=LOCAL:00:00:00.000,MPEGTS:{t}\n\n00:01.000 --> 00:02.500\n<i>声</i>\n',duration=5000) for t in (90000,540000)]
     call('reuseText',id=key,language='ja',segments=segments)
     view=call('studio',id=key,target='ja')
+    assert view['runs'][0]['track']=='ja', view['runs']
     assert [row['start'] for row in view['rows']]==[1000,6000] and not view['needsTranslation'],view
     print('MP4/MKV, ASS, language, source protection and WebVTT timestamps passed')
     # One 4x2 white rectangle at (100, 200), followed by a clear display.

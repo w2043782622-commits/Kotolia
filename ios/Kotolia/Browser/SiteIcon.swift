@@ -1,5 +1,5 @@
 import CryptoKit
-import SwiftUI
+import Foundation
 import WebKit
 
 enum SiteIcons {
@@ -58,19 +58,5 @@ enum SiteIcons {
         }
       }
     }.value
-  }
-}
-
-struct SiteIcon: View {
-  let url: URL
-  @State private var image: UIImage?
-  var body: some View {
-    Group {
-      if let image { Image(uiImage: image).resizable().scaledToFit().frame(width: 24, height: 24) }
-      else { Image(systemName: url.isVideo ? "play.rectangle" : "globe").foregroundStyle(.tint) }
-    }.frame(width: 28).task(id: url) {
-      image = nil
-      if !url.isVideo, let data = await SiteIcons.read(url), !Task.isCancelled { image = UIImage(data: data) }
-    }
   }
 }

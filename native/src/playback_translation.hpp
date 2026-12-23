@@ -77,9 +77,13 @@ class TranslationQueue {
         auto it = pending.lower_bound(first);
         while (it != pending.end() && rows[*it].at("end").get<int64_t>() <= position)
             ++it;
-        if (it == pending.end())
-            it = pending.begin();
+        const bool backfill = it == pending.end();
+        if (backfill) it = pending.begin();
         while (it != pending.end() && group.size() < width) {
+            if (!backfill && rows[*it].at("end").get<int64_t>() <= position) {
+                ++it;
+                continue;
+            }
             group.push_back(*it);
             it = pending.erase(it);
         }

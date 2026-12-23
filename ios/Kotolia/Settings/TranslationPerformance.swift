@@ -7,7 +7,7 @@ struct TranslationPerformance: View {
   @EnvironmentObject var store: LibraryStore
 
   var body: some View {
-    Form {
+    PageForm {
       Section {
         if TranslationBackend.metalAvailable {
           Picker("Translation hardware", selection: $backend) {

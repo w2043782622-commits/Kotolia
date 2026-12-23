@@ -1,0 +1,44 @@
+{
+  "zh": {
+    "font": "'Hannotate SC','HanziPen SC',sans-serif",
+    "hero": {"cues": ["没有字幕？", "交给我吧！", "声音 → 文字 → 双语字幕"], "tag": "在手机里跑 AI 的双语字幕播放器", "sub": "离线可用 · 边看边译 · NAS 直连"},
+    "title": "Kotolia 是怎么变出字幕的",
+    "sources": [["手机里的视频", "离线也行"], ["NAS 和媒体服务器", "Go 只读适配器"], ["网页里的视频", "页内脚本找到它"]],
+    "core": "C++17 共享核心",
+    "coreNote": "Android 和 iOS 用同一份",
+    "steps": [["解码音频", "FFmpeg"], ["切出人声", "Silero VAD"], ["听写", "SenseVoice"], ["翻译", "Hy-MT3 / Qwen3.5"]],
+    "store": ["字幕版本库", "SQLite · 每次修改都留底"],
+    "seek": "拖到哪里，就先做哪里！",
+    "cloud": ["云端翻译（可选）", "只发文字，不发音视频"],
+    "outputs": [["iOS 播放器", "SwiftUI + AVPlayer"], ["Android 播放器", "Compose + Media3"], ["字幕文件", "导出 SRT / ASS"]],
+    "bubble": ["声音进去，", "字幕出来！"]
+  },
+  "en": {
+    "font": "'Chalkboard SE',sans-serif",
+    "hero": {"cues": ["No subtitles?", "Leave it to me!", "sound → text → two languages"], "tag": "AI subtitles, right on your phone", "sub": "Offline · Web captions · NAS"},
+    "title": "How Kotolia makes subtitles",
+    "sources": [["Videos on phone", "works offline"], ["NAS & servers", "read-only Go adapter"], ["Web videos", "found by page scripts"]],
+    "core": "Shared C++17 core",
+    "coreNote": "same code on Android and iOS",
+    "steps": [["Decode audio", "FFmpeg"], ["Find speech", "Silero VAD"], ["Transcribe", "SenseVoice"], ["Translate", "Hy-MT3 / Qwen3.5"]],
+    "store": ["Subtitle versions", "SQLite · earlier edits are kept"],
+    "seek": "Wherever you seek, that part goes first!",
+    "cloud": ["Cloud (optional)", "text only, no media"],
+    "outputs": [["iOS player", "SwiftUI + AVPlayer"], ["Android player", "Compose + Media3"], ["Subtitle files", "export SRT / ASS"]],
+    "bubble": ["Sound goes in,", "subtitles come out!"]
+  },
+  "ja": {
+    "font": "'Klee','Klee One',sans-serif",
+    "hero": {"cues": ["字幕がない？", "まかせて！", "音声 → 文字 → 二言語字幕"], "tag": "スマホの中で字幕を作る AI", "sub": "オフライン · ウェブ字幕 · NAS"},
+    "title": "Kotolia が字幕を作るしくみ",
+    "sources": [["スマホの動画", "オフラインでも OK"], ["NAS・サーバー", "Go 製の読み取り専用"], ["ウェブの動画", "スクリプトで検出"]],
+    "core": "C++17 共通コア",
+    "coreNote": "Android と iOS で共有",
+    "steps": [["音声をデコード", "FFmpeg"], ["声を見つける", "Silero VAD"], ["文字起こし", "SenseVoice"], ["翻訳", "Hy-MT3 / Qwen3.5"]],
+    "store": ["字幕のバージョン管理", "SQLite · 以前の修正も残る"],
+    "seek": "シークした場所から先に作ります！",
+    "cloud": ["クラウド翻訳（任意）", "送るのは文字だけ"],
+    "outputs": [["iOS プレーヤー", "SwiftUI + AVPlayer"], ["Android プレーヤー", "Compose + Media3"], ["字幕ファイル", "SRT / ASS で書き出し"]],
+    "bubble": ["音が入ると、", "字幕になるよ！"]
+  }
+}

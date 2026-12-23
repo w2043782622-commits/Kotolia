@@ -39,7 +39,7 @@ void upgrade() {
             "Partial upgrade survived rollback");
     db.exec("DROP INDEX bookmark_parent");
     db.init();
-    require(version(db) == 3 && db.query("SELECT raw_text FROM transcript_utterances")[0]["raw_text"] == "kept" &&
+    require(version(db) == 4 && db.query("SELECT raw_text FROM transcript_utterances")[0]["raw_text"] == "kept" &&
             db.query("SELECT local_path FROM media_assets")[0]["local_path"] == "a.mp4" &&
             db.query("SELECT folder_id FROM bookmark_membership WHERE bookmark_id='b'")[0]["folder_id"] == "f",
             "Legacy rows changed");
@@ -57,14 +57,31 @@ void upgrade() {
 void single_step() {
     Database db(":memory:");
     db.init();
-    require(version(db) == 3, "Fresh database not initialized");
+    require(version(db) == 4, "Fresh database not initialized");
     db.exec("DROP TABLE bookmark_membership; DROP TABLE bookmark_folders; PRAGMA user_version=2;"
             "PRAGMA foreign_keys=OFF; INSERT INTO native_progress(media_id) VALUES('missing')");
     rejected(db, 2, "database_integrity_failed");
     require(db.query("SELECT 1 FROM native_progress").size() == 1, "Orphan silently removed");
     db.exec("INSERT INTO media_assets(id,title,local_path,source_type) VALUES('missing','Film','a.mp4','imported')");
     db.init();
-    require(version(db) == 3 && db.query("PRAGMA foreign_key_check").empty(), "Retry failed");
+    require(version(db) == 4 && db.query("PRAGMA foreign_key_check").empty(), "Retry failed");
+}
+
+void download_times() {
+    Database db(":memory:");
+    db.init();
+    db.exec("DROP TABLE native_downloads; PRAGMA user_version=3;"
+            "INSERT INTO media_assets(id,title,local_path,source_type,source_url,created_at) VALUES"
+            "('a','Watched first','a.mp4','downloaded','https://example.org/a',100),"
+            "('b','No task','b.mp4','downloaded','https://example.org/b',200),"
+            "('c','Imported','c.mp4','imported',NULL,300);"
+            "INSERT INTO download_tasks(id,title,url,stream_type,status,created_at) VALUES"
+            "('t','Watched first','https://example.org/a','direct','completed',500),"
+            "('u','Watched first','https://example.org/a','direct','canceled',900)");
+    db.init();
+    const auto rows = db.query("SELECT media_id,finished FROM native_downloads ORDER BY media_id");
+    require(rows.size() == 2 && rows[0]["finished"] == 500 && rows[1]["finished"] == 200,
+            "Download times not recovered");
 }
 } // namespace
 
@@ -72,6 +89,7 @@ int main() {
     try {
         upgrade();
         single_step();
+        download_times();
         Database unknown(":memory:");
         unknown.exec("CREATE TABLE unrelated(id INTEGER)");
         rejected(unknown, 0, "database_unrecognized");

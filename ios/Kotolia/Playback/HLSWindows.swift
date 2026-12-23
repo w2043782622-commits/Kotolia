@@ -19,12 +19,14 @@ struct HLSWindows {
   }
 
   let base: URL
+  private let cache: URL?
+  private let encrypted: Set<Int>
   let video: [Part]
   let audio: [Part]
   let fragmented: Bool
   let audioFragmented: Bool
 
-  init?(endpoint: String, plan: Record) {
+  init?(endpoint: String, plan: Record, cache: URL? = nil) {
     guard let url = URL(string: endpoint), url.scheme == "http", url.host == "127.0.0.1",
           plan.n("live") == 0 else { return nil }
     let parts = plan.list("parts")
@@ -45,6 +47,8 @@ struct HLSWindows {
       return result
     }
     base = url.deletingLastPathComponent()
+    self.cache = cache
+    encrypted = Set(parts.indices.filter { !parts[$0].s("key").isEmpty })
     video = track(0..<split)
     audio = track(split..<parts.count)
     fragmented = plan.n("fragmented") != 0
@@ -76,6 +80,16 @@ struct HLSWindows {
     func append(_ index: Int, _ ext: String) async throws {
       try Task.checkCancellation()
       let target = file.appendingPathExtension(String(parts.count))
+      // Completed downloads are atomically moved into place. A link pins the
+      // segment across eviction without copying it through a loopback request.
+      if let cache, !encrypted.contains(index) {
+        let original = cache.appendingPathExtension(String(index))
+        if (try? FileManager.default.linkItem(at: original, to: target)) != nil {
+          inputs.append(target)
+          parts.append([:])
+          return
+        }
+      }
       let transfer = Transfer(target, 0, 64 * 1024 * 1024) { _, _, _ in }
       inputs += [target, transfer.resume]
       _ = try await transfer.run(base.appending(path: "p\(index).\(ext)"))

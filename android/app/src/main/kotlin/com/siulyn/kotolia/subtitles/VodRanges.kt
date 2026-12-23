@@ -10,6 +10,7 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
 
 private fun URL.openRange(start: Long, count: Int) = (openConnection() as HttpURLConnection).apply {
@@ -19,20 +20,18 @@ private fun URL.openRange(start: Long, count: Int) = (openConnection() as HttpUR
     setRequestProperty("Range", "bytes=$start-${start + count - 1}")
 }
 
-internal suspend fun LibraryStore.rangePlan(url: URL): RowData? {
-    val duration = playbackDuration
+internal suspend fun LibraryStore.rangePlan(url: URL, duration: Long): RowData? {
     if (duration !in 1..86400000L) return null
     return withContext(Dispatchers.IO) {
         val connection = url.openRange(0, 1)
         try {
+            checkCaptionResponse(connection.responseCode)
             if (connection.responseCode != 206) return@withContext null
             val range = connection.getHeaderField("Content-Range") ?: return@withContext null
             val length = range.removePrefix("bytes 0-0/").toLongOrNull() ?: return@withContext null
             if (length < 1) return@withContext null
             val validator = connection.getHeaderField("ETag") ?: connection.getHeaderField("Last-Modified").orEmpty()
             request("rangePlan", "length" to length, "duration" to duration, "validator" to validator).put("validator", validator)
-        } catch (_: IOException) {
-            null
         } finally {
             connection.disconnect()
         }
@@ -55,7 +54,10 @@ private suspend fun LibraryStore.cachedRange(
     } catch (_: IOException) { null }
 }
 
-internal suspend fun LibraryStore.feedRanges(url: URL, session: String, length: Long, validator: String) =
+internal suspend fun LibraryStore.feedRanges(
+    url: URL, session: String, length: Long, validator: String,
+    active: AtomicReference<HttpURLConnection?>, preview: Boolean,
+) =
     withContext(Dispatchers.IO) {
         while (isActive) {
             val range = request("streamRange", "session" to session)
@@ -69,9 +71,11 @@ internal suspend fun LibraryStore.feedRanges(url: URL, session: String, length: 
                 checkForUser(AudioCore.push(session, cached, count) == 1) { message(R.string.audio_session_ended) }
                 continue
             }
-            playbackTraffic.yieldToPlayer()
+            if (!preview) playbackTraffic.yieldToPlayer()
             val connection = url.openRange(start, count)
+            active.set(connection)
             try {
+                checkCaptionResponse(connection.responseCode)
                 checkForUser(connection.responseCode == 206 &&
                     connection.getHeaderField("Content-Range") == "bytes $start-${start + count - 1}/$length"
                 ) { message(R.string.seek_unsupported) }
@@ -80,6 +84,7 @@ internal suspend fun LibraryStore.feedRanges(url: URL, session: String, length: 
                 ensureActive()
                 checkForUser(AudioCore.push(session, bytes, count) == 1) { message(R.string.audio_session_ended) }
             } finally {
+                active.compareAndSet(connection, null)
                 connection.disconnect()
             }
         }

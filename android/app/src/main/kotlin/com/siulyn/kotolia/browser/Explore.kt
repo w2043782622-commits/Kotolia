@@ -5,12 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,14 +14,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.siulyn.kotolia.R
@@ -49,7 +40,7 @@ internal fun Explore(store: LibraryStore) {
             showAddress = shown == ExplorePage.Home,
         ) {
             if (shown == ExplorePage.Home) Column(Modifier.verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally) { HomeLinks(store, open) }
+                horizontalAlignment = Alignment.CenterHorizontally) { HomeLinks(store) }
             else if (shown == ExplorePage.Playback) PlaybackHistory(store) { page = ExplorePage.Home }
             else ExploreCollection(store, shown, folder) { page = ExplorePage.Home }
         }
@@ -113,11 +104,15 @@ internal fun ExploreCollection(store: LibraryStore, page: ExplorePage, folder: M
         }
         scrollStates.SaveableStateProvider(page.name + ":" + filter.orEmpty()) {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 18.dp)) {
+                contentPadding = PaddingValues(bottom = LocalDockInset.current + 18.dp)) {
                 if (browsingHistory) {
                     if (history.isEmpty()) item { ExploreHint(R.string.history_empty) }
-                    items(history) { row ->
+                    itemsIndexed(history) { index, row ->
                         val saved = byUrl[row.s("url")]
+                        val visited = row.optLong("visited")
+                        if (index == 0 || localDay(history[index - 1].optLong("visited")) != localDay(visited)) Text(dayLabel(visited),
+                            Modifier.padding(start = 4.dp, top = if (index == 0) 4.dp else 18.dp, bottom = 10.dp).semantics { heading() },
+                            style = MaterialTheme.typography.titleMedium)
                         SiteRow(store, row, saved, folders.isNotEmpty(), { moving = saved?.s("id") }) {
                             if (folders.isEmpty()) save(row, "") else saving = row
                         }
@@ -201,129 +196,6 @@ private fun ExploreHint(message: Int) {
 }
 
 @Composable
-private fun ExploreHome(store: LibraryStore, draft: MutableState<String>, inline: Boolean, open: (ExplorePage) -> Unit) {
-    // A draft survives posture changes in memory only.
-    var input by draft
-    var invalid by remember { mutableStateOf(false) }
-    val text = input.trim()
-    var engine by remember { mutableStateOf(store.defaultEngine()) }
-    fun go() {
-        val url = store.destination(text, engine)
-        if (url == null) invalid = true
-        else if (videoPattern.containsMatchIn(url))
-            store.watch(url, Uri.parse(url).lastPathSegment ?: store.message(R.string.web_video))
-        else store.tabs.open(url)
-    }
-    BoxWithConstraints(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.Center) {
-        val logoHeight = minOf(144.dp, maxHeight * 0.20f, maxHeight - 326.dp)
-        // Keep the search field reachable as the shortcuts grow.
-        val lift = if (inline && maxHeight > 510.dp) (logoHeight - 66.dp).coerceAtLeast(0.dp) else 0.dp
-        Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp + lift),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            if (logoHeight >= 60.dp) {
-                KotoliaLogo(Modifier.height(logoHeight))
-                Text("Kotolia", Modifier.padding(top = 8.dp, bottom = 24.dp).semantics { heading() },
-                    style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Black,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
-            OutlinedTextField(
-                input, { input = it; invalid = false },
-                placeholder = { Text(stringResource(R.string.explore_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                singleLine = true, isError = invalid, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(32.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Go,
-                    autoCorrectEnabled = false),
-                keyboardActions = KeyboardActions(onGo = { go() }),
-                leadingIcon = { EngineMenu(engine) { engine = it } },
-                trailingIcon = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (input.isNotBlank()) IconButton({ input = ""; invalid = false }) {
-                            Icon(Icons.Rounded.Close, stringResource(R.string.clear))
-                        }
-                        FilledIconButton(::go, enabled = input.isNotBlank()) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, stringResource(R.string.go))
-                        }
-                    }
-                },
-            )
-            if (invalid) Text(stringResource(R.string.browser_address_error),
-                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            if (inline) HomeLinks(store, open)
-        }
-    }
-}
-
-@Composable
-private fun HomeLinks(store: LibraryStore, open: (ExplorePage) -> Unit) {
-    Shortcuts(open)
-    var removing by remember { mutableStateOf<String?>(null) }
-    removing?.let { id ->
-        Confirm(stringResource(R.string.hide_shortcut), stringResource(R.string.keep_bookmark),
-            stringResource(R.string.remove), { removing = null }) {
-            store.tabs.hideShortcut(id, true)
-            removing = null
-        }
-    }
-    val bookmarks = remember(store.state, store.tabs.hidden) {
-        store.state.list("bookmarks").filterNot { it.s("id") in store.tabs.hidden }.take(8)
-    }
-    if (bookmarks.isNotEmpty()) BoxWithConstraints(Modifier.widthIn(max = 440.dp).fillMaxWidth().padding(top = 16.dp)) {
-        val count = if (maxWidth < 264.dp) 3 else 4
-        Column {
-            bookmarks.chunked(count).forEach { batch ->
-                Row {
-                    batch.forEach { row ->
-                        val link = row.s("url")
-                        Column(Modifier.weight(1f).combinedClickable(
-                            onClick = { store.tabs.open(link) },
-                            onLongClickLabel = stringResource(R.string.hide_shortcut),
-                            onLongClick = { removing = row.s("id") }).padding(6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally) {
-                            Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface) {
-                                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                                    SiteIcon(link) { Icon(Icons.Rounded.Language, null) }
-                                }
-                            }
-                            Text(row.s("title").ifBlank { Uri.parse(link).host.orEmpty() },
-                                Modifier.padding(top = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                    repeat(count - batch.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
-    }
-    if (store.tabs.showOnHome) TabShortcuts(store.tabs)
-}
-
-@Composable
-private fun Shortcuts(open: (ExplorePage) -> Unit) {
-    Row(Modifier.widthIn(max = 390.dp).padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Shortcut(Icons.Rounded.Bookmark, R.string.bookmarks) { open(ExplorePage.Bookmarks) }
-        Shortcut(Icons.Rounded.PlayArrow, R.string.play_history) { open(ExplorePage.Playback) }
-        Shortcut(Icons.Rounded.History, R.string.recent_pages) { open(ExplorePage.History) }
-    }
-}
-
-@Composable
-private fun RowScope.Shortcut(icon: ImageVector, title: Int, action: () -> Unit) {
-    Surface(onClick = action, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.padding(horizontal = 4.dp, vertical = 15.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(icon, null, Modifier.size(25.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(stringResource(title), style = MaterialTheme.typography.labelLarge,
-                textAlign = TextAlign.Center)
-        }
-    }
-}
-
-@Composable
 private fun SiteRow(store: LibraryStore, row: RowData, saved: RowData?, canMove: Boolean,
                     move: () -> Unit, save: () -> Unit) {
     var menu by remember(row.s("url")) { mutableStateOf(false) }
@@ -335,30 +207,30 @@ private fun SiteRow(store: LibraryStore, row: RowData, saved: RowData?, canMove:
         Row(Modifier.fillMaxWidth().clickable { store.tabs.open(row.s("url")) }
             .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            SiteIcon(row.s("url")) {
-                Icon(if (row.has("id")) Icons.Rounded.Bookmark else Icons.Rounded.History,
-                    null, tint = MaterialTheme.colorScheme.primary)
-            }
+            SiteTile(row.s("url"), title, 38.dp)
             Column(Modifier.weight(1f)) {
                 Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (host != title) Text(host, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            if (row.has("visited")) Text(timeOfDay(row.optLong("visited")), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (saved == null) IconButton(save) {
                 Icon(Icons.Rounded.BookmarkBorder, stringResource(R.string.bookmark_page))
             } else Box {
                 IconButton({ menu = true }) {
                     Icon(if (row.has("id")) Icons.Rounded.MoreHoriz else Icons.Rounded.Bookmark,
-                        stringResource(R.string.manage_bookmark))
+                        stringResource(R.string.manage_bookmark),
+                        tint = if (row.has("id")) LocalContentColor.current else MaterialTheme.colorScheme.primary)
                 }
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text(stringResource(R.string.rename)) }, { menu = false; rename = true })
-                    if (saved.s("id") in store.tabs.hidden) DropdownMenuItem(
+                PopMenu(menu, { menu = false }) {
+                    PopMenuItem({ Text(stringResource(R.string.rename)) }, { menu = false; rename = true })
+                    if (saved.s("id") in store.tabs.hidden) PopMenuItem(
                         { Text(stringResource(R.string.show_shortcut)) },
                         { menu = false; store.tabs.hideShortcut(saved.s("id"), false) })
-                    if (canMove) DropdownMenuItem({ Text(stringResource(R.string.move_to_folder)) },
+                    if (canMove) PopMenuItem({ Text(stringResource(R.string.move_to_folder)) },
                         { menu = false; move() })
-                    DropdownMenuItem({ Text(stringResource(R.string.remove_bookmark)) }, {
+                    PopMenuItem({ Text(stringResource(R.string.remove_bookmark)) }, {
                         menu = false
                         store.change("removeBookmark", "id" to saved.s("id"))
                     })

@@ -3,24 +3,38 @@ import SwiftUI
 struct LibrarySearchPresentation: ViewModifier {
   @Binding var isPresented: Bool
   let wide: Bool
+  let open: (MediaServer, Record) -> Void
+  @State private var picked: (server: MediaServer, item: Record)?
 
   @ViewBuilder func body(content: Content) -> some View {
     if wide {
-      content.sheet(isPresented: $isPresented) {
+      content.sheet(isPresented: $isPresented, onDismiss: follow) {
         if #available(iOS 18, *) {
-          LibrarySearch().presentationSizing(.form)
+          search.presentationSizing(.form)
         } else {
-          LibrarySearch()
+          search
         }
       }
     } else {
-      content.fullScreenCover(isPresented: $isPresented) { LibrarySearch() }
+      content.fullScreenCover(isPresented: $isPresented, onDismiss: follow) { search }
     }
+  }
+
+  private var search: LibrarySearch { LibrarySearch { picked = ($0, $1) } }
+
+  /// What was picked may open a sheet of its own, which has to wait until this page is gone.
+  private func follow() {
+    guard let next = picked else { return }
+    picked = nil
+    open(next.server, next.item)
   }
 }
 
 private struct LibrarySearch: View {
+  let pick: (MediaServer, Record) -> Void
   @EnvironmentObject private var store: LibraryStore
+  @EnvironmentObject private var remote: RemoteShelves
+  @StateObject private var servers = ServerSearch()
   @Environment(\.dismiss) private var dismiss
   @Environment(\.accessibilityReduceTransparency) private var opaque
   @Environment(\.dynamicTypeSize) private var typeSize
@@ -66,21 +80,34 @@ private struct LibrarySearch: View {
         if term.isEmpty {
           history
         } else {
-          results(LibraryContents(store.media, folder: "all", search: term))
+          let here = LibraryContents(store.media, folder: "all", search: term)
+          if !remote.shelves.isEmpty {
+            SearchHeading(title: AppLanguage.text("source_device"), symbol: "iphone").listRowBackground(Color.clear).listRowSeparator(.hidden)
+          }
+          results(here)
+          ForEach(servers.found) { matches in
+            ServerResults(matches: matches) { item in
+              commit()
+              pick(matches.server, item)
+              dismiss()
+            }
+          }
         }
       }
       .listStyle(.plain)
       .scrollContentBackground(.hidden)
       .scrollDismissesKeyboard(.interactively)
-      .id(term)
+      .id(term.isEmpty)
     }
-    .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+    .task(id: term) { await servers.look(for: term, on: remote.shelves.map(\.server)) }
+    .background(Palette.background.ignoresSafeArea())
     .onAppear { focused = true }
   }
 
   @ViewBuilder private var history: some View {
     if recent.isEmpty {
-      Text("Search your library by title or episode")
+      Text(remote.shelves.isEmpty ? AppLanguage.text("Search your library by title or episode")
+        : AppLanguage.text("Search this device and every connected server"))
         .font(.subheadline).foregroundStyle(.secondary)
         .listRowSeparator(.hidden).listRowBackground(Color.clear)
     } else {
@@ -122,7 +149,7 @@ private struct LibrarySearch: View {
           HStack(spacing: 12) {
             if !typeSize.isAccessibilitySize { VideoCover(item: item).accessibilityHidden(true) }
             VStack(alignment: .leading, spacing: 5) {
-              Text(item.s("title")).font(.body.weight(.medium)).lineLimit(2)
+              Text(item.s("title").withoutVideoExtension).font(.body.weight(.medium)).lineLimit(2)
               let detail = [
                 item.isEpisode ? String(format: AppLanguage.text("Episode %d"), item.n("episode")) : nil,
                 item.n("duration") > 0 ? timeLabel(item.n("duration")) : nil,
@@ -147,7 +174,7 @@ private struct SearchBackground: ViewModifier {
     if #available(iOS 26, *), !opaque {
       content.glassEffect(.regular, in: Capsule())
     } else {
-      content.background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+      content.background(Palette.surface, in: Capsule())
     }
   }
 }

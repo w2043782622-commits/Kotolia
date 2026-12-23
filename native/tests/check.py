@@ -3,6 +3,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import time
 import sqlite3
 import shutil
 from pathlib import Path
@@ -366,6 +367,29 @@ def check_manual_series(root, call):
     print('Series migration, manual edits, cover fallback, ordering, rollback and detach passed')
 
 
+def check_download_time(root, call):
+    # The finish time belongs to the download, not to an earlier viewing or a later one.
+    url = 'https://example.org/finish-time.mp4'
+    key = call('add', url=url, title='Finish time')['id']
+    def film():
+        return next(m for m in call('state')['media'] if m['id'] == key)
+    assert film()['downloadedAt'] == 0
+    with sqlite3.connect(Path(root)/'kotolia.sqlite') as db:
+        db.execute('UPDATE media_assets SET created_at=100 WHERE id=?', (key,))
+    began = int(time.time())
+    (Path(root)/'media').mkdir()
+    (Path(root)/'media/finish-time.mp4').write_bytes(b'finish time')
+    assert call('add', url=url, title='Finish time', path='media/finish-time.mp4', preview=True)['id'] == key
+    assert began <= film()['downloadedAt'] <= time.time()
+    with sqlite3.connect(Path(root)/'kotolia.sqlite') as db:
+        db.execute('UPDATE native_downloads SET finished=200 WHERE media_id=?', (key,))
+    call('position', id=key, position=1, duration=2)
+    assert film()['downloadedAt'] == 200
+    call('delete', id=key)
+    (Path(root)/'media').rmdir()
+    print('Download finish time passed')
+
+
 def check_download_resume(models, sample, llm):
     # A new CLI process for every request simulates leaving the player.
     with tempfile.TemporaryDirectory() as temp:
@@ -439,6 +463,7 @@ def run(root, real=False):
     call('clearPlayback')
     assert not next(m for m in call('state')['media'] if m['id'] == key)['playedOrder']
     call('delete', id=key)
+    check_download_time(root, call)
     cn = call('state', preferCN=True)
     assert cn['modelPacks'] == state['modelPacks']
     for model, domestic in zip(state['models'], cn['models']):
@@ -490,14 +515,14 @@ def run(root, real=False):
         args = dict(run=track['run'], model='hy-mt3-1.8b-q4_k_m', **media)
         assert not next(v for v in bilingual['versions'] if v['id']==bilingual['translation'])['metal']
         assert call('translate', translationBackend='cpu', **args)['translation'] == bilingual['translation']
-        # The host build deliberately has no accelerator. A GPU request must
-        # complete via CPU, keep its own version and reuse it on the next call.
-        fallback = call('translate', translationBackend='vulkan', **args)
+        # A hardware change alone must preserve the selected translation.
+        assert call('translate', translationBackend='vulkan', **args)['translation'] == bilingual['translation']
+        fallback = call('translate', translationBackend='vulkan', mode='all', **args)
         version = next(v for v in fallback['versions'] if v['id'] == fallback['translation'])
         assert version['cpuFallback'] and version['requestedBackend'] == 'vulkan'
         assert fallback['translation'] != bilingual['translation']
         assert all(row['translation'] for row in fallback['rows'])
-        assert call('translate', translationBackend='vulkan', **args)['translation'] == fallback['translation']
+        assert call('translate', translationBackend='opencl', translation=fallback['translation'], **args)['translation'] == fallback['translation']
         preset = state['faithfulPrompt']
         custom = call('translate', translationPrompt=preset, **args)
         assert all(row['translation'] for row in custom['rows'])
@@ -578,6 +603,9 @@ def run(root, real=False):
         monolingual = call('save', rows=[dict(start=0,end=800,text='你好。')], **media)
         assert not monolingual['needsTranslation'] and monolingual['playbackAction'] == 'none'
         assert call('studio', target='en', **media)['needsTranslation']
+        bilingual = call('save', rows=[dict(start=0,end=800,text='你好。\nHello.')], **media)
+        assert not bilingual['needsTranslation'] and not call('studio', target='en', **media)['needsTranslation']
+        assert call('studio', target='ja', **media)['needsTranslation']
         mixed = call('save', rows=[dict(start=0,end=800,text='保留这句原文。'),
                                    dict(start=900,end=1600,text='Good morning.')], **media)
         translated = call('translate', run=mixed['run'], model=watch['llm'], foreignOnly=True, **media)
@@ -657,7 +685,8 @@ def run(root, real=False):
     check_bookmark_tree(root, call)
     for op in ['visit','visit','bookmark']:
         call(op,url='https://example.org',title='Example')
-    assert len(call('state')['history'])==1
+    visit, = call('state')['history']
+    assert 0 <= time.time() - visit['visited'] < 60
     call('clearHistory')
     assert not call('state')['history'] and call('state')['bookmarks']
     bookmark, = call('state')['bookmarks']

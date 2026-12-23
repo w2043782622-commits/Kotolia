@@ -81,10 +81,28 @@ final class SubtitleInteractionTests: XCTestCase {
     ]
     let coverage = WindowCoverage(windows: windows, completed: [0, 80, 900])
     XCTAssertEqual(coverage.covered, 270)
-    XCTAssertEqual(coverage.contiguousEnd(at: 111), 170)
-    XCTAssertNil(coverage.contiguousEnd(at: 800))
+    XCTAssertEqual(coverage.open, [170..<300])
     XCTAssertEqual(CaptionProgress(coverage: coverage, streaming: true).fraction, 0.27)
     XCTAssertNil(CaptionProgress(duration: 100, streaming: true).fraction)
+  }
+
+  func testListeningAndTranslatingAreCountedInLayers() {
+    let coverage = WindowCoverage(windows: [["anchor": 0, "end": 100], ["anchor": 100, "end": 200]], completed: [0])
+    let rows: [Record] = [["start": 10, "end": 90], ["start": 110, "end": 150], ["start": 190, "end": 230]]
+    XCTAssertEqual(coverage.heard(in: []), 100)
+    XCTAssertEqual(coverage.heard(in: Array(rows.prefix(2))), 150)
+    XCTAssertEqual(coverage.heard(in: rows), 200)
+    let progress = CaptionProgress(phase: "recognize", coverage: coverage, streaming: true)
+    let source = progress.layers(studio: ["rows": Array(rows.prefix(2)), "required": 2])
+    XCTAssertEqual(source, CaptionLayers(heard: 150, duration: 200))
+    XCTAssertEqual(source?.translatedShare, 0.75)
+    let both = progress.layers(studio: ["rows": Array(rows.prefix(2)), "translation": "a", "translated": 1, "required": 2])
+    XCTAssertEqual(both?.translating, true)
+    XCTAssertEqual(both?.heardShare, 0.75)
+    XCTAssertEqual(both?.translatedShare, 0.375)
+    let fresh = CaptionProgress(phase: "recognize", coverage: coverage, streaming: true, before: "old")
+    XCTAssertEqual(fresh.layers(studio: ["run": "old", "rows": rows, "translation": "a", "required": 3]),
+                   CaptionLayers(heard: 100, duration: 200))
   }
 
   func testOfflineProgressUsesStageAndEligibleLines() {

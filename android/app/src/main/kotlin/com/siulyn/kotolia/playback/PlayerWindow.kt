@@ -53,7 +53,7 @@ internal data class PlayerPane(
             if (fullscreen) return PlayerPane(width, height, 0.dp, 0.dp)
             if (width >= 560.dp && width > height * 1.2f)
                 return PlayerPane(width * .52f, height, width * .52f + 12.dp, 0.dp)
-            val videoHeight = minOf(width * 9 / 16, 310.dp, height * .44f)
+            val videoHeight = minOf(width * 9 / 16, height * .44f)
             return PlayerPane(width, videoHeight, 0.dp, videoHeight + 4.dp)
         }
     }

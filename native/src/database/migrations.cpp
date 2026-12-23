@@ -96,9 +96,20 @@ void bookmark_tree(Database &db) {
     }
 }
 
+void download_times(Database &db) {
+    db.exec("CREATE TABLE IF NOT EXISTS native_downloads("
+            "media_id TEXT PRIMARY KEY REFERENCES media_assets(id) ON DELETE CASCADE,finished INTEGER NOT NULL);"
+            // Older downloads kept no finish time. The start of their task is closer than the
+            // creation of the row, which may date from an earlier online viewing.
+            "INSERT OR IGNORE INTO native_downloads(media_id,finished) "
+            "SELECT m.id,CAST(coalesce((SELECT max(t.created_at) FROM download_tasks t "
+            "WHERE t.url=m.source_url AND t.status='completed'),m.created_at) AS INTEGER) "
+            "FROM media_assets m WHERE m.source_type='downloaded'");
+}
+
 // Index n migrates version n to n+1. Append steps without changing released entries.
 using Migration = void (*)(Database &);
-constexpr Migration steps[] = {create_library, native_library, bookmark_tree};
+constexpr Migration steps[] = {create_library, native_library, bookmark_tree, download_times};
 constexpr int latest = std::size(steps);
 
 int version(Database &db) {

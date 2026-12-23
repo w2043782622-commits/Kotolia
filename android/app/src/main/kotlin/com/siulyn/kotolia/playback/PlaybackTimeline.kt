@@ -22,6 +22,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.shared.clock
@@ -39,7 +41,9 @@ internal fun RowScope.PlaybackTimeline(
 ) {
     var dragging by remember { mutableStateOf<Float?>(null) }
     val elapsed = dragging?.let { (it.toDouble() * duration).roundToLong() } ?: position
-    if (positionVisible) Text(clock(elapsed), color = Color.White, fontSize = 12.sp, maxLines = 1)
+    val digits = if (duration >= 3_600_000) 8 else 5
+    if (positionVisible) Text(clock(elapsed).padStart(digits), color = Color.White, fontSize = 12.sp,
+        fontFamily = FontFamily.Monospace, textAlign = TextAlign.End, maxLines = 1)
     if (seekable && duration > 0) {
         val positionLabel = stringResource(R.string.playback_position)
         Slider(
@@ -79,7 +83,8 @@ internal fun RowScope.PlaybackTimeline(
                 thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(.4f),
             ),
         )
-        if (durationVisible) Text(clock(duration), Modifier.padding(end = 8.dp), color = Color.White, fontSize = 12.sp, maxLines = 1)
+        if (durationVisible) Text(clock(duration), Modifier.padding(end = 4.dp), color = Color.White, fontSize = 12.sp,
+            fontFamily = FontFamily.Monospace, maxLines = 1)
     } else Spacer(Modifier.weight(1f))
     DisposableEffect(Unit) { onDispose { sliding(false) } }
 }

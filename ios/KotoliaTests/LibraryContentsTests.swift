@@ -42,9 +42,17 @@ final class LibraryContentsTests: XCTestCase {
 
   func testAllTitlesRemainInTheGridWhenEveryVideoHasProgress() {
     let rows = LibraryContents([media[1], media[2]], folder: "all", search: "")
-    XCTAssertTrue(rows.showGrid)
     XCTAssertEqual(rows.videos.map(\.identifier), ["b", "c"])
     XCTAssertEqual(rows.inProgress.map(\.identifier), ["b", "c"])
+  }
+
+  func testDeviceScopeLeavesOutOnlineVideos() {
+    let rows = LibraryContents([
+      ["id": "a", "title": "Film"], ["id": "b", "title": "Copy", "kind": "downloaded", "url": "nas://server/1"],
+      ["id": "c", "title": "Stream", "kind": "online_stream", "url": "nas://server/2"],
+    ], folder: LibraryScope.device, search: "")
+    XCTAssertEqual(rows.videos.map(\.identifier), ["a", "b"])
+    XCTAssertEqual(rows.videos.last?.serverID, "server")
   }
 
   func testSearchAndFiltersPreserveOrderAndUseWholeLibraryCounts() {
@@ -79,10 +87,8 @@ final class LibraryContentsTests: XCTestCase {
     XCTAssertEqual(rows.featured.map(\.identifier), ["e3"])
     XCTAssertEqual(rows.cover(for: items[0]).identifier, "e1")
     XCTAssertEqual(rows.videos.map(\.identifier), ["e1"])
-    XCTAssertFalse(rows.showGrid)
     XCTAssertEqual(rows.counts["favorites"], 1)
     let saved = LibraryContents(items, folder: "favorites", search: "show")
-    XCTAssertTrue(saved.showGrid)
     XCTAssertEqual(saved.videos.map(\.identifier), ["e1"])
     XCTAssertEqual(saved.episodes["season"]?.map(\.identifier), ["e1", "e2", "e3"])
   }

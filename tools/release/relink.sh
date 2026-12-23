@@ -10,4 +10,4 @@ unzip -oq "${1:?Expected Kotolia arm64 APK}" 'lib/arm64-v8a/*.so'
     -o libkotolia_audio_jni.so jni.cpp.o -L. -Llib/arm64-v8a \
     -Wl,--start-group -lkotolia_core -lkotolia_audio -lkotolia_subtitles \
     -lavformat -lavcodec -lswresample -lavutil -Wl,--end-group \
-    -lllama -lggml -lggml-base -lsherpa-onnx-c-api -lonnxruntime -lc++_shared -llog -ldl -lm -lz
+    -lkotolia_remote -lllama -lggml -lggml-base -lsherpa-onnx-c-api -lonnxruntime -lc++_shared -llog -ldl -lm -lz

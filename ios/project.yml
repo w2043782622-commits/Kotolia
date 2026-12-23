@@ -12,9 +12,11 @@ targets:
         buildPhase: resources
       - path: ../native/resources/web/userscripts.js
         buildPhase: resources
-      - path: ../native/build/deps/hls.light.min.js
+      - path: ../native/build/deps/hls.min.js
         buildPhase: resources
       - path: ../native/build/deps/hls-license.txt
+        buildPhase: resources
+      - path: ../native/licenses/remote/KotoliaRemoteNotices.txt
         buildPhase: resources
       - path: ../LICENSE
         buildPhase: resources
@@ -41,22 +43,23 @@ targets:
       base:
         KOTOLIA_APP_IDENTIFIER: com.siulyn.kotolia
         PRODUCT_BUNDLE_IDENTIFIER: "$(KOTOLIA_APP_IDENTIFIER)"
-        MARKETING_VERSION: "0.1.3"
-        CURRENT_PROJECT_VERSION: 7
+        MARKETING_VERSION: "0.1.5"
+        CURRENT_PROJECT_VERSION: 8
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortraitUpsideDown"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_CFBundleDisplayName: Kotolia
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Find media servers and stream videos from network storage."
         SWIFT_VERSION: "5.0"
         SWIFT_INCLUDE_PATHS: "$(SRCROOT)/../native/include"
         "NATIVE_TARGET[sdk=iphoneos*]": ios-device
         "NATIVE_TARGET[sdk=iphonesimulator*]": ios-simulator
         CORE_ROOT: "$(SRCROOT)/../native/build/$(NATIVE_TARGET)"
-        LIBRARY_SEARCH_PATHS: ['$(CORE_ROOT)/core', '$(CORE_ROOT)/ffmpeg/lib', '$(CORE_ROOT)/llama-b13171/src', '$(CORE_ROOT)/llama-b13171/ggml/src']
+        LIBRARY_SEARCH_PATHS: ['$(CORE_ROOT)', '$(CORE_ROOT)/core', '$(CORE_ROOT)/ffmpeg/lib', '$(CORE_ROOT)/llama-b13171/src', '$(CORE_ROOT)/llama-b13171/ggml/src']
         "LLAMA_METAL[sdk=iphoneos*]": "$(CORE_ROOT)/llama-b13171/ggml/src/ggml-metal/libggml-metal.a"
-        OTHER_LDFLAGS: "$(inherited) -lkotolia_core -lkotolia_subtitles -lkotolia_audio -lavformat -lavcodec -lswresample -lavutil -lz -lllama -lggml -lggml-cpu $(LLAMA_METAL) -lggml-base -lc++"
+        OTHER_LDFLAGS: "$(inherited) -lkotolia_remote -framework Security -framework SystemConfiguration -lresolv -lkotolia_core -lkotolia_subtitles -lkotolia_audio -lavformat -lavcodec -lswresample -lavutil -lz -lllama -lggml -lggml-cpu $(LLAMA_METAL) -lggml-base -lc++"
         TARGETED_DEVICE_FAMILY: "1,2"
         ARCHS: arm64
   KotoliaTests:

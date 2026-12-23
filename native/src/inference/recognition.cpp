@@ -381,7 +381,7 @@ void transcribe(const string &root, const string &file, const J &q, Job &job, Pu
         } else if (event.kind == KT_AUDIO_EOF)
             break;
         else
-            throw std::runtime_error("No recognizable audio track");
+            require(false, "No recognizable audio track", "audio_decode_failed");
     }
     if (windows) windows->finish();
     else {

@@ -17,7 +17,7 @@ import com.siulyn.kotolia.core.s
 
 @Composable
 internal fun FolderPicker(folders: List<RowData>, current: String?, close: () -> Unit, choose: (String) -> Unit) {
-    AlertDialog(
+    SoftAlert(
         onDismissRequest = close,
         title = { Text(if (current == null) stringResource(R.string.bookmark_in) else stringResource(R.string.move_to_folder)) },
         text = {

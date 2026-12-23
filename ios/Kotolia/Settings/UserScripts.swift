@@ -71,7 +71,7 @@ struct UserScripts: View {
   }
 
   var body: some View {
-    List {
+    PageList {
       Section {
         Button("Import JS") { picking = true }
         Button("New script") { draft = UserScript() }

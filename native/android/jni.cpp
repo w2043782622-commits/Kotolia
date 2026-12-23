@@ -85,3 +85,27 @@ extern "C" JNIEXPORT jint JNICALL Java_com_siulyn_kotolia_AudioCore_push(JNIEnv 
     env->ReleaseStringUTFChars(session, name);
     return status;
 }
+
+#include "kotolia_remote.h"
+extern "C" JNIEXPORT jbyteArray JNICALL Java_com_siulyn_kotolia_AudioCore_remote(
+    JNIEnv *env, jobject, jbyteArray data, jbyteArray output) {
+    if (!data) return nullptr;
+    try {
+        std::string request(env->GetArrayLength(data), '\0');
+        env->GetByteArrayRegion(data, 0, request.size(), reinterpret_cast<jbyte *>(request.data()));
+        if (env->ExceptionCheck()) return nullptr;
+        const int size = output ? env->GetArrayLength(output) : 0;
+        if (size > 1048576) return nullptr;
+        std::string buffer(size, '\0');
+        char *reply = kt_remote_call(request.c_str(), buffer.data(), size);
+        if (!reply) return nullptr;
+        if (size) env->SetByteArrayRegion(output, 0, size, reinterpret_cast<jbyte *>(buffer.data()));
+        auto count = std::strlen(reply);
+        auto result = env->NewByteArray(count);
+        if (result) env->SetByteArrayRegion(result, 0, count, reinterpret_cast<jbyte *>(reply));
+        kt_free(reply);
+        return result;
+    } catch (...) {
+        return nullptr;
+    }
+}

@@ -4,6 +4,7 @@ final class Transfer: NSObject, URLSessionDownloadDelegate, @unchecked Sendable 
   let destination: URL
   let limit: Int64
   private var requiredRange: String?
+  private var reportThrottle = false
   let expected: Int64
   var resume: URL { destination.appendingPathExtension("resume") }
   var failure: Error?
@@ -21,8 +22,10 @@ final class Transfer: NSObject, URLSessionDownloadDelegate, @unchecked Sendable 
     self.expected = Int64(expected)
     self.progress = progress
   }
-  func run(_ link: URL, request: URLRequest? = nil, range: String? = nil, lowPriority: Bool = false) async throws -> URL {
+  func run(_ link: URL, request: URLRequest? = nil, range: String? = nil, lowPriority: Bool = false,
+           reportThrottle: Bool = false) async throws -> URL {
     requiredRange = range
+    self.reportThrottle = reportThrottle || range != nil
     return try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { callback in
         lock.lock()
@@ -100,6 +103,9 @@ final class Transfer: NSObject, URLSessionDownloadDelegate, @unchecked Sendable 
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
     if requiredRange == nil, let data = (error as NSError?)?.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
       try? data.write(to: resume, options: .atomic)
+    }
+    if reportThrottle, let response = task.response as? HTTPURLResponse {
+      do { try DownloadThrottle.check(response) } catch { failure = error }
     }
     if let failure = failure ?? error {
       if (failure as NSError).code != NSURLErrorCancelled {

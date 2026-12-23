@@ -1,5 +1,10 @@
 import SwiftUI
 
+extension LibraryStore {
+  /// Finished lines stay and the rest can go on later, so stopping is only a pause. Live sound cannot be heard again.
+  var captionsCanRest: Bool { !generating || captionProgress.coverage != nil }
+}
+
 struct StopCaptions: View {
   @EnvironmentObject private var store: LibraryStore
   @State private var prompt = false
@@ -7,7 +12,7 @@ struct StopCaptions: View {
 
   var body: some View {
     Button(title) {
-      if store.generating && store.captionActive { prompt = true }
+      if store.captionActive && !store.captionsCanRest { prompt = true }
       else { store.cancel() }
     }
     .alert("Stop generating subtitles?", isPresented: $prompt) {

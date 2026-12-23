@@ -113,36 +113,18 @@ private struct TabCard: View {
   var body: some View {
     Button(action: open) {
       VStack(spacing: 0) {
-        HStack {
-          SiteIcon(url: tab.url)
-          Text(verbatim: tab.name).font(.caption.weight(.medium)).lineLimit(1)
+        HStack(spacing: 8) {
+          SiteTile(url: tab.url, name: tab.name, size: 24)
+          Text(verbatim: tab.name).font(.caption.weight(.semibold)).lineLimit(1)
           Spacer(minLength: 32)
-        }.padding(.leading, 8).frame(height: 44)
-        Color(uiColor: .tertiarySystemGroupedBackground).aspectRatio(1.6, contentMode: .fit)
+        }.padding(.leading, 10).frame(height: 46)
+        Color.clear.aspectRatio(1.3, contentMode: .fit)
           .overlay {
             if let image = tab.preview { Image(uiImage: image).resizable().scaledToFill() }
-            else { Text(verbatim: tab.url.host ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            else { Palette.accent.opacity(0.08).overlay { SiteTile(url: tab.url, name: tab.name, size: 56) } }
           }.clipped()
-      }.background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-    }.buttonStyle(.plain)
-  }
-}
-
-struct TabShortcuts: View {
-  @EnvironmentObject private var store: LibraryStore
-  @State private var showing = false
-  var body: some View {
-    if !store.webTabs.isEmpty {
-      VStack {
-        Button { showing = true } label: {
-          HStack { Text("Tabs"); Text(verbatim: String(store.webTabs.count)); Image(systemName: "chevron.right") }
-        }
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 2)) {
-          ForEach(store.webTabs.prefix(2)) { tab in TabCard(tab: tab) { store.selectTab(tab.id) } }
-        }
-      }.sheet(isPresented: $showing) { TabSwitcher() }
-    }
+      }.background(Palette.surface).clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }.buttonStyle(PressStyle(scale: 0.97))
   }
 }
 
@@ -165,7 +147,7 @@ struct TabSwitcher: View {
             }
             .overlay {
               if tab.page != nil && tab.page === store.browser {
-                RoundedRectangle(cornerRadius: 16).stroke(Color.accentColor, lineWidth: 2).allowsHitTesting(false)
+                RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.accentColor, lineWidth: 2).allowsHitTesting(false)
               }
             }
             .overlay(alignment: .topTrailing) {
@@ -179,7 +161,7 @@ struct TabSwitcher: View {
             }
           }
         }.padding()
-      }.background(Color(uiColor: .systemGroupedBackground))
+      }.background(Palette.background)
         .navigationTitle("Tabs").navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {

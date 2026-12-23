@@ -170,14 +170,27 @@ class CloudQueueTest {
         assertEquals(0, retrying)
     }
 
-    @Test fun staleCommitAbortsRemainder() = runBlocking {
-        var sent = 0
-        val task = launch {
-            CloudQueue(1, 2).run(sample, { 0L }, { sent++; "value" }) { _, _ -> false }
-        }
-        task.join()
-        assertTrue(task.isCancelled)
-        assertEquals(1, sent)
+    @Test fun rejectedBatchDrainsAndReusesRepliesOnReplan() = runBlocking {
+        val sent = mutableListOf<Long>()
+        val replies = mutableMapOf<Long, String>()
+        val items = sample.take(6)
+        val queue = CloudQueue(2, 0)
+        val accepted = queue.run(items, { 110L }, { cue ->
+            sent += cue.id
+            yield()
+            cue.text
+        }) { cue, text -> replies[cue.id] = text; false }
+        assertFalse(accepted)
+        assertEquals(listOf(1L, 2L), sent)
+        assertEquals(2, replies.size)
+        val writes = mutableMapOf<Long, String>()
+        assertTrue(queue.run(items, { 410L }, { cue ->
+            sent += cue.id
+            cue.text
+        }, savedReplies = replies) { cue, text -> writes[cue.id] = text; true })
+        assertEquals(listOf(1L, 2L, 4L, 5L, 6L, 3L), sent)
+        assertEquals(6, writes.size)
+        assertEquals(replies[1L], writes[1L])
     }
 
     @Test fun savedRetryMarkerPreservesManualIntentAcrossReopen() {

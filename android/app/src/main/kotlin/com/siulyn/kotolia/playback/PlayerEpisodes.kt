@@ -25,6 +25,7 @@ import com.siulyn.kotolia.library.episodesFor
 import com.siulyn.kotolia.library.collectionId
 import com.siulyn.kotolia.library.isEpisode
 import com.siulyn.kotolia.library.openMedia
+import com.siulyn.kotolia.shared.PopMenu
 
 @Composable
 internal fun PlayerEpisodes(store: LibraryStore, media: RowData, options: PlayerOptions) {
@@ -50,7 +51,7 @@ internal fun PlayerEpisodes(store: LibraryStore, media: RowData, options: Player
                 Icon(Icons.Rounded.GridView, stringResource(R.string.library_episodes))
             }
             val columns = episodes.size.coerceAtMost(5)
-            DropdownMenu(choosing, { choosing = false },
+            PopMenu(choosing, { choosing = false },
                 Modifier.width((columns * 52 + 12).dp).heightIn(max = 296.dp)) {
                 if (choosing) EpisodeGrid(episodes, index, columns) { item ->
                     if (item.s("id") == media.s("id")) choosing = false else play(item)

@@ -70,16 +70,13 @@ struct WebCaptions: View {
     }
   }
 
-  private var caption: String {
+  private var captions: [CaptionLine] {
     if store.webLive {
-      guard frame.n("playing") == 1, expires > Date(), let last = store.timeline.rows.last else { return "" }
-      return SubtitleTimeline.text(last, mode: mode == "hidden" ? "bilingual" : mode)
+      guard frame.n("playing") == 1, expires > Date(), !store.timeline.rows.isEmpty else { return [] }
+      return store.timeline.captions([store.timeline.rows.count - 1], mode: mode == "hidden" ? "bilingual" : mode)
     }
     let cursor = store.timeline.selection(at: frame.n("time") - store.studio.n("offset"))
-    let lines = cursor.active.prefix(2).map {
-      SubtitleTimeline.text(store.timeline.rows[$0], mode: mode == "hidden" ? "bilingual" : mode)
-    }.joined(separator: "\n")
-    return lines
+    return store.timeline.captions(cursor.active, mode: mode == "hidden" ? "bilingual" : mode)
   }
 
   var body: some View {
@@ -87,11 +84,10 @@ struct WebCaptions: View {
       let layout = WebVideoLayout(frame, size: geometry.size, insets: insets, position: viewport.position)
       let bottom = layout.rect.maxY - layout.bar
       if !store.webCaptionSource.isEmpty, frame.n("hide") == 0, (0...geometry.size.height).contains(bottom),
-         layout.rect.width > 0, !caption.isEmpty {
-        Text(caption).font(.system(size: 15)).foregroundStyle(.white)
-          .multilineTextAlignment(.center).lineLimit(4)
-          .padding(.horizontal, 7).padding(.vertical, 3)
-          .background(.black.opacity(0.76), in: RoundedRectangle(cornerRadius: 6))
+         layout.rect.width > 0, !captions.isEmpty {
+        CaptionText(lines: captions, size: 16).lineLimit(4)
+          .padding(.horizontal, 9).padding(.vertical, 4)
+          .background(.black.opacity(0.66), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
           .padding(8)
           .frame(width: layout.rect.width, height: bottom, alignment: .bottom)
           .offset(x: layout.rect.minX)

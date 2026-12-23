@@ -23,10 +23,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.edit
 import com.siulyn.kotolia.R
+import com.siulyn.kotolia.shared.FullDialog
 import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.RowData
 import com.siulyn.kotolia.core.s
@@ -37,7 +36,8 @@ private const val recentKey = "libraryRecentQueries"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun LibrarySearch(store: LibraryStore, media: List<RowData>, close: () -> Unit) {
+internal fun LibrarySearch(store: LibraryStore, media: List<RowData>, servers: List<MediaServer>, close: () -> Unit,
+                           visit: (MediaServer, RowData) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var recent by remember {
         mutableStateOf(runCatching {
@@ -54,9 +54,7 @@ internal fun LibrarySearch(store: LibraryStore, media: List<RowData>, close: () 
     fun commit() {
         if (query.isNotBlank()) update(recent.recordQuery(query))
     }
-    Dialog(onDismissRequest = close, properties = DialogProperties(
-        usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
-    )) {
+    FullDialog(close) {
         val focus = remember { FocusRequester() }
         val manager = LocalFocusManager.current
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -88,16 +86,19 @@ internal fun LibrarySearch(store: LibraryStore, media: List<RowData>, close: () 
                     }
                     LaunchedEffect(Unit) { focus.requestFocus() }
                     val term = query.trim()
+                    val found = rememberServerSearch(remember(servers.map { it.id }) { servers }, term)
                     if (term.isEmpty()) {
-                        RecentQueries(recent, { query = it; focus.requestFocus() }, { update(emptyList()) })
+                        RecentQueries(recent, servers.isNotEmpty(), { query = it; focus.requestFocus() }, { update(emptyList()) })
                     } else {
                         val results = remember(media, term) { LibraryContents(media, "all", term) }
-                        key(term) {
-                            SearchResults(store, results) { item ->
-                                commit()
-                                close()
-                                store.openMedia(item)
-                            }
+                        SearchResults(store, results, found, { from, item ->
+                            commit()
+                            close()
+                            visit(from, item)
+                        }) { item ->
+                            commit()
+                            close()
+                            store.openMedia(item)
                         }
                     }
                 }
@@ -107,9 +108,9 @@ internal fun LibrarySearch(store: LibraryStore, media: List<RowData>, close: () 
 }
 
 @Composable
-private fun RecentQueries(recent: List<String>, select: (String) -> Unit, clear: () -> Unit) {
+private fun RecentQueries(recent: List<String>, servers: Boolean, select: (String) -> Unit, clear: () -> Unit) {
     if (recent.isEmpty()) {
-        Text(stringResource(R.string.library_search_hint), Modifier.padding(20.dp),
+        Text(stringResource(if (servers) R.string.search_everywhere_hint else R.string.library_search_hint), Modifier.padding(20.dp),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
@@ -132,10 +133,12 @@ private fun RecentQueries(recent: List<String>, select: (String) -> Unit, clear:
 }
 
 @Composable
-private fun SearchResults(store: LibraryStore, results: LibraryContents, play: (RowData) -> Unit) {
+private fun SearchResults(store: LibraryStore, results: LibraryContents, found: List<ServerMatches>,
+                          visit: (MediaServer, RowData) -> Unit, play: (RowData) -> Unit) {
     LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-        if (results.isEmpty) item {
-            Text(stringResource(R.string.no_matching_videos), Modifier.padding(vertical = 16.dp),
+        if (found.isNotEmpty()) item("device") { SearchHeading(stringResource(R.string.source_device), Icons.Rounded.PhoneAndroid) }
+        if (results.isEmpty) item("none") {
+            Text(stringResource(R.string.no_matching_videos), Modifier.padding(vertical = 8.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         results.episodes.forEach { (id, episodes) ->
@@ -149,7 +152,7 @@ private fun SearchResults(store: LibraryStore, results: LibraryContents, play: (
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     VideoCover(store, video)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(video.s("title"), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        Text(video.s("title").withoutVideoExtension(), maxLines = 2, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleSmall)
                         val info = listOfNotNull(
                             if (video.isEpisode) stringResource(R.string.library_episode, video.optInt("episode")) else null,
@@ -162,5 +165,6 @@ private fun SearchResults(store: LibraryStore, results: LibraryContents, play: (
                 }
             }
         }
+        found.forEach { matches -> serverResults(store, matches) { visit(matches.server, it) } }
     }
 }

@@ -38,57 +38,50 @@ struct CloudRebuildEstimate {
   }
 }
 
+/// Everything the lines can be switched to: where they come from first, then the translations of that source.
 struct SubtitleVersions: View {
-  @EnvironmentObject private var store: LibraryStore
-  let deleteOriginal: () -> Void
-  let deleteTranslation: () -> Void
+  let store: LibraryStore
+  var deleteOriginal: (() -> Void)?
+  var deleteTranslation: (() -> Void)?
   var studio: Record { store.studio }
 
   var body: some View {
     Menu("Subtitle versions") {
-      ForEach(["runs", "versions"], id: \.self) { group in
-        let original = group == "runs"
-        let list = studio.list(group)
-        if !list.isEmpty {
-          Section(original ? AppLanguage.text("Original") : AppLanguage.text("translation")) {
-            ForEach(list.indices, id: \.self) { i in
-              let entry = list[i]
-              let selected = entry.identifier == studio.s(original ? "run" : "translation")
-              Button {
-                store.update("studio", original
-                  ? ["run": entry.identifier]
-                  : ["run": studio.s("run"), "translation": entry.identifier])
-              } label: {
-                let label = name(entry, number: list.count - i, original: original)
-                if selected { Label(label, systemImage: "checkmark") } else { Text(label) }
-              }
+      Section("Subtitle source") {
+        ForEach(store.subtitleSources) { source in
+          Button { store.choose(source) } label: {
+            if source.selected { Label(source.name, systemImage: "checkmark") } else { Text(source.name) }
+          }
+        }
+      }
+      let versions = studio.list("versions")
+      if !versions.isEmpty {
+        Section("translation") {
+          ForEach(versions.indices, id: \.self) { i in
+            let label = name(versions[i], number: versions.count - i)
+            Button {
+              store.update("studio", ["run": studio.s("run"), "translation": versions[i].identifier])
+            } label: {
+              if versions[i].identifier == studio.s("translation") { Label(label, systemImage: "checkmark") } else { Text(label) }
             }
           }
         }
       }
-      if !studio.s("translation").isEmpty {
+      if let deleteTranslation, !studio.s("translation").isEmpty {
         Button("Delete current translation", role: .destructive, action: deleteTranslation)
       }
-      Button("Delete original version", role: .destructive, action: deleteOriginal)
+      if let deleteOriginal { Button("Delete original version", role: .destructive, action: deleteOriginal) }
     }.accessibilityIdentifier("subtitles.versions")
   }
 
-  private func name(_ entry: Record, number: Int, original: Bool) -> String {
+  private func name(_ entry: Record, number: Int) -> String {
     let lines = entry.n("contextLines")
-    var label = "\(number) · " + CoreFailure.label(entry.s("name"))
-    if original && entry.s("name") == "Video subtitles" {
-      label = "\(number) · " + AppLanguage.text("Video subtitles")
-    } else if original && !["Edited manually","Imported subtitles"].contains(entry.s("name")) {
-      label = AppLanguage.text("Generated on device") + " · " + label
-    }
-    if !original {
-      label += " · " + SubtitleLanguage.title(entry.s("target_lang"))
-      if lines > 0 { label += String(format: AppLanguage.text(" · Context %@"), String(lines)) }
-      if entry.n("cloud") == 1 { label += " · " + AppLanguage.text("Cloud") }
-      else if entry.n("cpuFallback") == 1 { label += AppLanguage.text(" · CPU fallback") }
-      else { label += entry.n("metal") == 1 ? " · Metal GPU" : " · CPU" }
-      if entry.n("customPrompt") == 1 { label += AppLanguage.text(" · Custom prompt") }
-    }
+    var label = "\(number) · " + CoreFailure.label(entry.s("name")) + " · " + SubtitleLanguage.title(entry.s("target_lang"))
+    if lines > 0 { label += String(format: AppLanguage.text(" · Context %@"), String(lines)) }
+    if entry.n("cloud") == 1 { label += " · " + AppLanguage.text("Cloud") }
+    else if entry.n("cpuFallback") == 1 { label += AppLanguage.text(" · CPU fallback") }
+    else { label += entry.n("metal") == 1 ? " · Metal GPU" : " · CPU" }
+    if entry.n("customPrompt") == 1 { label += AppLanguage.text(" · Custom prompt") }
     if entry.s("status") == "partial" { label += AppLanguage.text(" (partial)") }
     return label
   }

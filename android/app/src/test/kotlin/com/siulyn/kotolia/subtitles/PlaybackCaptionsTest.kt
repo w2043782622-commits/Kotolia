@@ -1,5 +1,6 @@
 package com.siulyn.kotolia.subtitles
 
+import com.siulyn.kotolia.core.obj
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -7,6 +8,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaybackCaptionsTest {
+    @Test fun delayedFastPlaybackAndRealSeeks() {
+        assertFalse(isCaptionSeek(29400, 32400, 1000))
+        assertTrue(isCaptionSeek(29400, 42400, 200))
+        assertTrue(isCaptionSeek(32400, 29400, 100))
+        assertFalse(isCaptionSeek(32400, 32100, 100))
+    }
+
+    @Test fun windowsFollowThePlayheadBeforeBackfill() {
+        val windows = listOf(obj("anchor" to 0, "end" to 15000), obj("anchor" to 30000, "end" to 45000),
+            obj("anchor" to 45000, "end" to 60000))
+        assertEquals(1, nextCaptionWindow(windows, 17000))
+        assertEquals(1, nextCaptionWindow(windows, 44999))
+        assertEquals(2, nextCaptionWindow(windows, 45000))
+        assertEquals(0, nextCaptionWindow(windows, 60000))
+    }
+
+    @Test fun captionRecoveryDoesNotRetryExplicitCancellationOrBadMedia() {
+        assertTrue(retryableCaptionError(java.net.SocketException()))
+        assertTrue(retryableCaptionError(java.io.EOFException()))
+        assertFalse(retryableCaptionError(java.util.concurrent.CancellationException()))
+        assertFalse(retryableCaptionError(javax.net.ssl.SSLException("Certificate")))
+    }
+
     @Test fun openingOnlyTranslatesExistingTextUnlessRequestedByTheBrowser() {
         assertNull(openingTask(false, false, "watch", false))
         assertNull(openingTask(false, false, "translate", false))

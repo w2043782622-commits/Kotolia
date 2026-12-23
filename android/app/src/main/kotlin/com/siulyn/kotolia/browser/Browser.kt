@@ -11,30 +11,40 @@ import android.view.ViewGroup.LayoutParams
 import android.webkit.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.Tune
 import com.siulyn.kotolia.downloads.Downloads
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import com.siulyn.kotolia.R
 import com.siulyn.kotolia.playback.fullscreenPinch
+import com.siulyn.kotolia.playback.levelDrag
+import com.siulyn.kotolia.playback.rememberScreenLevels
+import com.siulyn.kotolia.settings.DownloadSettings
 import com.siulyn.kotolia.app.LibraryStore
 import com.siulyn.kotolia.core.*
 import com.siulyn.kotolia.diagnostics.Diagnostics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import com.siulyn.kotolia.shared.SoftAlert
+import com.siulyn.kotolia.shared.keyboardOpen
 
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun Browser(store: LibraryStore, tab: WebTab, openTab: (Int) -> Unit) {
     val context = LocalContext.current
@@ -52,7 +62,6 @@ internal fun Browser(store: LibraryStore, tab: WebTab, openTab: (Int) -> Unit) {
     var title by remember(page) { mutableStateOf("") }
     var compact by remember(page) { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(0) }
-    var back by remember { mutableStateOf(false) }
     var forward by remember { mutableStateOf(false) }
     var showVideo by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf<View?>(null) }
@@ -79,7 +88,6 @@ internal fun Browser(store: LibraryStore, tab: WebTab, openTab: (Int) -> Unit) {
         compact = false
     }
     fun updateHistory(view: WebView) {
-        back = view.canGoBack()
         forward = view.canGoForward()
     }
     val adHosts = remember(context) {
@@ -253,11 +261,17 @@ internal fun Browser(store: LibraryStore, tab: WebTab, openTab: (Int) -> Unit) {
         if (expanded || fullscreen != null) com.siulyn.kotolia.playback.ImmersiveSystemBars()
         val layer = media.info.optInt("layerID")
         val pinch = if (expanded && layer > 0 && media.settings == null && fullscreen == null) {
-            Modifier.fullscreenPinch(layer, { active -> if (!active) media.pinch(web, layer) }) { size, focus, delta, scale ->
+            val levels = rememberScreenLevels(layer)
+            DisposableEffect(layer) { onDispose { media.adjustment = null } }
+            Modifier.then(if (levels == null) Modifier
+                else Modifier.levelDrag(levels, { media.adjustable }) { media.adjustment = it }).fullscreenPinch(layer, { active -> if (!active) media.pinch(web, layer) }) { size, focus, delta, scale ->
                 media.pinch(web, layer, scale, focus.x / size.width, focus.y / size.height, delta.x / size.width, delta.y / size.height)
             }
         } else Modifier
-        Box(Modifier.fillMaxSize().then(if (expanded) pinch else Modifier.statusBarsPadding())) {
+        // The page ends above the keyboard, so Chromium can bring its focused field into view. One step spares it a
+        // new layout for every frame of the keyboard's movement.
+        Box(Modifier.fillMaxSize().then(if (expanded) pinch else Modifier.statusBarsPadding())
+            .windowInsetsPadding(WindowInsets.imeAnimationTarget)) {
             AndroidView({ web }, Modifier.fillMaxSize())
             if (layer > 0 && media.info.optBoolean("inlineControls") && !media.blocked) {
                 key(layer) { WebPlayerControls(media, web, layer) }
@@ -273,9 +287,12 @@ internal fun Browser(store: LibraryStore, tab: WebTab, openTab: (Int) -> Unit) {
             }
             if (expanded) WebOrientation(media)
         }
+        // The bar slides away with the page's own field, which often sits near the end of the page.
+        val away by animateFloatAsState(if (keyboardOpen()) 1f else 0f, label = "Browser bar")
         if (!expanded) BrowserChrome(
-            Modifier.align(Alignment.BottomCenter).onSizeChanged { toolbarHeight = it.height },
-            url, compact, progress, saved, back, forward, media.found,
+            store, Modifier.align(Alignment.BottomCenter).onSizeChanged { toolbarHeight = it.height }
+                .graphicsLayer { translationY = away * size.height },
+            url, compact, progress, saved, forward, media.found,
             history = { recent = true },
             find = { web.showFindDialog(null, true) },
             share = {
@@ -300,7 +317,7 @@ internal fun Browser(store: LibraryStore, tab: WebTab, openTab: (Int) -> Unit) {
                 web.settings.setSupportMultipleWindows(blockAds)
                 media.scan(web)
             },
-            expand = ::expand, close = { tabs.select(null) }, back = ::goBack, forward = web::goForward,
+            expand = ::expand, back = ::goBack, forward = web::goForward,
             bookmark = {
                 if (!saved && folders.isNotEmpty()) saving = obj("url" to url, "title" to title)
                 else store.change("bookmark", "url" to url, "title" to title)
@@ -332,7 +349,7 @@ internal fun Browser(store: LibraryStore, tab: WebTab, openTab: (Int) -> Unit) {
     }
     if (switcher) TabSwitcher(tabs) { switcher = false }
     linkMenu?.let { href ->
-        AlertDialog({ linkMenu = null }, text = {
+        SoftAlert({ linkMenu = null }, text = {
             Column {
                 TextButton({ linkMenu = null; tabs.open(href) }) { Text(stringResource(R.string.open_tab)) }
                 TextButton({ linkMenu = null; tabs.open(href, true) }) { Text(stringResource(R.string.background_tab)) }
@@ -345,19 +362,27 @@ internal fun Browser(store: LibraryStore, tab: WebTab, openTab: (Int) -> Unit) {
         }
     }
     if (downloads) {
-        BackHandler { downloads = false }
+        var options by remember { mutableStateOf(false) }
+        BackHandler { if (options) options = false else downloads = false }
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.downloads), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    if (options) IconButton({ options = false }) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back))
+                    }
+                    Text(stringResource(if (options) R.string.download_settings else R.string.downloads), Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleLarge)
+                    if (!options) IconButton({ options = true }) {
+                        Icon(Icons.Rounded.Tune, stringResource(R.string.download_settings))
+                    }
                     TextButton({ downloads = false }) { Text(stringResource(R.string.close)) }
                 }
-                Downloads(store)
+                if (options) DownloadSettings(store) else Downloads(store)
             }
         }
     }
     if (showVideo) WebVideoDialog(
-        media, web, title, store.saving?.source,
+        media, web, title, store.transfers.map { it.source }.toSet(),
         open = { link, play ->
             showVideo = false
             media.open(web, link, title, play)

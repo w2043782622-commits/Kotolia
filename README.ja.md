@@ -1,137 +1,201 @@
 <div align="center">
-  <img src="ios/Kotolia/Assets.xcassets/KotoliaLogo.imageset/KotoliaLogo.png" width="96" alt="Kotolia">
   <h1>Kotolia</h1>
-  <p><strong>端末内の AI で二言語字幕を作成。動画の整理もブラウザでのリアルタイム翻訳もひとつのアプリで</strong></p>
+  <img src="assets/readme/hero-ja.png" width="100%" alt="再生ボタンの上でウインクする Kotolia のマスコット。隣にライブラリと二言語字幕の画面、下に字幕のタイムライン">
+  <p><strong>字幕のない動画に、スマホの中で二言語字幕を</strong></p>
   <p><a href="README.md">简体中文</a> &nbsp;·&nbsp; <a href="README.en.md">English</a> &nbsp;·&nbsp; <strong>日本語</strong></p>
   <p>
     <img alt="Android 7.0+" src="https://img.shields.io/badge/Android-7.0%2B-167D55?logo=android&amp;logoColor=white">
     <img alt="iOS 16.4+" src="https://img.shields.io/badge/iOS-16.4%2B-24292F?logo=apple&amp;logoColor=white">
-    <img alt="C++17" src="https://img.shields.io/badge/C%2B%2B-17-235A96?logo=cplusplus&amp;logoColor=white">
     <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/License-Apache_2.0-6B50B6"></a>
     <a href="https://github.com/QRICHQ/Kotolia/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/QRICHQ/Kotolia?style=flat&amp;logo=github&amp;label=Stars&amp;color=E6A419"></a>
     <a href="https://github.com/QRICHQ/Kotolia/releases"><img alt="GitHub Releases の添付ファイルの累計ダウンロード数" src="https://img.shields.io/github/downloads/QRICHQ/Kotolia/total?style=flat&amp;label=Downloads&amp;color=16866B"></a>
   </p>
-  <p><a href="https://github.com/QRICHQ/Kotolia/releases/latest"><strong>Android 版をダウンロード</strong></a> · Android 7.0+ · arm64-v8a</p>
-  <p align="center">
-    <a href="#offline">オフライン翻訳</a> ·
-    <a href="#browser">ブラウザ</a> ·
-    <a href="#media">動画と字幕の検出</a> ·
-    <a href="#subtitles">字幕の編集</a> ·
+  <p>
+    <a href="#start">はじめかた</a> ·
+    <a href="#offline">オフライン字幕</a> ·
+    <a href="#browser">ウェブ動画の字幕</a> ·
+    <a href="#library">NAS とライブラリ</a> ·
+    <a href="#models">モデル</a> ·
     <a href="#privacy">プライバシー</a> ·
-    <a href="#project">構成</a> ·
+    <a href="#limits">制限事項</a> ·
     <a href="#build">ビルド</a> ·
-    <a href="CHANGELOG.md">更新履歴</a> ·
-    <a href="CONTRIBUTING.md">貢献ガイド</a>
+    <a href="CHANGELOG.md">更新履歴</a>
   </p>
 </div>
 
-見たいインタビューに日本語字幕がない。そんなときは **Kotolia** で再生すると、スマホが音声を文字に起こし、順次翻訳します。ウェブ動画なら、ページを開いたまま字幕を生成できます。 ( •̀ᴗ•́ )و
+```srt
+1
+00:00:01,000 --> 00:00:04,000
+Does it still light up?
+今でも光るのかな？
+```
+
+字幕がない？ **Kotolia** にまかせて！ ( •̀ᴗ•́ )و
+
+Android と iOS で動く動画プレーヤーです。端末内でセリフを文字に起こして翻訳し、二言語の字幕を映像に重ねて表示します。モデルをダウンロードしておけば、端末内の動画には**機内モードでも字幕を付けられます**。
+
+スマホの中の動画はもちろん、NAS やメディアサーバーの動画、内蔵ブラウザで再生中のウェブ動画にも使えます。
 
 <table>
   <tr>
-    <th width="33%">端末で二言語字幕</th>
-    <th width="33%">ブラウザ内で再生</th>
-    <th width="33%">一文だけ再翻訳</th>
+    <th width="25%">ライブラリ</th>
+    <th width="25%">二言語字幕</th>
+    <th width="25%">ウェブページ内で再生</th>
+    <th width="25%">一文ずつ修正</th>
   </tr>
   <tr>
+    <td><a href="assets/screenshots/library.png"><img src="assets/screenshots/library.png" width="100%" alt="大きなカバーに前回見ていた場面の二言語字幕を重ねたライブラリ画面"></a></td>
     <td><a href="assets/screenshots/bilingual.png"><img src="assets/screenshots/bilingual.png" width="100%" alt="灯台の映像に中英字幕を表示し、再生中のセリフを一覧で強調"></a></td>
     <td><a href="assets/screenshots/browser.png"><img src="assets/screenshots/browser.png" width="100%" alt="オーロラの動画と右上の CC ボタン"></a></td>
     <td><a href="assets/screenshots/line-actions.png"><img src="assets/screenshots/line-actions.png" width="100%" alt="字幕の編集、音声の再認識、一文の再翻訳を選べるメニュー"></a></td>
   </tr>
 </table>
 
-<sub>iPhone 17 シミュレータで撮影。自作の風景動画、ローカルのデモページ、あらかじめ用意した二言語のセリフを使用しています。クリックで拡大できます。</sub>
+<sub>iPhone 18 Pro シミュレータで撮影。自作の動画、ローカルのデモページ、用意したセリフを使用しています。クリックで拡大できます。</sub>
+
+<a id="start"></a>
+
+## 👋 はじめまして、まずは3ステップ
+
+> 「先にモデルを運び込んでね。あとは圏外でも働けるよ。」
+
+1. **インストール**　Android 7.0 以降の arm64 端末では、[リリースページ](https://github.com/QRICHQ/Kotolia/releases/latest)から APK をダウンロードします。iOS 16.4 以降では、同じページの未署名 IPA にご自身で署名するか、[ソースからビルド](#build)してください。
+2. **モデルのダウンロード**　「設定 → モデルとサービス」でおすすめセットをダウンロードします。約 1.5 GB あるため、Wi-Fi の利用をおすすめします。
+3. **動画を開く**　ライブラリの **＋** から動画を追加し、再生中に字幕ボタンをタップして字幕を生成します。
+
+動画の言語は自動検出、日本語、英語から、翻訳先は簡体字中国語、繁体字中国語、英語、日本語から選べます。表示言語は簡体字中国語、英語、日本語に対応し、字幕の言語とは別に設定できます。
 
 <a id="offline"></a>
 
-## 📱 機内モードでも翻訳できる
+## 🎧 スキル1：オフラインで文字起こしと翻訳
 
-設定で音声認識と翻訳のモデルをダウンロードし、ライブラリの **＋** から動画を読み込みます。ローカルモードなら、プライベートな録画や講義、ダウンロード済みの番組にオフラインで字幕を付けられます。
+> 「機内モード？ 平気だよ、スマホの中に住んでるから。」
 
-- **字幕があるとき** は、埋め込みのテキスト字幕を優先します。翻訳先と同じ言語だと明示された字幕は自動翻訳を省きます。
-- **途中から見るとき** は、音声認識と翻訳を並行して進められます。40 分の位置に移動すると、その付近の会話を優先し、前の部分は後から補います。
-- **二人の声が重なるとき** は、話者の区別を有効にして、重なった部分の分離を試せます。途中で止めても作成済みの字幕は残り、後で再開できます。
+- **見ている場所から始める**　40 分の位置に移動すると、その付近のセリフを先に認識して翻訳し、前の部分は後から補います。
+- **既存の字幕を活かす**　動画に埋め込まれたテキスト字幕を優先します。翻訳先の言語だと明示された字幕は翻訳し直しません。
+- **いつでも中断できる**　作成済みの字幕は残り、後で続きから再開できます。
+- **重なった声の分離を試みる**　「設定 → 字幕と翻訳」で「重なった声を分離」をオンにすると、二人が同時に話した部分をできるだけ二つの字幕に分けます。区別できない場合は一つにまとめます。
+
+### ✏️ 聞き間違えたら、その一文だけやり直し
+
+字幕をタップすると、その場面に戻ります。聞き取りが怪しい一文だけを認識し直したり、指示を添えて訳し直したりできます。気に入らなければ元に戻せます。
+
+字幕を再生成すると新しいバージョンとして保存されるため、以前の修正は失われません。翻訳スタイル、参照する前の字幕の行数、翻訳指示も調整できます。仕上げた字幕は SRT や ASS で書き出せます。
 
 <a id="browser"></a>
 
-## 🌐 ブラウザで見ながら翻訳
+## 🌐 スキル2：ウェブ動画を見ながら翻訳
 
-内蔵ブラウザで動画を開き、プレーヤーの **⋯** から字幕生成を開始します。自動翻訳を有効にしておくと、認識したセリフが順次翻訳されます。全画面にしても同じページで再生が続き、動画を丸ごとダウンロードする必要はありません。
+<img src="assets/screenshots/home.png" width="190" align="right" alt="検索欄にマスコットが寄りかかるブラウザのスタートページ">
 
-ウェブでは字幕の自動生成が初期設定でオフになっています。**CC** でサイトの原文字幕を切り替えられます。字幕がない場合は **CC** から生成を開始できます。対応するライブ配信でも使えますが、処理に多少の遅れが生じます。ウェブ再生には通信環境が必要で、音声を取得できないサイトでは生成できません。
+> 「ウェブも担当だよ。先に全部ダウンロードしなくて大丈夫。」
+
+内蔵ブラウザで動画のページを開き、プレーヤーの字幕ボタンをタップします。サイトの字幕があればそれを表示し、なければ音声から生成します。**⋯ → 再生しながら字幕を生成** からも始められます。全画面でも元のページのまま再生でき、先に動画全体をダウンロードする必要はありません。
+
+ウェブプレーヤーはジェスチャにも対応しています。左側の上下スワイプで明るさ、右側で音量、左右のスワイプで再生位置を調整し、長押しで一時的に早送りできます。
 
 <a id="media"></a>
 
-## 🔎 ページ内の動画と字幕を見つける
+### 🔍 ページに隠れた動画を見つけ出す
 
-予告編と本編が同じページにある場合は、まず本編を再生し、ブラウザ下部の **「ウェブ動画」** をタップします。プレーヤー、字幕トラック、最近読み込んだリソースを調べ、重複するリンクをまとめて表示します。
+見たい動画を再生してから、下部の「ウェブ動画」をタップします。プレーヤー、字幕トラック、最近読み込んだリソースをまとめて調べ、再生中の動画を示し、重複するリンクを整理します。
 
-- **動画**　再生中の印を目安に、画質、ファイル名、配信元を確認できます。MP4、WebM、MKV、HLS（`.m3u8`）などのリンクを検出し、対応するオンデマンド動画を再生・ダウンロードできます。
-- **字幕を追加**　再生中に「字幕ファイルを読み込む」で UTF-8 の SRT、VTT、ASS ファイルを選ぶか、「サイトの字幕を使う」で字幕を取得します。YouTube では先に文字起こしを開いてみてください。字幕が取得できない場合は「再生中の音声から字幕を生成」を選び、通常速度で再生します。自動翻訳には字幕の設定を使用します。
-- **動画を保存**　まず動画の「ダウンロード」か「動画全体をダウンロード」を試してください。直接ダウンロードできない場合、保存が許可された動画は「再生しながら保存」で再生した部分だけを保存できます。ページを開いたまま「停止して保存」を押すとライブラリに追加されます。ブラウザから映像と音声の両方を取得できる場合に限ります。
-- **字幕**　「ウェブ字幕」で言語、形式、ファイル名を確認し、VTT、SRT、ASS などのリンクをコピーできます。他の動画の字幕も含まれることがあります。リンクをコピーしても自動で読み込んだり翻訳したりはしません。リンクには一時的な認証情報が含まれることがあるので、公開しないでください。
-- **見つからないとき**　数秒再生してから一覧を開き直してください。ログインが必要な場合や、リンクの期限が切れた場合、`blob:` の URL しかない場合は、単独での再生やダウンロードができないことがあります。保護された動画は元のページでのみ再生できます。
+- MP4、WebM、MKV、HLS（`.m3u8`）などのリンクを検出します。対応するオンデマンド動画では、画質の選択、Kotolia での再生、ダウンロードができます。
+- 「すべてのリソース」でウェブ字幕の言語と形式を確認し、リンクをコピーできます。一時的な認証情報を含むことがあるため、リンクは公開しないでください。
+- 何も表示されないときは、数秒再生してから開き直してください。
 
 <details>
 <summary>サイトごとに検出ルールを追加する</summary>
 
-「設定 → ブラウザ → ウェブ動画スクリプト」で新規作成するか、[サンプル](native/resources/web/example.js)を読み込みます。動画の URL が `data-video-url` にある場合は `detectVideos(api)` で属性を読み取り、標準の検出結果も残すには `api.defaults` を含めます。字幕には `detectSubtitles(api)` を使います。指定した HTTPS ホストでのみ動作します。信頼できるスクリプトだけを有効にしてください。
+「設定 → ブラウザ → ウェブ動画スクリプト」で新規作成するか、[サンプル](native/resources/web/example.js)を読み込みます。`detectVideos(api)` は動画を、`detectSubtitles(api)` は字幕を返します。`api.defaults` を含めると標準の検出結果も残ります。スクリプトはホスト名が完全に一致する HTTPS ページでのみ動作し、そのページのログイン中の内容にもアクセスできます。内容を確認したものだけを有効にしてください。
 
 </details>
 
-<a id="subtitles"></a>
+<a id="library"></a>
 
-## 💬 聞き取れなかったら、その一文をタップ
+## 🗄️ スキル3：NAS やメディアサーバーに直接つながる
 
-たとえば画面の *Does it still light up?* というセリフ。ライブラリのプレーヤーでその行をタップすると、同じ場面に戻れます。前後の会話を確認し、一文だけ訳し直してから元に戻すこともできます。
+> 「見るだけ。サーバーのファイルは1バイトも変えないよ。」
 
-| やりたいこと | 使える機能 |
+v0.1.5 以降では、「ライブラリ → ＋ → サーバーに接続」からサーバー上の動画を閲覧、検索、再生、ダウンロードできます。接続は読み取り専用で、サーバー上のファイルは変更しません。
+
+| 種類 | 対応 |
 | --- | --- |
-| 会話の流れを訳に反映する | 参照する直前のセリフの数、文体、翻訳指示をローカル・クラウドの両方で調整できます。 |
-| 字幕を比べる | 埋め込み字幕と端末で作成した字幕を切り替えられます。再生成しても以前の修正は別のバージョンに残ります。 |
-| 好きなセリフを残す | 一文を検索・コピーしたり、字幕を SRT や ASS で書き出したりできます。 |
-| シリーズの続きを見る | 話数の整理、カバー変更、続きからの再生に対応。直接リンクや一部の HLS オンデマンド動画はダウンロード中も再生できます。 |
+| メディアサーバー | Jellyfin、Emby、Plex（アクセストークンを使用）、DLNA / UPnP |
+| ファイル共有 | SMB 2/3、WebDAV、SFTP（初回接続時にホストのフィンガープリントを確認）、NFSv3 |
 
-表示言語は簡体字中国語、英語、日本語から選べます。音声の言語と翻訳先は個別に設定できます。一部の埋め込み画像字幕は表示できますが、OCR や焼き込み字幕の認識には対応していません。
+動画をシリーズにまとめたり、カバーを変えたり、お気に入りに追加したり、続きから再生したりできます。ダウンロードは順番待ちになり、再生中の動画が優先されます。直接リンクと一部の HLS オンデマンド動画は、ダウンロードしながら視聴できます。
+
+<a id="models"></a>
+
+## 🎒 装備：端末内モデル
+
+> 「必要なものだけどうぞ。ひとつずつ指紋を確認してるよ。」
+
+必要なものだけをダウンロードし、[モデル一覧](native/resources/MODELS_MANIFEST.json)の SHA-256 で検証します。
+
+| 用途 | モデル | ダウンロード容量 |
+| --- | --- | --- |
+| 音声区間の検出 | Silero VAD | 1 MB 未満 |
+| 音声認識 | SenseVoice Small INT8 | 163 MB |
+| 翻訳（標準） | Tencent Hy-MT3 1.8B Q4 | 1.35 GB |
+| 翻訳（任意） | Qwen3.5 0.8B / 2B / 4B Q4 | 0.53 / 1.28 / 2.74 GB |
+| 重なった声の分離（任意） | pyannote 3.0、CAM++、Conv-TasNet | 合計約 55 MB |
+
+翻訳モデルの代わりにクラウド翻訳も使えます。DeepSeek Flash のプリセットがあり、ほかの OpenAI 互換サービスにも対応しています。API キーはご自身で用意してください。音声認識は常に端末内で行います。
 
 <a id="privacy"></a>
 
-## 🔒 端末の外に送られる情報
+## 🤫 秘密は守ります
 
-**初期設定では端末内で翻訳します。** クラウド翻訳を有効にした場合、選択したサービスに字幕の原文、直前の文脈、翻訳指示、リクエストのパラメーターが送られます。翻訳のために動画、音声、声紋を送信することはありません。
+> 「何を見たかは、ふたりだけの秘密。」
 
-診断ログは設定から手動で書き出せます。自動送信はされません。不具合を報告する際は添付内容を確認し、端末名、OS のバージョン、再現手順をお知らせください。
+**初期設定では、音声認識も翻訳も端末内で行います。** クラウド翻訳を有効にすると、選択したサービスに字幕の原文、参照する前の字幕、翻訳指示、リクエストのパラメーターが送られます。動画、音声、声紋は送られません。API キーは iOS ではキーチェーン、Android では Keystore で保護します。
+
+診断ログは手動で書き出したときだけアプリの外に出ます。自動送信はしません。
+
+<a id="limits"></a>
+
+## 🙈 できないこともあります
+
+> 「聞き間違えたときは、やさしくしてね。」
+
+- 音声認識と翻訳には誤りが含まれることがあります。重要な内容は元の音声で確認してください。
+- ウェブ動画の字幕生成には、サイトの音声を読み取れる必要があります。ライブ配信の字幕には遅れが生じます。
+- 保護された動画は元のページでのみ再生できます。ログインが必要な場合、リンクの期限が切れた場合、`blob:` の URL しかない場合は、単独での再生やダウンロードができないことがあります。
+- 一部の埋め込み画像字幕は表示できますが、OCR や焼き込み字幕の認識には対応していません。
 
 <a id="project"></a>
 
-## 🧭 プロジェクト構成
+## 🔧 中をのぞいてみる：しくみ
 
-| 場所 | 主な役割 |
+各アプリはそれぞれのプラットフォームのネイティブ技術で作られ、C++17 のコアを共有しています。
+
+<p align="center"><img src="assets/readme/how-ja.png" width="100%" alt="手描きの構成図：スマホ、NAS、ウェブの動画が C++17 共通コアに入り、デコード、音声区間の検出、文字起こし、翻訳を経て字幕のバージョン管理に保存され、iOS と Android のプレーヤーやファイル書き出しに渡る。クラウド翻訳は任意で、送るのは文字だけ"></p>
+
+| ディレクトリ | 内容 |
 | --- | --- |
-| [`android/…/kotolia/`](android/app/src/main/kotlin/com/siulyn/kotolia/) | Kotlin で実装した Android 版。画面は Compose、再生は Media3、ブラウザは WebView を使用します。 |
-| [`ios/Kotolia/`](ios/Kotolia/) | Swift で実装した iOS 版。SwiftUI、AVPlayer、WKWebView を使用します。 |
-| [`native/resources/web/`](native/resources/web/) | 共通スクリプト。[`media.js`](native/resources/web/media.js) でリソースを検出し、[`inline.js`](native/resources/web/inline.js) でページ内に操作ボタンを表示します。 |
-| [`native/src/`](native/src/) | C++17 の共通コア。音声のデコード、推論、字幕のバージョン管理、HLS、データベース移行を担当します。 |
-| [`native/tests/`](native/tests/) | 共通コアの回帰テスト、ブラウザ用のテストページ、翻訳リソースの検査。 |
-
-たとえば `media.js` が検出した字幕トラックは、[Android](android/app/src/main/kotlin/com/siulyn/kotolia/browser/WebVideoDialog.kt) と [iOS](ios/Kotolia/Browser/BrowserVideos.swift) の各画面に表示されます。音声から字幕を作るときは、各クライアントが取得した音声を共通コアで処理します。モデルは必要に応じてダウンロードします。バージョンとハッシュ値は[モデル一覧](native/resources/MODELS_MANIFEST.json)をご覧ください。
+| [`android/`](android/app/src/main/kotlin/com/siulyn/kotolia/) | Kotlin、Jetpack Compose、Media3 |
+| [`ios/`](ios/Kotolia/) | Swift、SwiftUI、AVPlayer |
+| [`native/src/`](native/src/) | 共通コア。デコード、推論、字幕のバージョン管理、HLS、データベースを担当 |
+| [`native/remote/`](native/remote/) | Go で書かれた、NAS とメディアサーバー用の読み取り専用アダプター |
+| [`native/resources/web/`](native/resources/web/) | 共通のウェブスクリプト。動画の検出とページ内の操作ボタンを担当 |
+| [`native/tests/`](native/tests/) | コアの回帰テスト、ブラウザテスト、翻訳リソースの検査 |
 
 <a id="build"></a>
 
 ## 🛠️ ソースからビルドする
 
-macOS に Python 3、CMake 3.22 以上、Make、Bash、curl、shasum、Xcode Command Line Tools を用意してください。初回ビルド時に[依存ライブラリ](native/scripts/deps.py)と [FFmpeg のソース](native/scripts/ffmpeg.lock)をダウンロードします。
+macOS に Python 3、Go 1.26.4 以上、CMake 3.22 以上、Xcode Command Line Tools を用意してください。初回ビルド時に[依存ライブラリ](native/scripts/deps.py)と [FFmpeg のソース](native/scripts/ffmpeg.lock)をダウンロードします。
 
-| 対象 | 追加で必要なもの | リポジトリのルートで実行 |
+| 対象 | 追加で必要なもの | コマンド |
 | --- | --- | --- |
 | Android デバッグ APK（arm64） | JDK 21、SDK 36、NDK 28.2.13676358、環境変数 `ANDROID_HOME` | `make android` |
-| 複数 ABI 対応 APK と Android Lint | 同上 | `make android-all` |
+| 複数 ABI 対応 APK と Lint | 同上 | `make android-all` |
 | iOS シミュレータ | Apple Silicon、Xcode、XcodeGen | `make ios-simulator` |
-| iOS 実機向けビルド（未署名） | Xcode、XcodeGen | `make ios-device` |
+| iOS 実機向け（未署名） | Xcode、XcodeGen | `make ios-device` |
 
-v0.1.1 から、[リリースページ](https://github.com/QRICHQ/Kotolia/releases)で Android APK と未署名の iOS IPA を配布します。IPA はインストール前にご自身で署名してください。「設定 → Kotolia について → アップデートを確認」で GitHub に問い合わせ、新しいバージョンがあればリリースページを開けます。自動ダウンロードは行いません。正式版のみを通知します。
-
-APK は `android/app/build/outputs/apk/debug/app-debug.apk` に出力されます。通常のデバッグ版とリリース版は同じアプリ ID を使うため、上書きする前に署名を確認し、データをバックアップしてください。
+APK は `android/app/build/outputs/apk/debug/app-debug.apk` に出力されます。デバッグ版とリリース版はアプリ ID が同じで署名が異なるため、互いに上書きインストールできません。アンインストールするとアプリのデータが消えるので、先にバックアップしてください。
 
 <details>
 <summary>自分の iPhone で実行する</summary>
@@ -142,22 +206,27 @@ KOTOLIA_JOBS=1 native/scripts/build.sh ios-device
 open ios/Kotolia.xcodeproj
 ```
 
-Xcode で Kotolia ターゲットを選び、Signing & Capabilities で自動署名を有効にします。自分の Team と一意の Bundle Identifier を設定してください。iPhone を接続し、必要に応じてデベロッパモードを有効にしてから、端末を選んで ⌘R を押します。プロジェクトを再生成するとローカルの署名設定は上書きされます。
+Xcode で Kotolia ターゲットを選び、Signing & Capabilities で自動署名を有効にします。自分の Team と一意の Bundle Identifier を設定してください。iPhone を接続し、必要に応じてデベロッパモードを有効にしてから ⌘R を押します。プロジェクトを再生成すると、ローカルの署名設定は上書きされます。
 
 </details>
 
-## 🧪 テストと拡張
+## 🤝 開発に参加する
 
-環境の準備や不具合の報告、変更の提出については[貢献ガイド](CONTRIBUTING.md)をご覧ください。
+不具合の報告、翻訳の改善、コードの提供を歓迎します。まず[貢献ガイド](CONTRIBUTING.md)をご覧ください。提出前に次の簡易チェックを実行してください。Node.js 22 が必要です。
 
-- ブラウザテストには Node.js 22 を使います。初回は `npm ci --ignore-scripts` と `npm run install-browser` を実行してください。
-- `make check` で書式、翻訳リソース、ブラウザの動作を確認します。`make test` は共通コアのテストも実行するため、libx264 と libopus に対応した `ffmpeg` が必要です。
-- `make test-android` と `make test-ios` は、起動中の arm64 エミュレータまたはシミュレータでコアをテストします。
-- `python3 native/tests/localization.py` で言語リソースを検査できます。
+```sh
+npm ci --ignore-scripts
+npm run install-browser
+make check
+```
 
-## 📄 ライセンスとブランド
+`make test` では共通コアのテストも実行します。libx264 と libopus に対応した `ffmpeg` が必要です。
 
-Kotolia 独自のコードと文書には [Apache License 2.0](LICENSE) が適用されます。再配布時は該当する[帰属表示](NOTICE)を維持してください。個人利用や内部テストでは元の名称とアイコンを使用できます。独自のビルドを公開する際は、[ブランドの使用方針](TRADEMARKS.md)に従い、独自のブランドを使うか、事前に書面で許可を得てください。[依存ライブラリ](native/licenses/README.md)と[モデルの重み](native/resources/MODELS_MANIFEST.json)にはそれぞれのライセンスが適用されます。
+## 📄 ライセンス
+
+ソースコードと文書には [Apache License 2.0](LICENSE) が適用されます。再配布時は[帰属表示](NOTICE)を残してください。[依存ライブラリ](native/licenses/README.md)と[モデルの重み](native/resources/MODELS_MANIFEST.json)には、それぞれのライセンスが適用されます。
+
+Kotolia の名称、ロゴ、アイコンは Apache 2.0 の対象外です。個人でのビルドや内部テストではそのまま使えますが、独自のビルドを公開する際はご自身のブランドを使用してください。詳しくは[ブランドの使用方針](TRADEMARKS.md)をご覧ください。
 
 ## ⭐ スター数の推移
 

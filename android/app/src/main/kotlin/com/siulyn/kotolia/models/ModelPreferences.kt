@@ -22,6 +22,7 @@ internal fun LibraryStore.reconcileModels() {
         val pending = packDownload
         if (pending != null && pending.paused && modelPlan(pending.id) == null) {
             packDownload = null
+            remove(SPLIT_PENDING)
             remove("pausedPack")
             remove("packTotal")
             remove("packBytes")
@@ -45,10 +46,43 @@ internal fun LibraryStore.modelId(category: String): String {
 
 internal const val SPLIT_OVERLAP = "splitOverlappingSpeech"
 
+private const val SPLIT_PENDING = "splitOverlapPending"
+
 internal val LibraryStore.splitOverlap: Boolean
     get() = prefs.getBoolean(SPLIT_OVERLAP, false)
 
-internal fun LibraryStore.playbackRequirements(split: Boolean = splitOverlap): List<RowData> {
+internal val List<RowData>.splitsOverlap: Boolean
+    get() = any { it.s("category") in setOf("diarization", "separation") }
+
+internal fun LibraryStore.setSplitOverlap(enabled: Boolean) = prefs.edit {
+    remove(SPLIT_PENDING)
+    putBoolean(SPLIT_OVERLAP, enabled)
+}
+
+/**
+ * Splitting voices turns on once its models are verified, so a paused or failed download leaves it off.
+ * The wish outlives the app, as such a download may be resumed later and from another page.
+ */
+internal fun LibraryStore.splitOverlapWhenReady(plan: ModelPlan) {
+    prefs.edit { putBoolean(SPLIT_PENDING, true) }
+    acquireModels(plan)
+}
+
+internal fun LibraryStore.finishSplitOverlap(installed: List<RowData>) {
+    if (prefs.getBoolean(SPLIT_PENDING, false) && installed.splitsOverlap) setSplitOverlap(true)
+}
+
+/**
+ * Unfinished subtitles keep the choice they began with, as another one would start a new version
+ * without the lines already heard. The setting applies to the next video or a new version.
+ */
+internal fun LibraryStore.captionSplit(resuming: Boolean = true): Boolean =
+    (if (resuming) studio.resumedSplit else null) ?: splitOverlap
+
+internal val RowData.resumedSplit: Boolean?
+    get() = if (optBoolean("watch")) optBoolean("watchSplit") else null
+
+internal fun LibraryStore.playbackRequirements(split: Boolean = captionSplit()): List<RowData> {
     val mode = overlapMode(split, playbackDuration > 0)
     return requirements(false, mode > 0, mode == 2)
 }

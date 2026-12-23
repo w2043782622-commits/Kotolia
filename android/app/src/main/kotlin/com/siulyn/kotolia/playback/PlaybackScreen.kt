@@ -1,7 +1,6 @@
 package com.siulyn.kotolia.playback
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -12,8 +11,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -30,14 +29,22 @@ import com.siulyn.kotolia.core.RowData
 import com.siulyn.kotolia.core.s
 import com.siulyn.kotolia.library.updateCover
 import com.siulyn.kotolia.models.autoTranslateCurrent
+import com.siulyn.kotolia.library.withoutVideoExtension
+import com.siulyn.kotolia.shared.keyboardCrowds
+import com.siulyn.kotolia.shared.keyboardOpen
 import com.siulyn.kotolia.shared.sizeText
 import com.siulyn.kotolia.subtitles.GenerationDialog
 import com.siulyn.kotolia.subtitles.SubtitlePanel
 import com.siulyn.kotolia.subtitles.captionStatus
 import com.siulyn.kotolia.subtitles.rememberStudioFiles
+import com.siulyn.kotolia.shared.SoftAlert
 
 @Composable
-internal fun PlaybackScreen(store: LibraryStore, media: RowData, options: PlayerOptions) {
+internal fun PlaybackScreen(store: LibraryStore, media: RowData, options: PlayerOptions) =
+    FilmRoom(store, media) { Playback(store, media, options) }
+
+@Composable
+private fun Playback(store: LibraryStore, media: RowData, options: PlayerOptions) {
     if (media.s("waitingForCache").isNotEmpty()) {
         LaunchedEffect(Unit) { store.openingCover = null }
         BackHandler { store.close() }
@@ -79,10 +86,10 @@ internal fun PlaybackScreen(store: LibraryStore, media: RowData, options: Player
     }
     val captions = if (store.webLive) {
         if (recent && liveRow != null && player.isPlaying)
-            captionLines(listOf(liveRow), options.mode.takeUnless { it == "hidden" } ?: "bilingual", store::coreLabel)
+            captionParts(listOf(liveRow), options.mode.takeUnless { it == "hidden" } ?: "bilingual", timeline.dual, store::coreLabel)
         else emptyList()
     } else remember(timeline, cursor, options.mode) {
-        captionLines(cursor.active.map { timeline.rows[it] }, options.mode, store::coreLabel)
+        captionParts(cursor.active.map { timeline.rows[it] }, options.mode, timeline.dual, store::coreLabel)
     }
     FullscreenWindow(player, options, fold != null)
     val back: () -> Unit = {
@@ -112,12 +119,15 @@ internal fun PlaybackScreen(store: LibraryStore, media: RowData, options: Player
     CoverTransition(opening, player, fullscreen, finish = {
         if (store.openingCover === opening) store.openingCover = null
     }) { destination ->
-        val background = if (fullscreen) Modifier.background(Color.Black) else Modifier
-        Column(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.then(background).safeDrawingPadding()
+        FilmGlow(store, media, fullscreen)
+        // The keyboard belongs to the subtitles and passes in front of the picture. Held sideways, the title makes way too.
+        val crowded = keyboardCrowds()
+        Column(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }
+            .windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime))
             .padding(horizontal = if (fullscreen) 0.dp else 12.dp)) {
-            if (!fullscreen) Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!fullscreen && !crowded) Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ store.close() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.back)) }
-                Text(media.s("title"), Modifier.weight(1f).padding(horizontal = 6.dp), style = MaterialTheme.typography.titleMedium,
+                Text(media.s("title").withoutVideoExtension(), Modifier.weight(1f).padding(horizontal = 6.dp), style = MaterialTheme.typography.titleMedium,
                     textAlign = TextAlign.Center, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 PlayerFavorite(store, media)
@@ -130,12 +140,12 @@ internal fun PlaybackScreen(store: LibraryStore, media: RowData, options: Player
                 val viewport = Modifier.size(pane.width, pane.height)
                 PlayerSurface(
                     session, options, captions, store.pictureCues, hasSubtitles, if (fullscreen) captionStatus(store, compact = true) else "",
-                    (if (fullscreen) viewport else viewport.clip(RoundedCornerShape(18.dp))).then(destination),
+                    (if (fullscreen) viewport else viewport.shadow(22.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp))).then(destination),
                     back, ::captionsAction,
                 )
                 if (!fullscreen) panel.SaveableStateProvider("subtitles") {
-                    Column(Modifier.fillMaxSize().padding(start = pane.panelLeft, top = pane.panelTop)) {
-                        PlayerEpisodes(store, media, options)
+                    Column(Modifier.fillMaxSize().padding(start = pane.panelLeft, top = pane.panelTop).imePadding()) {
+                        if (!keyboardOpen()) PlayerEpisodes(store, media, options)
                         SubtitlePanel(store, media, timeline, cursor, options.mode, options::display, session.seekable, session.live,
                             player::pause, { player.seekTo(it); player.play() }, Modifier.weight(1f))
                     }
@@ -159,7 +169,7 @@ internal fun PlaybackScreen(store: LibraryStore, media: RowData, options: Player
 @Composable
 internal fun SubtitleOffer(store: LibraryStore) {
     val size = sizeText(store.autoOffer.sumOf { it.optLong("size") })
-    AlertDialog(
+    SoftAlert(
         onDismissRequest = { store.resolveOffer(false) },
         title = { Text(stringResource(R.string.download_offline_subtitle_models)) },
         text = {
