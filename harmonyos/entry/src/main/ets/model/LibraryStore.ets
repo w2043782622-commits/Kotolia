@@ -198,6 +198,7 @@ export class LibraryStore {
             this.applyPreferences(JSON.parse(raw) as Record<string, Object>);
           } catch (e) { /* ignore corrupt preferences */ }
         }
+        this.applyHistoryPolicy();
         const storedAsr = this.storedString('activeAsrModelId', '');
         const storedVad = this.storedString('activeVadModelId', '');
         const storedTranslation = this.storedString('activeTranslationModelId', '');
@@ -782,7 +783,7 @@ export class LibraryStore {
     const result: PlayHistoryEntry[] = [];
     for (let i = 0; i < videos.length; i++) {
       const v = videos[i];
-      if (v.lastPlayedPositionMs > 0) {
+      if (v.lastPlayedTimestamp > 0) {
         result.push({
           id: v.id, videoId: v.id, videoTitle: v.title,
           positionMs: v.lastPlayedPositionMs, durationMs: v.durationMs,
@@ -790,7 +791,7 @@ export class LibraryStore {
         });
       }
     }
-    return result;
+    return result.sort((a: PlayHistoryEntry, b: PlayHistoryEntry) => b.playedAt - a.playedAt);
   }
 
   importVideo(uri: string): void {
@@ -888,10 +889,19 @@ export class LibraryStore {
   // ===== Playback =====
 
   startPlayback(videoId: string): void {
+    this.recordPlayback(videoId);
     this.showPlayback(videoId);
     this.isPlaying = true;
     this.loadSubtitles(videoId);
     this.maybeAutoGenerate(videoId);
+  }
+
+  private recordPlayback(videoId: string): void {
+    if (videoId === '' || !this.preferences.playHistoryEnabled) return;
+    try {
+      this.coreClient.call(this.coreClient.buildRequest('played', { 'id': videoId }));
+      this.loadLibrary();
+    } catch (e) { /* keep playback working without history */ }
   }
 
   private maybeAutoGenerate(videoId: string): void {
@@ -2336,7 +2346,14 @@ export class LibraryStore {
   }
 
   clearPlayHistory(): void {
-    this.playHistory = [];
+    try {
+      this.coreClient.call(this.coreClient.buildRequest('clearPlayback', {}));
+      this.playHistory = [];
+      this.loadLibrary();
+      this.showToast('History cleared', 'success');
+    } catch (e) {
+      this.showToast('Failed to clear history', 'error');
+    }
   }
 
   // ===== Preferences =====
@@ -2371,13 +2388,22 @@ export class LibraryStore {
       case 'inlinePlayerDefault': this.preferences.inlinePlayerDefault = Boolean(value); break;
       case 'defaultSearchEngine': this.preferences.defaultSearchEngine = String(value); break;
       case 'playHistoryEnabled': this.preferences.playHistoryEnabled = Boolean(value); break;
-      case 'playHistoryDurationDays': this.preferences.playHistoryDurationDays = Number(value); break;
-      case 'videoFitMode': this.preferences.videoFitMode = String(value); break;
+      case 'playHistoryDurationDays': this.preferences.playHistoryDurationDays = Number(value); break;      case 'videoFitMode': this.preferences.videoFitMode = String(value); break;
       case 'perVideoSubtitleSetting': this.preferences.perVideoSubtitleSetting = String(value); break;
       default: break;
     }
     this.persistPreferences();
     if (key === 'idleUnloadMinutes') this.applyTranslationIdle();
+    if (key === 'playHistoryDurationDays') this.applyHistoryPolicy();
+  }
+
+  private applyHistoryPolicy(): void {
+    const days = this.preferences.playHistoryDurationDays;
+    const mapped = days === 7 ? 7 : days === 30 ? 30 : 0;
+    try {
+      this.coreClient.call(this.coreClient.buildRequest('historyPolicy', { 'days': mapped }));
+      this.loadLibrary();
+    } catch (e) { /* ignore policy failure */ }
   }
 
   private applyTranslationIdle(): void {
