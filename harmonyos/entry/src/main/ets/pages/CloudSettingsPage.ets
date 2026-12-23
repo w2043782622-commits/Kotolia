@@ -94,7 +94,7 @@ export struct CloudSettingsPage {
                     Toggle({ type: ToggleType.Switch, isOn: profile.isEnabled })
                       .selectedColor(KotoliaTheme.primary)
                       .onChange((value: boolean) => {
-                        profile.isEnabled = value;
+                        this.store.setCloudProfileEnabled(profile.id, value);
                       })
 
                     // Edit button
@@ -113,10 +113,18 @@ export struct CloudSettingsPage {
                         this.newRetryCount = profile.retryCount;
                         this.newContextLines = profile.contextLines;
                         this.newThinkingMode = profile.thinkingMode;
-                        this.newRetryCount = profile.retryCount;
-                        this.newContextLines = profile.contextLines;
-                        this.newThinkingMode = profile.thinkingMode;
                         this.showEditor = true;
+                      })
+
+                    // Delete button
+                    Image($r('sys.media.ohos_ic_public_remove_filled'))
+                      .width(KotoliaTheme.iconSmall)
+                      .height(KotoliaTheme.iconSmall)
+                      .fillColor(KotoliaTheme.textSecondary)
+                      .margin({ left: KotoliaTheme.spacingSm })
+                      .accessibilityText(I18n.text(this.store.currentLanguage, 'remove'))
+                      .onClick(() => {
+                        this.store.removeCloudProfile(profile.id);
                       })
                   }
                   .width('100%')

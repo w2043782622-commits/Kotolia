@@ -226,6 +226,8 @@ export class LibraryStore {
           } catch (e) { /* ignore corrupt scripts */ }
         }
         this.loadServerProfiles();
+        this.loadCloudProfiles();
+        this.releaseTranslationModel();
       })
       .catch(() => { /* preferences unavailable */ });
   }
@@ -235,6 +237,16 @@ export class LibraryStore {
     try {
       const value = this.prefs.getSync(key, fallback);
       return typeof value === 'string' ? value : fallback;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  private storedBoolean(key: string, fallback: boolean): boolean {
+    if (!this.prefs) return fallback;
+    try {
+      const value = this.prefs.getSync(key, fallback);
+      return typeof value === 'boolean' ? value : fallback;
     } catch (e) {
       return fallback;
     }
@@ -1452,7 +1464,8 @@ export class LibraryStore {
       'model': this.activeTranslationModelId,
       'target': targetLanguage,
       'style': this.preferences.translationStyle,
-      'contextLines': this.preferences.contextLines
+      'contextLines': this.preferences.contextLines,
+      'idleMinutes': this.preferences.idleUnloadMinutes
     })).then((response: string) => {
       console.info('[Kotolia] translate resolved');
       const parsed = this.coreClient.parseResponse(response);
@@ -1836,70 +1849,79 @@ export class LibraryStore {
   // ===== Cloud Translation =====
 
   loadCloudProfiles(): void {
+    this.isCloudPaused = this.storedBoolean('isCloudPaused', false);
+    const raw = this.storedString('cloudProfiles', '');
+    if (raw === '') {
+      this.cloudProfiles = [];
+      return;
+    }
     try {
-      const request = this.coreClient.buildRequest('cloud.list');
-      const response = this.coreClient.call(request);
-      const parsed = this.coreClient.parseResponse(response);
-      if (!this.coreClient.hasError(parsed)) {
-        const profileList = parsed['profiles'] as Object[] || [];
-        this.cloudProfiles = profileList.map((p: Object) =>
-          this.parseCloudProfile(p as Record<string, Object>));
-      }
+      const list = JSON.parse(raw) as Record<string, Object>[];
+      this.cloudProfiles = list.map((item: Record<string, Object>) =>
+        this.parseCloudProfile(item));
     } catch (e) {
       this.cloudProfiles = [];
     }
   }
 
-  addCloudProfile(profile: CloudProfile): void {
+  private persistCloudProfiles(): void {
+    if (!this.prefs) return;
     try {
-      const params: Record<string, Object> = {
-        'id': profile.id,
-        'name': profile.name,
-        'address': profile.address,
-        'modelName': profile.modelName,
-        'apiKey': profile.apiKey,
-        'concurrentRequests': profile.concurrentRequests,
-        'retryCount': profile.retryCount,
-        'contextLines': profile.contextLines,
-        'customPrompt': profile.customPrompt,
-        'thinkingMode': profile.thinkingMode,
-        'extraParams': profile.extraParams,
-        'isEnabled': profile.isEnabled,
-        'isPaused': profile.isPaused
-      };
-      const request = this.coreClient.buildRequest('cloud.add', params);
-      this.coreClient.call(request);
-      this.loadCloudProfiles();
-      this.showToast('Cloud service added', 'success');
-    } catch (e) {
-      this.showToast('Failed to add cloud service', 'error');
+      this.prefs.putSync('cloudProfiles', JSON.stringify(this.cloudProfiles));
+      this.prefs.putSync('isCloudPaused', this.isCloudPaused);
+      this.prefs.flush();
+    } catch (e) { /* ignore persistence failure */ }
+  }
+
+  addCloudProfile(profile: CloudProfile): void {
+    const exists = this.cloudProfiles.some((p: CloudProfile) => p.id === profile.id);
+    if (exists) {
+      this.cloudProfiles = this.cloudProfiles.map((p: CloudProfile) =>
+        p.id === profile.id ? profile : p);
+    } else {
+      this.cloudProfiles = this.cloudProfiles.concat([profile]);
     }
+    this.persistCloudProfiles();
+    this.showToast('Cloud service added', 'success');
+  }
+
+  setCloudProfileEnabled(profileId: string, enabled: boolean): void {
+    this.cloudProfiles = this.cloudProfiles.map((p: CloudProfile) => {
+      if (p.id !== profileId) return p;
+      const updated: CloudProfile = {
+        id: p.id,
+        name: p.name,
+        address: p.address,
+        modelName: p.modelName,
+        apiKey: p.apiKey,
+        concurrentRequests: p.concurrentRequests,
+        retryCount: p.retryCount,
+        contextLines: p.contextLines,
+        customPrompt: p.customPrompt,
+        thinkingMode: p.thinkingMode,
+        extraParams: p.extraParams,
+        isEnabled: enabled,
+        isPaused: p.isPaused
+      };
+      return updated;
+    });
+    this.persistCloudProfiles();
   }
 
   removeCloudProfile(profileId: string): void {
-    try {
-      const request = this.coreClient.buildRequest('cloud.remove',
-        { 'profileId': profileId });
-      this.coreClient.call(request);
-      this.cloudProfiles = this.cloudProfiles.filter(p => p.id !== profileId);
-      this.showToast('Cloud service removed', 'info');
-    } catch (e) {
-      this.showToast('Failed to remove cloud service', 'error');
-    }
+    this.cloudProfiles = this.cloudProfiles.filter((p: CloudProfile) => p.id !== profileId);
+    this.persistCloudProfiles();
+    this.showToast('Cloud service removed', 'info');
   }
 
   pauseCloud(): void {
     this.isCloudPaused = true;
-    try {
-      this.coreClient.call(this.coreClient.buildRequest('cloud.pause'));
-    } catch (e) { /* ignore */ }
+    this.persistCloudProfiles();
   }
 
   resumeCloud(): void {
     this.isCloudPaused = false;
-    try {
-      this.coreClient.call(this.coreClient.buildRequest('cloud.resume'));
-    } catch (e) { /* ignore */ }
+    this.persistCloudProfiles();
   }
 
   // ===== Downloads =====
@@ -2355,9 +2377,19 @@ export class LibraryStore {
       default: break;
     }
     this.persistPreferences();
+    if (key === 'idleUnloadMinutes') this.applyTranslationIdle();
+  }
+
+  private applyTranslationIdle(): void {
     try {
-      this.coreClient.call(this.coreClient.buildRequest('preferences.update',
-        { 'key': key, 'value': value }));
+      this.coreClient.call(this.coreClient.buildRequest('translationIdle',
+        { 'minutes': this.preferences.idleUnloadMinutes }));
+    } catch (e) { /* ignore */ }
+  }
+
+  releaseTranslationModel(): void {
+    try {
+      this.coreClient.call(this.coreClient.buildRequest('releaseTranslation'));
     } catch (e) { /* ignore */ }
   }
 
